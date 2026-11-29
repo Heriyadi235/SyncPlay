@@ -78,6 +78,43 @@ public class SyncGlanceApp extends Application {
         Log2.init(this);
 
         /*
+         * ★ 打开 SDL 库内部的调试日志（仅 debuggable 包，与官方 hello_sdl 一致）。
+         *
+         * <h3>为什么要放在 Application 而不是 SdlService.startProxy()</h3>
+         * 以前放在 `startProxy()` 里 —— 但**连接失败（Router 没起来 / 秒退）时
+         * startProxy 根本没机会跑**，而那恰恰是最需要库日志的场景。
+         * 2026-11-29 现场：整段失败流程（车机连上 → Router 起晚 → 20 秒超时）
+         * 库里一条日志都没有，只能靠 `BluetoothSocket` 的 accept/close 硬猜。
+         *
+         * <h3>库日志的 tag 不是统一的 "SDL"（旧注释写错了）</h3>
+         * 5.8.0 里各组件各用各的 tag，实测出现过的：
+         * <pre>
+         *   RpcConverter  Lifecycle Manager  BaseSdlManager  BaseMenuManager
+         *   BaseAlertManager  BaseSoftButtonManager  BaseVoiceCommandManager
+         *   TextAndGraphicManager  ScreenManager  MediaStreamingStatus
+         *   RSVP  ServiceFinder  SdlRouterStateProvider  SdlSession
+         * </pre>
+         * 所以别再 `adb logcat -s SDL`（会抓到空）。正确抓法：
+         * <pre>
+         *   adb logcat --uid=&lt;本应用 uid&gt;        # 最省事：我们的 + 库的全都有
+         *   adb logcat -s RpcConverter -s "Lifecycle Manager" -s BaseSdlManager -s RSVP ...
+         * </pre>
+         *
+         * <p>放在 {@code isMainProcess()} 之前 —— Router 进程也要开，
+         * 它的内部流程（RFCOMM 监听、transport 握手）同样需要看。</p>
+         */
+        boolean sdlDebug = (getApplicationInfo().flags
+                & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (sdlDebug) {
+            try {
+                com.smartdevicelink.util.DebugTool.enableDebugTool();
+            } catch (Throwable t) {
+                Log2.w(TAG, "打开 SDL 库日志失败: " + t.getClass().getSimpleName());
+            }
+        }
+        Log2.i(TAG, "SDL 库内部日志: " + (sdlDebug ? "已开启（抓法见本类注释）" : "关闭（release 包）"));
+
+        /*
          * ★ 崩溃兜底：把「最后几条日志 + 完整堆栈」刷进 syncplay.log，然后照常崩。
          *
          *   为什么要这个：2026-11-21 18:31 / 18:33 两次闪退，

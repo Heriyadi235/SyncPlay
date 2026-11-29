@@ -23,7 +23,6 @@ import com.smartdevicelink.proxy.rpc.enums.*;
 import com.smartdevicelink.proxy.rpc.listeners.OnRPCNotificationListener;
 import com.smartdevicelink.proxy.rpc.listeners.OnRPCResponseListener;
 import com.smartdevicelink.transport.MultiplexTransportConfig;
-import com.smartdevicelink.util.DebugTool;
 import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.display.SyncLifecycle;
@@ -566,20 +565,11 @@ public class SdlService extends Service {
         retryPending = false;
         try {
             /*
-             * ★ 打开 SDL 内部日志（仅 debug 包，与官方 hello_sdl 一致）。
-             *
-             *   这是唯一能看到 RAI / 传输层 / RouterService 内部过程的通道，
-             *   日志 tag 是 "SDL"，用 `adb logcat -s SDL:*` 抓。
-             *   我们自己的日志看不到这部分 —— 之前"卡在恢复连接"就是因为缺这份信息。
+             * SDL 库内部日志已经在 SyncGlanceApp.onCreate() 里统一打开了
+             * （那里两个进程都会走到，而且连接失败时也能开上 —— 放在这里太晚）。
+             * 详见 SyncGlanceApp 里的注释：库日志的 tag **不是** "SDL"，
+             * 抓法用 `adb logcat --uid=<uid>`。
              */
-            // 只有可调试包才开到 SDL 内部日志（AGP 8+ 默认不生成 BuildConfig，
-            // 所以用 ApplicationInfo 的 FLAG_DEBUGGABLE 判断，等价于 BuildConfig.DEBUG）
-            boolean debuggable = (getApplicationInfo().flags
-                    & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-            if (debuggable) {
-                DebugTool.enableDebugTool();
-                Log2.i(TAG, "SDL 内部日志: on");
-            }
 
             /*
              * ★ 5.x 的建连入口：SdlManager。
