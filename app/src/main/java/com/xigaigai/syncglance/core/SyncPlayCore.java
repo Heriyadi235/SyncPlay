@@ -394,6 +394,12 @@ public final class SyncPlayCore {
         public void onMusicGone() {
             Log2.i(TAG, "音乐通知消失 → 清空歌曲");
             renderer.clearSong();
+            /*
+             * 必须紧跟一次 pushClock()：clearSong() 把时钟指纹置空，
+             * 这里重算才能把「播放暂停定格 xx:xx」那一格收回去（没计时器时降级为 CLEAR）。
+             * 少了这一步，歌停了车机上会一直杵着最后那个读数（2026-11-29 实车 00:01）。
+             */
+            pushClock();
             notifyDataChanged();
         }
     };

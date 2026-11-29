@@ -92,6 +92,10 @@ public class StateRenderer {
     private List<Lrc.Line> lyrics;
     private Navigation nav = new Navigation();
 
+    /** 最近一次确认"正在播放"的时刻；切歌瞬间播放器会误报 paused，用它兜住。 */
+    private volatile long lastPlayingTrueAt;
+    private static final long PLAYING_GRACE_MS = 3000;
+
     /**
      * 软键测试模式：往第 2、3、4、5、6 格塞测试软键，用来探测车机真实能显示几个。
      *
@@ -510,6 +514,7 @@ public class StateRenderer {
 
     public void setSong(NowPlaying np) {
         this.song = np;
+        if (np != null && np.playing) lastPlayingTrueAt = System.currentTimeMillis();
         ensureTickers();
         markDirty("song");
     }
@@ -594,6 +599,7 @@ public class StateRenderer {
         boolean flipped = playing != song.playing;
         song.positionMs = positionMs;
         song.playing = playing;
+        if (playing) lastPlayingTrueAt = System.currentTimeMillis();
         // 位置没怎么变就别重绘，省得白刷 Show
         if (moved || flipped) markDirty("position");
     }
@@ -1011,7 +1017,18 @@ public class StateRenderer {
 
         in.songPresent = song != null && song.hasData();
         if (in.songPresent) {
-            in.songPlaying = song.playing;
+            /*
+             * playing 抖动保护（2026-11-29）。
+             *
+             * 实车问题：切歌 / 刚重连的瞬间，PlaybackState 可能还停在 PAUSED，
+             * 于时钟被规划成「暂停定格 00:01」并就此停在那一格。
+             * 这里给 3 秒宽限：最近 3 秒内出现过 playing=true 就仍按播放处理。
+             *
+             * 代价：用户真的暂停后，时钟可能多跑最多 3 秒才定格 —— 肉眼基本看不出。
+             * 注意这只影响「时钟怎么规划」，不影响软键的播放/暂停文字（那个看 song.playing）。
+             */
+            in.songPlaying = song.playing
+                    || (System.currentTimeMillis() - lastPlayingTrueAt < PLAYING_GRACE_MS);
             in.songPosMs = song.positionMs;
             in.songDurationMs = song.durationMs;
             in.songTitle = nz(song.title);
