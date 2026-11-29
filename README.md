@@ -146,6 +146,7 @@ app/src/main/java/com/xigaigai/syncglance/
 | [docs/todo.md](docs/todo.md) | 待办：锁屏界面（Ford 必测项）、VR Help、PRESET 绑定、权限缓存等 |
 | [docs/device-connection.md](docs/device-connection.md) | 设备型号、adb 路径、安装/调试命令、启动失败对照表 |
 | [docs/连接可靠性排查.md](docs/连接可靠性排查.md) | **连接问题必读**：秒退根因、受控重试、唤醒链路卡口、复测数据 |
+| [docs/连接恢复问题分析.md](docs/连接恢复问题分析.md) | **「上车要手动点查找应用」的根因分析**：SDP 查询窗口 vs Router 进程冷启动的 0.1~0.4 秒差距、7 轮对照实测 |
 | [docs/通知移除与存活权衡.md](docs/通知移除与存活权衡.md) | 通知「移除→恢复」全过程：两条通知的 SDL 固有设计依据、**文案状态矩阵**、图标规格、可回退步骤 |
 | [docs/两分支维护.md](docs/两分支维护.md) | `main`（SDL 5.8）与 `legacy/sdl4`（4.12.2）的同步规则与有意差异 |
 | [docs/sdl5-机制与生命周期.md](docs/sdl5-机制与生命周期.md) | 5.x 与 4.x 的 API 对照、按 FunctionID 注册回调等机制差异 |
