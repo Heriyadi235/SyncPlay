@@ -128,6 +128,93 @@ if (Build.VERSION.SDK_INT >= 31) {
 
 ---
 
+#### A2 · 在 `ACL_CONNECTED` 时**预热 RouterService**（唯一能根治「上车要手动点查找应用」的应用层方案）—— ⏸ 未做，等你想偏离官方实现时再上
+
+> 背景与实测数据见 **[连接恢复问题分析.md](连接恢复问题分析.md)**。
+> 一句话：Router 进程要重新 fork 时，`ACL_CONNECTED → SDP record 就绪` 要 **2.6~3.3 秒**，
+> 而车机在 **2.5 秒（±0.3）** 做最后一次 SDP 查询 —— 差 0.1~0.4 秒，车机就认定
+> 「这台手机没有 SDL 应用」，然后 20 秒超时放弃，且**不会自己重查**。
+
+##### 方案
+
+在 `BootReceiver` 的 `ACL_CONNECTED` 分支里（白名单判断通过之后），**主动启动 RouterService**，
+不等库的异步唤醒链：
+
+```java
+// 就是已删除的 SdlReceiver.wakeRouter() 那段逻辑，原样搬到这里
+Intent i = new Intent(context, SdlRouterService.class);
+i.setAction(TransportConstants.ROUTER_SERVICE_ACTION);
+i.putExtra(TransportConstants.FOREGROUND_EXTRA, true);
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    context.startForegroundService(i);
+} else {
+    context.startService(i);
+}
+```
+
+##### 为什么理论上有效（时间分解）
+
+| 阶段 | 现在 | 改后（估算） |
+|---|---|---|
+| `ACL` → Router 进程 fork | **2.24~2.97s**（库的 `wakeUpRouterService` 异步链） | **0.1~0.5s**（直接 `startService`） |
+| fork → `Starting bluetooth transport` | 0.36s | 0.36s（不变） |
+| → **SDP record 注册** | 0.014s | 0.014s（不变） |
+| **合计** | **2.62~3.27s** | **约 0.5~0.9s** |
+
+只要压到 2.5 秒以内就能覆盖车机的抖动区间，而这个方案能压到 1 秒以内，**余量很大**。
+
+##### 可行性评估：**中高**
+
+| 前提 | 状态 |
+|---|---|
+| `ReceiverRestrictedContext` 能否 `startService` | ✅ **能**。它只禁止 `bindService`（2026-11-21 那次 `ReceiverCallNotAllowedException` 闪退是 `bindService`，不是启动服务） |
+| 满足 `startForegroundService` 的 5 秒契约 | ✅ 库的 `SdlRouterService.onStartCommand` 自己会 `enterForeground` |
+| 重复启动是否幂等 | ✅ 我们的子类 `onStartCommand` 只是 `super` + 发一条广播，无状态 |
+| 后台启动 FGS 是否被系统拦 | ⚠ 广播接收期间 app 在临时白名单，理论允许；但 API 34+ 要 catch `ForegroundServiceStartNotAllowedException` |
+| 与库的启动竞争 | ⚠ 两边都会 `startService`，Service 幂等所以无害，但**未实测** |
+
+##### 优点
+
+1. **唯一能在应用层把 2.6 秒压到 1 秒以内的方案**，能真正解决「上车要手动点查找应用」；
+2. 改动极小：`BootReceiver` 里加 6 行，`SdlReceiver`（已逐句对齐官方示例）**完全不用动**；
+3. 有现成代码可抄：`wakeRouter()` 的方法体在 git 历史里（`git log -S wakeRouter --oneline`）；
+4. 白名单已经现成（`isSyncHeadUnit()`），不会因为蓝牙耳机/音箱误触发。
+
+##### 缺点 / 风险
+
+| 风险 | 说明 |
+|---|---|
+| **又一次应用层偏离官方** | `onSdlEnabled` 刚在 2026-11-29 逐句对齐官方示例，这里等于再开一个口子。以后对照官方文档时，这条需要额外说明 |
+| `BootReceiver` 里的 context 类型 | 虽然 `startService` 合法，但库的 `SdlRouterService.onCreate` 内部会不会用到受限 API（`bindService` / `registerReceiver`）**未逐行确认**，要实测 |
+| 被系统拦的降级路径 | 若抛 `ForegroundServiceStartNotAllowedException`，必须 catch 并降级为「不预热」，否则可能影响后续官方链路 |
+| 多一条通知闪现 | `FOREGROUND_EXTRA=true` 会让 Router 进前台（那条 849 通知），冷启动时会短暂出现 |
+| 每次 ACL 多一次启动 | 正常使用下 Router 本来就在，这次 `startService` 是 no-op（只多一次 `onStartCommand`） |
+| 收益上限 | 只是「省掉用户点一次查找移动应用」。不改的话也不会丢数据，只是需要人工点一下 |
+
+##### 验证方法（真要做的话按这个测）
+
+```powershell
+# 1) 造冷场景：只杀 Router（am kill 对前台服务无效，连接断开后才有效）
+& $adb shell am kill com.xigaigai.syncglance
+# 2) 车机重连，然后看日志里三个锚点的时间差
+#    ACL_CONNECTED
+#    Zygote + "vicelink.router Late-enabling"      ← 目标：< 1 秒
+#    on_srv_rfc_listen_started ... scn: NN          ← 目标：< 1.5 秒
+# 3) 判据：连续 3 次冷启动都能在车机查询前注册好 SDP record，且不需要手动点查找应用
+# 4) 回归：热场景（Router 已在）行为不变、无 ForegroundServiceStartNotAllowedException
+```
+
+##### 为什么现在不做（2026-11-29 决定）
+
+- 当前 `onSdlEnabled` 刚刚做到与官方示例逐句一致，**先让主链路干净一段时间**；
+- 失败的代价很低：车机上点一次「查找移动应用」，实测 **0.19 秒** 就连上；
+- 真正的诱因是用户主动清理后台，属于可避免的操作（见报告第四节）。
+
+> 想做的时候，把上面的代码加进 `BootReceiver` 的 `ACL_CONNECTED` 分支（白名单判断之后、
+> `dumpKnownDevices` 附近），然后按「验证方法」跑一轮冷启动即可。
+
+---
+
 ### B · Ford 官方验证项
 
 #### B1 · 锁屏界面 🔴
