@@ -356,15 +356,27 @@ public class SdlService extends Service {
         updateNotification();
 
         /*
-         * 诊断：这条启动是不是 START_STICKY 被系统重启。
+         * 诊断：这条启动到底是谁发起的。
          *
-         * 2026-11-24 起只剩 `SdlReceiver.startSelf()` 一条启动路径（官方 PendingIntent
-         * 那条已证实走不通、整条删除），所以这里不再区分"官方路径 / 兜底路排"，
-         * 只保留 `intent == null` 这个有诊断价值的信号：
-         * 它意味着服务是被系统重启的，而不是车机连上后被拉起的。
+         * `SdlReceiver.onSdlEnabled` 是**单路**启动（2026-11-29 起）：
+         *   - API 31+ → 只发 Router 递来的 PendingIntent（官方 Android 12+ Must）
+         *   - API < 31 → 只 startForegroundService（库在 31 以下不生成 PendingIntent）
+         * 所以正常情况下「服务启动来源」这一行只应出现一次，且与系统版本对应。
+         *
+         * 出现两次 = 某处又加了第二条启动路径（11-24 那次双路就是这么误判的：
+         * 两条都打日志，只有一条真进了服务，却被读成"PendingIntent 没用"）。
+         * `PendingIntent.send()` 的解析失败是**静默**的，日志是唯一线索。
          */
-        Log2.i(TAG, "服务启动来源: "
-                + (intent == null ? "系统重启（intent=null）" : "startSelf（SdlReceiver 拉起）"));
+        String startSource;
+        if (intent == null) {
+            // START_STICKY 被系统重启时 intent 为 null
+            startSource = "系统重启（intent=null）";
+        } else if (intent.getBooleanExtra(EXTRA_START_FROM_SELF, false)) {
+            startSource = "startSelf（API < 31 路径）";
+        } else {
+            startSource = "PendingIntent（官方 Android 12+ 路径）";
+        }
+        Log2.i(TAG, "服务启动来源: " + startSource);
 
         boolean forceReset = intent != null
                 && intent.getBooleanExtra(EXTRA_FORCE_RESET, false);
@@ -404,6 +416,14 @@ public class SdlService extends Service {
 
     /** 蓝牙重连时用的标记 */
     public static final String EXTRA_FORCE_RESET = "FORCE_RESET";
+
+    /**
+     * 诊断用：这条启动是 {@code SdlReceiver.startSelf()} 发起的（API &lt; 31 路径）。
+     *
+     * <p>不带这个 extra 的启动 = 走的是 Router 递来的 PendingIntent（官方路径）。
+     * 见 {@link #onStartCommand} 里那段说明。</p>
+     */
+    public static final String EXTRA_START_FROM_SELF = "start_from_self";
 
     @Override
     public void onDestroy() {

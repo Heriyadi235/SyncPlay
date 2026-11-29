@@ -1,5 +1,6 @@
 package com.xigaigai.syncglance.receiver;
 
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -61,29 +62,37 @@ public class SdlReceiver extends SdlBroadcastReceiver {
     /**
      * 车机已经连上 RouterService，把 SDL 服务拉起来建 proxy。
      *
-     * <h3>为什么只走自己 start 这一条</h3>
+     * <h3>单路：Android 12+ 只发 PendingIntent</h3>
      *
-     * 官方 Integration Basics 给的写法是「有 PendingIntent 就发它，否则自己 start」。
-     * 我们照抄后出过事（2026-11-21 实车日志）：
+     * 官方（[SDL-0345] Accepted / Integration Basics）的写法：
      *
      * <pre>
-     *   12:49:37.867  [SdlReceiver] ★ onSdlEnabled —— 车机已连通 RouterService
-     *   12:49:37.873  [SdlReceiver] 已通过 PendingIntent 启动 SdlService
-     *   （之后没有任何服务创建日志）
-     *   12:50:11.415  [Boot] ACL_DISCONNECTED      ← 车机等不及，超时
+     *   intent.setClass(context, SdlService.class);        ← ★ 关键的一句
+     *   PendingIntent pi = intent.getParcelableExtra(PENDING_INTENT_EXTRA);
+     *   pi.send(context, 0, intent);                       ← fillIn 把 component 填进去
      * </pre>
      *
-     * {@code pendingIntent.send()} 返回成功（没抛 CanceledException），但服务压根没起来
-     * —— 而代码当时提前 return 了，把可靠的那条路跳过，车机连上 Router 后没人完成 RAI。
+     * <h3>★ 上次为什么失败：漏了 setClass</h3>
+     * 库建那个 PendingIntent 时用的是
+     * {@code FLAG_MUTABLE | Intent.FILL_IN_COMPONENT}（= 0x02000008），目标 Intent 是
+     * <b>空的 `new Intent()`</b> —— 它故意什么都不带，等着应用把「自己的服务组件」填进去。
      *
-     * <p><b>2026-11-24 定案</b>：那条路是**结构性地走不通**，不是偶发。库建的
-     * PendingIntent 目标 Intent 只有 {@code setPackage(包名)}（无 component、无 action），
-     * {@code send()} 的 fillIn 也不会补 action → 系统解析不到 service，且失败不回传给
-     * 发送方。验证过程见下面 {@link #startSelf} 上方那段注释。
-     * 所以 PendingIntent 路径**已整条删除**（含为它加的 intent-filter）。</p>
+     * <p>2026-11-21 ~ 11-24 那几版<b>没有调 {@code setClass()}</b>，于是 fillIn 没有
+     * component 可填 → 实际执行的是「只有包名」的启动 → system_server 报 not found →
+     * 服务没起来，而 {@code send()} 照样不报错（静默失败）。当时误判成"库的限制"，
+     * 把整条路删了。2026-11-29 补上这一行后一次成功，
+     * 详见 {@code docs/sdl生命周期-场景对照.md} 注②。</p>
      *
-     * <p>Service 重复启动是幂等的：{@code onStartCommand} 里 needRebuild() 会判断
-     * 「已连接就复用」，不会重复建 SdlManager。</p>
+     * <h3>为什么不再同时 startSelf 兜底</h3>
+     * 两条都发会让 {@code onStartCommand} 被调用两次，日志里分不清是谁真正起了作用
+     * —— 2026-11-24 那次误判就是这么来的（双路都打日志、只有一条进了服务）。
+     * 现在 API 31+ <b>只发 PendingIntent，发不出去也不自己 start</b>：
+     * 服务没起来 = 官方路径断了，一眼可查。
+     *
+     * <p>API &lt; 31 上库不会往广播里塞这个 extra（{@code SdlRouterService} 字节码：
+     * {@code if (SDK_INT >= 31) putExtra("pending_intent", pi)}），那时才走
+     * {@code startForegroundService} —— 那是官方 Integration Basics 的 else 分支，
+     * 不是兜底。</p>
      */
     @Override
     public void onSdlEnabled(Context context, Intent intent) {
@@ -131,46 +140,94 @@ public class SdlReceiver extends SdlBroadcastReceiver {
         }
 
         /*
-         * 启动 SdlService。
+         * ★ 单路启动 —— 官方 Android 12+ 路径
          *
-         * ★ 2026-11-24：**删掉了官方的 PendingIntent 路径**，只走自己 start。
+         *   只发 Router 递来的 PendingIntent，**不再**紧跟着 startSelf。
+         *   谁真正起了作用，看 SdlService 打的「服务启动来源」那一行
+         *   （单路之下它应当有且只有一条）。
          *
-         *   官方 Android 12+ 的 Must 是「发 Router 递来的 PendingIntent」，但实测
-         *   那条路**永远走不通**：库建的 PendingIntent 目标 Intent 只有
-         *   `setPackage(包名)`，既没有 component 也没有 action；`send(ctx, 0, 广播Intent)`
-         *   的 fillIn 也**不会**把广播的 action 补进去。于是 system_server 解析不到
-         *   任何 service（`not able to start service ... : not found`），而且这个失败
-         *   **不回传给发送方** —— 我们只看到 send() 没抛异常，服务压根没起来。
-         *
-         *   判定证据（2026-11-24 两轮实车 + 本机三组对照实验）：
-         *   每轮日志都只有一条 `服务启动来源: startSelf（兜底路径）`，
-         *   `onStartCommand` 只被调用一次。详见
-         *   docs/sdl生命周期-场景对照.md 第 19 条 与 docs/todo.md A1。
-         *
-         *   Service 重复启动是幂等的：`onStartCommand` 里 `needRebuild()` 会判断
-         *   「已连接就复用」，不会重复建 SdlManager。
+         *   细节见方法上方 javadoc 与 {@link #startViaPendingIntent}。
+         */
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && intent != null) {
+            // ★ 必须：告诉 PendingIntent 的 fillIn 要启动哪个组件。
+            //   缺这一句 = fillIn 无 component 可填 = 只有包名的启动 = 服务起不来。
+            intent.setClass(context, SdlService.class);
+            if (!startViaPendingIntent(context, intent)) {
+                Log2.e(TAG, "★ 官方 PendingIntent 路径没发出去，SdlService 未能启动"
+                        + "（单路，不会有第二次启动；见 docs/sdl生命周期-场景对照.md 注②）");
+            }
+            return;
+        }
+
+        /*
+         * API < 31：库的广播里根本没有 PendingIntent（SdlRouterService 里 31 以下不生成），
+         * 走官方 else 分支 —— 自己 start。
          */
         startSelf(context, intent);
     }
 
-    // 2026-11-24：`startViaPendingIntent()` 已删除。
-    //
-    // 官方 Android 12+ 的 Must 是「发 Router 递来的 PendingIntent 启动服务」，
-    // 但那条路在本库版本（sdl_android 5.8.0）上**永远走不通**：
-    //   · 库建的 PendingIntent 目标 Intent 只有 setPackage(包名)，无 component、无 action
-    //   · send(ctx, 0, 广播Intent) 的 fillIn **不会**补上 action
-    //   · → system_server 报 "not able to start service ... : not found"，
-    //     且该失败**不回传**给发送方（send 不抛异常）→ 看着成功其实什么都没起
-    //
-    // 判定依据：2026-11-24 两轮实车日志每轮都只有一条
-    // `服务启动来源: startSelf（兜底路径）`；本机三组 am 对照实验也证实了上面的机制。
-    // 完整记录见 docs/sdl生命周期-场景对照.md 第 19 条 与 docs/todo.md A1。
-    //
-    // 为了那条路加的 `<intent-filter>sdl.router.startservice</intent-filter>` 也一并撤了
-    // （服务启动只走显式组件，不需要它）。
+    /**
+     * 官方 Android 12+ 路径：发 Router 递来的 PendingIntent 来启动服务。
+     *
+     * <p>前提是调用方已经 {@code intent.setClass(context, SdlService.class)} ——
+     * 库那个 PendingIntent 是 {@code FLAG_MUTABLE | FILL_IN_COMPONENT}，
+     * 只负责"以 Router（前台服务）的身份"执行，组件由我们填。</p>
+     *
+     * @return true = 已发出（**不代表一定成功**，见 {@link #onSdlEnabled} 的说明）
+     */
+    private boolean startViaPendingIntent(Context context, Intent intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false;   // API 31+
+        if (intent == null) return false;
+
+        Object extra;
+        try {
+            extra = intent.getParcelableExtra(TransportConstants.PENDING_INTENT_EXTRA);
+        } catch (Exception e) {
+            Log2.e(TAG, "读广播里的 PendingIntent 时异常: "
+                    + e.getClass().getSimpleName() + " " + e.getMessage());
+            return false;
+        }
+        if (!(extra instanceof PendingIntent)) {
+            // 31+ 上按库的实现不该发生；真发生了说明库改了行为或广播被裁剪 —— 这条日志就是线索
+            Log2.e(TAG, "广播里没有可用的 PendingIntent（extra="
+                    + (extra == null ? "null" : extra.getClass().getSimpleName())
+                    + "），官方路径无法执行");
+            return false;
+        }
+
+        try {
+            ((PendingIntent) extra).send(context, 0, intent);
+            Log2.i(TAG, "已通过 PendingIntent 启动 SdlService（官方 Android 12+ 路径）");
+            return true;
+        } catch (PendingIntent.CanceledException e) {
+            Log2.e(TAG, "PendingIntent 已失效（CanceledException）", e);
+            return false;
+        } catch (Exception e) {
+            Log2.e(TAG, "PendingIntent.send 失败（" + e.getClass().getSimpleName()
+                    + "）", e);
+            return false;
+        }
+    }
+
+    /*
+     * 2026-11-29 定案：这条路是**通的**，2026-11-24 的"结构性走不通"结论是错的。
+     *
+     *   那次删掉它之后，实车上依然是「首次连接失败、重试 1 次成功」，
+     *   说明删掉 PendingIntent 并没有解决问题（问题在受控重试的时序）。
+     *   补回 `intent.setClass(context, SdlService.class)` 之后，
+     *   日志第一次出现「服务启动来源: PendingIntent（官方 Android 12+ 路径）」，
+     *   且没有秒失败 —— 因为这条路径下服务是由 Router（前台服务身份）拉起的，
+     *   不受后台启动限制。
+     *
+     *   依据：SDL-0345（Accepted）与官方 Integration Basics 的示例代码。
+     */
 
     /**
-     * 拉起 SdlService。
+     * 拉起 SdlService —— <b>只用于 API &lt; 31</b>。
+     *
+     * <p>API 31+ 走 {@link #startViaPendingIntent}（库那个 PendingIntent 只为 31+
+     * 创建）。这里存在只是因为本应用 {@code minSdk = 24}：24~30 上库根本不给
+     * PendingIntent，只能自己 start。</p>
      *
      * <h3>为什么用 {@code startForegroundService}</h3>
      * `SdlService` 是**前台服务**（通知见 {@code docs/通知移除与存活权衡.md}）。
@@ -200,6 +257,13 @@ public class SdlReceiver extends SdlBroadcastReceiver {
                 i.putExtras(intent);
                 i.setAction(intent.getAction());
             }
+            /*
+             * 诊断标记：让 SdlService 区分「这条启动是自己 start 的」。
+             * 不带它 = 走的是 Router 递来的 PendingIntent（官方路径）——
+             * 这是判断"官方路子到底通没通"的唯一可靠信号（send() 失败是静默的）。
+             * 必须放在 putExtras(intent) 之后，免得被广播的 extras 覆盖。
+             */
+            i.putExtra(SdlService.EXTRA_START_FROM_SELF, true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(i);
             } else {
