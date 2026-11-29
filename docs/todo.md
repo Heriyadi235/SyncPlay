@@ -48,24 +48,29 @@
 
 ### A · 生命周期
 
-#### A1 · 按官方 Must 用 PendingIntent 启动 `SdlService` —— ✅ 代码已完成（2026-11-29，单路；实机确认待一次重连）
+#### A1 · 按官方 Must 用 PendingIntent 启动 `SdlService` —— ✅ 已完成（2026-11-29，与官方示例逐句一致）
 
 > 前后反转四次。**最终结论：这条路一直是通的，我们从头到尾漏了一行 `setClass`。**
 
-**现在怎么做的**（`SdlReceiver.onSdlEnabled`）：
+**现在怎么做的**：`SdlReceiver.onSdlEnabled` 直接照抄官方示例
+[`hello_sdl_android/SdlReceiver.java`](https://github.com/smartdevicelink/sdl_java_suite/blob/master/android/hello_sdl_android/src/main/java/com/sdl/hellosdlandroid/SdlReceiver.java)
+（只把 `printStackTrace` 换成 `Log2`，另加两条日志）：
 
 ```java
-// API 31+：只发 Router 递来的 PendingIntent
-intent.setClass(context, SdlService.class);        // ★ 唯一关键的一句
-PendingIntent pi = intent.getParcelableExtra(TransportConstants.PENDING_INTENT_EXTRA);
-pi.send(context, 0, intent);                       // fillIn 把 component 填进去
-// 发不出去 → 只打 ERROR，不再 startSelf 兜底（单路）
-```
+intent.setClass(context, SdlService.class);        // ★ 官方第一行，唯一关键的一句
 
-| 系统版本 | 启动方式 | 原因 |
-|---|---|---|
-| API ≥ 31 | **只**发 PendingIntent | 官方 Must；库只在 31+ 生成它 |
-| API < 31 | `startForegroundService` | 官方 Integration Basics 的 else 分支 |
+if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    PendingIntent pi = (PendingIntent) intent
+            .getParcelableExtra(TransportConstants.PENDING_INTENT_EXTRA);
+    if (pi != null) {
+        if (SDK >= 34 && !AndroidTools.hasForegroundServiceTypePermission(context)) return;
+        pi.send(context, 0, intent);               // fillIn 把 component 填进去
+    }
+    // pi == null → 什么都不做（官方就是如此，没有兜底）
+} else {
+    SDK >= O ? startForegroundService(intent) : startService(intent);
+}
+```
 
 **库侧事实**（`SdlRouterService` 反编译，2026-11-29 复核）：
 
@@ -90,29 +95,35 @@ if (Build.VERSION.SDK_INT >= 31) {
 | 11-21 | 加了 PI 路径，`send()` 成功但服务没起 | 漏了 `setClass` |
 | 11-22 | 以为是「service 没声明 action」，加 intent-filter + 改双路 | 与 action 无关 |
 | 11-24 | 判「结构性走不通」，**整条删除**（含 intent-filter） | ❌ 误判。删掉之后实车依然是「首次连不上、重试 1 次成功」——说明根因不在 PI，而在连接时序（已由 2s×4 受控重试覆盖） |
-| 11-29 | 反编译看清 `FILL_IN_COMPONENT` → 补 `setClass`，同时改**单路** | ✅ 一次成功 |
+| 11-29 | 对照官方示例源码，看清 `setClass` 是第一行 → 补上并逐句对齐 | ✅ 一次成功 |
 
-**台架验证**（2026-11-29，同设备同车机模块，详见
+**台架验证**（2026-11-29 18:17，SYNC 模块 + adb 同时连着，详见
 `docs/sdl生命周期-场景对照.md` 注②）：
 
 ```
-【第一轮 17:53】补了 setClass，仍是双路 —— 证明 PI 路径本身能用
-  服务启动来源: PendingIntent（官方 Android 12+ 路径）   ← PI 先到，服务是它拉起的
-  服务启动来源: startSelf（当时的兜底路径）              ← 6ms 后双路第二条
-  Proxy is connected → 进入 FULL                        ← 无秒失败、未触发重试
-
-【对照】改前 17:48（只有 startSelf）：
-  服务启动来源: startSelf（兜底路径）
-  ⚠ 秒失败 43ms / HMI=0 / Router=false → 2000ms 后重试 1/4
+18:17:05.075  [SdlReceiver] SDL Enabled
+18:17:05.091  服务创建                                (+16ms)
+18:17:05.102  服务启动来源: SdlReceiver（官方启动路径）   ← 只有一条
+18:17:06.627  Proxy is connected. Now initializing.
+18:17:06.741  OnHMIStatus → NONE
+18:17:28.859  → BACKGROUND → 18:17:30.086 LIMITED → 18:17:30.479 FULL
+18:17:30.490  进入 FULL
 ```
 
-**单路版本（18:00 已装机）待实机确认**：判据 = `onStartCommand` 只被调用一次、
-`服务启动来源` 是 `PendingIntent`。这一轮 USB 掉线没取到 `onSdlEnabled`。
+- `服务启动来源` 只出现一次，无第二条路径；
+- **无秒失败、重试计数 0/4**；
+- `SdlRouterService`（通知 id 849）与 `SdlService`（id 1）都在前台。
+
+**同一轮删掉的 `wakeRouter()`**：原本在 `onSdlEnabled` 开头调一次，想让 Router
+"重新进前台窗口"。加它的依据是**没有同步 adb 日志**时的实车推测。删掉后上面这轮
+实测一次到 FULL、零秒失败 —— 说明它多余（`onSdlEnabled` 触发时 Router 必然已在
+前台，那条广播就是它自己发的）。机制本身是真的，将来若需要「手动开窗」可照
+`TransportConstants.FOREGROUND_EXTRA` 重写。
 
 **11-24 为什么会误判（值得记住）**：那轮是**双路**都发，两条相隔几毫秒。
 `onStartCommand` 只被调用一次、来源是 `startSelf`，就被读成「PI 那条什么都没启动，
 所以 PI 不可用」。真实情况是 **PI 那条自己因为缺 component 失败了**，与 `startSelf`
-能否干成无关。→ 所以现在改单路：一条路失败就是失败，不会被另一条掩盖。
+能否干成无关。→ 所以改单路：一条路失败就是失败，不会被另一条掩盖。
 
 
 ---
@@ -304,14 +315,14 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 > 本轮改了：PendingIntent 启动、通知恢复 + 新文案/图标、BootReceiver 日志措辞。
 
-**T1 · PendingIntent 路径 —— 🟢 2026-11-29 已定案（补 `setClass` + 改单路）**
-- [x] 三轮都出现 `已通过 PendingIntent 启动 SdlService（官方 Android 12+ 路径）`
+**T1 · PendingIntent 路径 —— 🟢 2026-11-29 已定案（`setClass` + 逐句对齐官方示例）**
+- [x] 启动链路出现 `[SdlReceiver] SDL Enabled` → `服务创建` → `服务启动来源: SdlReceiver（官方启动路径）`（只一次）
 - [x] **没有** `Unable to start service ... : not found`
 - [x] **没有** `ForegroundServiceStartNotAllowedException` / `★ 启动 SdlService 失败`
-- [x] 三轮都 `★ 进入 FULL`
-- [x] ⚠ 当时是双路，`onStartCommand` 只被调一次、来源 `startSelf` —— 11-24 据此
-      误判「PI 不可用」；11-29 查明是漏了 `intent.setClass(...)`。
-      现改成单路：`服务启动来源` 只应出现一次，且应为 `PendingIntent`。见 A1。
+- [x] HMI 一路走到 `FULL`
+- [x] ⚠ 11-22 那三轮是双路，`onStartCommand` 只被调一次、来源 `startSelf` —— 11-24 据此
+      误判「PI 不可用」；11-29 查明是漏了 `intent.setClass(...)`。现已逐句对齐官方示例，
+      见 A1。
 
 **T2 · 通知外观 —— ✅ 用户确认「通知没有问题」**
 

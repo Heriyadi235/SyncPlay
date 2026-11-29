@@ -1642,30 +1642,42 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
    > 曾经写过一版"20 秒没连上就 resetProxy 重试两次"的看门狗，已废弃 ——
    > 那是绕开官方机制硬拉，治标不治本。
 
-6. **`onSdlEnabled` 用官方 PendingIntent 启动服务（2026-11-29 修好并改单路）**
+6. **`onSdlEnabled` 逐句照抄官方示例（2026-11-29）**
 
-   | 系统版本 | 启动方式 |
-   |---|---|
-   | API ≥ 31 | **只**发 Router 递来的 PendingIntent（官方 **Must**，SDL-0345 Accepted） |
-   | API < 31 | `startForegroundService`（库在 31 以下根本不建那个 PendingIntent） |
-
-   **★ 组件必须由调用方填。** 库建 PendingIntent 时用的是空的 `new Intent()` +
-   `FLAG_MUTABLE | Intent.FILL_IN_COMPONENT`（`0x02000008`），它故意什么都不带，
-   等着 `send()` 的 fillIn 从调用方取 component。所以这一句不能漏：
+   现在这个方法和官方
+   [`hello_sdl_android/SdlReceiver.java`](https://github.com/smartdevicelink/sdl_java_suite/blob/master/android/hello_sdl_android/src/main/java/com/sdl/hellosdlandroid/SdlReceiver.java)
+   的 `onSdlEnabled` 一字不差（只把 `printStackTrace` 换成 `Log2`）：
 
    ```java
-   intent.setClass(context, SdlService.class);   // 漏了 = PI 静默失败
+   intent.setClass(context, SdlService.class);        // ← 官方示例的第一行
+
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+       PendingIntent pi = (PendingIntent) intent
+               .getParcelableExtra(TransportConstants.PENDING_INTENT_EXTRA);
+       if (pi != null) {
+           if (SDK >= 34 && !AndroidTools.hasForegroundServiceTypePermission(context)) return;
+           pi.send(context, 0, intent);
+       }
+   } else {
+       SDK >= O ? startForegroundService(intent) : startService(intent);
+   }
    ```
 
-   漏了它就是「只有包名」的服务启动 → system_server 报 `not found`，
-   而且**这个失败不回传给发送方**，`send()` 照样正常返回 ——
-   2026-11-21 ~ 11-24 的三次误判全出在这里，一度把这条官方 Must 判成
-   「结构性走不通」整条删掉。完整复盘与台架日志见
+   **★ `setClass` 不能漏。** 库建 PendingIntent 时用的是空的 `new Intent()` +
+   `FLAG_MUTABLE | Intent.FILL_IN_COMPONENT`（`0x02000008`），它故意什么都不带，
+   等着 `send()` 的 fillIn 从调用方取 component。漏了它就是「只有包名」的服务启动
+   → system_server 报 `not found`，而且**这个失败不回传给发送方**，
+   `send()` 照样正常返回 —— 2026-11-21 ~ 11-24 的三次误判全出在这里。
+
+   **注意官方 31+ 分支里 `pi == null` 时什么都不做**，没有兜底启动。
+   以前的「先发 PI 再 `startSelf()`」双路会掩盖 PI 自己的失败，
+   这就是 11-24 误判的直接原因。完整复盘见
    [sdl生命周期-场景对照.md](sdl生命周期-场景对照.md) 注②。
 
-   **为什么是单路**：11-24 那次是「PI + `startSelf`」双路都发，两条相隔几毫秒，
-   `onStartCommand` 只被调用一次、来源是 `startSelf`，就被读成「PI 那条什么都没启动」。
-   现在 31+ 只发 PI、失败只打 ERROR，一条路失败就是失败，不会被另一条掩盖。
+   **同一轮删掉的 `wakeRouter()`**：它原本在 `onSdlEnabled` 开头调一次，
+   想让 Router"重新进前台窗口"。加它的依据是没有同步 adb 日志时的实车推测；
+   删掉之后台架（SYNC 模块 + adb 同时连）实测一次到 FULL、零秒失败，说明它是多余的
+   —— `onSdlEnabled` 触发时 Router 必然已在前台，那条广播就是它自己发的。
 
 ### 8.20 车机上的应用名
 

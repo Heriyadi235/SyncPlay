@@ -132,7 +132,7 @@ sdl.router.startservice
 | 16 | Router Service 的 intent-filter `com.smartdevicelink.router.service` | **Must** | 有 | ✅ |
 | 17 | Router Service 必须在 `com.smartdevicelink.router` 进程 | **Must** | `android:process="com.smartdevicelink.router"` | ✅ |
 | 18 | `sdl_router_version` meta-data | 要求 | 有（`@integer/sdl_router_service_version_value`） | ✅ |
-| 19 | `onSdlEnabled` 里 **S 及以上用 PendingIntent** 启动 | **Must**（API 31+） | ✅ 已落实（**单路**，API 31+ 只发 PendingIntent，不再兜底 `startSelf`） | ✅ PI 路径台架验证通过（11-29 17:53）；单路由「PI + 兜底」删成一条，待一次重连确认。关键在 `intent.setClass(...)`，见注② |
+| 19 | `onSdlEnabled` 里 **S 及以上用 PendingIntent** 启动 | **Must**（API 31+） | ✅ 已落实，与官方示例 `hello_sdl_android` **逐句一致** | ✅ 18:17 台架完整链路（NONE→BACKGROUND→LIMITED→FULL），无秒失败。关键在 `intent.setClass(...)`，见注② |
 | 20 | **API 34+ 要先检查 `AndroidTools.hasForegroundServiceTypePermission(context)`**，没有就 return | **Must**（API 34+） | ✅ 已恢复 | ✅ 2026-11-22 恢复前台时一并恢复 |
 | 21 | `getSdlServiceName()` 默认返回 `"SdlService"`，类名不同要覆写 | Note | 我们的类就叫 `SdlService`，默认值正确 | ✅ |
 | 22 | `MultiplexTransportConfig` 连车机 | 要求 | `new MultiplexTransportConfig(ctx, APP_ID)` | ✅ |
@@ -160,13 +160,20 @@ sdl.router.startservice
 这条二选一关系的价值在于：如果哪天又想去掉通知，必须同时去掉前台状态，
 并接受后台存活变弱（细节见 `docs/通知移除与存活权衡.md` 第六节）。
 
-### 注②：第 19 条（S+ 用 PendingIntent 启动）—— **已落实，单路**
+### 注②：第 19 条（S+ 用 PendingIntent 启动）—— **已逐句对齐官方示例**
 
 官方这条是 **Must**，目的是**绕开 Android 12+ 对「后台启动前台服务」的限制**：
 Router 在 `sdl.router.startservice` 广播里塞一个
 `PendingIntent.getForegroundService(...)`，App 收到后 `send()` 它来启动自己的服务。
 
-#### 库侧到底建了个什么东西（2026-11-29 反编译复核）
+**本项目的 `onSdlEnabled` 现在与官方示例逐句一致**，不再有自定义分支。对照来源：
+
+| 来源 | 内容 |
+|---|---|
+| [`hello_sdl_android/SdlReceiver.java`](https://github.com/smartdevicelink/sdl_java_suite/blob/master/android/hello_sdl_android/src/main/java/com/sdl/hellosdlandroid/SdlReceiver.java) | 官方示例工程，`onSdlEnabled` 就是标准答案 |
+| [SDL-0345（Accepted）](https://github.com/smartdevicelink/sdl_evolution/blob/master/proposals/0345-android-12-issues.md) | 提出这套方案的提案，含源码片段 |
+
+#### 库侧建的是个什么东西
 
 ```java
 if (Build.VERSION.SDK_INT >= 31) {                 // ← 31 以下根本不建
@@ -176,8 +183,6 @@ if (Build.VERSION.SDK_INT >= 31) {                 // ← 31 以下根本不建
     intent.putExtra("pending_intent", pi);         // 塞进广播
 }
 ```
-
-两个关键点：
 
 | 事实 | 含义 |
 |---|---|
@@ -193,79 +198,61 @@ pi.send(context, 0, intent);                       // fillIn 把 component 填�
 ```
 
 `FILL_IN_COMPONENT` 的语义是「用 fillIn Intent 里的 component 覆盖目标的」。
-目标 Intent 什么都没有，调用方也不填 → `send()` 实际执行的是
+目标 Intent 什么都没有、调用方也不填 → `send()` 实际执行的是
 **一个只有包名的服务启动** → system_server 报
 `Unable to start service ... : not found` → **而且这个失败不回传给发送方**，
 `send()` 照样正常返回。
 
-#### 我们在这里走过两次弯路（教训）
+#### 曾经的"双路"为什么必须去掉
 
-| 时间 | 做了什么 | 结果 |
-|---|---|---|
-| 11-21 | 照官方 Must 加了 PendingIntent 路径，**漏了 `setClass`**，且发送后 `return` | 实车上 `send()` 成功但服务没起，车机卡「正在连接」2 分钟直到超时 |
-| 11-22 | 以为「action 没传进去」，给 `SdlService` 加 `<intent-filter>sdl.router.startservice</intent-filter>` 补救 | 无效 —— 发出去的 Intent 里连 action 都没有 |
-| 11-24 | 结论「结构性走不通」，**整条删除**（含 intent-filter），只留 `startForegroundService` | ❌ **这个结论是错的**。删掉之后实车依然是「首次连接失败、重试 1 次成功」，证明根因不在这里 |
-| 11-29 | 补回 `setClass`，改单路 | ✅ 一次成功，见下面的日志 |
+2026-11-24 之前我们的写法是「先发 PendingIntent，再无条件 `startSelf()` 兜底」。
+这个双路会把 PI 自己的失败掩盖掉：`onStartCommand` 只被调用一次、来源是 `startSelf`，
+于是被读成「PI 那条什么都没启动，所以 PI 不可用」——一条本来正确的官方 Must 就这样被删了。
 
-> **误判是怎么产生的**：11-24 那轮是「双路都发」（先 PI 再 `startSelf`），
-> 两条路径相隔几毫秒。`onStartCommand` 只被调用一次、来源是 `startSelf`，
-> 就被读成「PI 那条什么都没启动，所以 PI 不可用」。真实原因是
-> **PI 那条自己因为缺 component 失败了**，跟 `startSelf` 是否能干成无关。
-> 双路会掩盖单路的成败 —— 这也是现在改单路的原因之一。
+官方示例里 **API 31+ 是 `if (pendingIntent != null)` 包着的，为 null 就什么都不做**，
+没有兜底。现在照抄：一条路失败就是失败，日志一眼可查。
 
-#### 台架验证（2026-11-29，同一台设备 + 同一车机模块）
+#### 本项目的三处有意保留的差异
 
-**第一轮 17:53 —— 验证「PI 路径到底能不能用」**（补了 `setClass`，此时**仍是双路**）：
+| 差异 | 原因 |
+|---|---|
+| API 34+ 缺权限时官方调 `requestUsbAccessory()`，我们直接放弃 | 那段是给 **USB 传输**用的（借 accessory 授权满足 `connectedDevice`）。本应用只支持蓝牙，`getAccessoryList()` 必然为空，官方代码在这种情况下也会清字段 `return`，效果相同 |
+| 没有 `getSdlServiceName()` 覆写 | 只在服务类名**不叫** `SdlService` 时才必须覆写；我们的类恰好就叫这个 |
+| 没有覆写 `onReceive` | 官方那个覆写体只有 `super`，注释写的是 *"Required if overriding this method"* —— 纯演示，我们不覆写即不适用 |
 
-```
-17:53:52.766  服务启动来源: PendingIntent（官方 Android 12+ 路径）   ← PI 先到，服务是它拉起来的
-17:53:52.828  服务启动来源: startSelf（当时的兜底路径）              ← 6 毫秒后双路的第二条也到了
-17:53:54.757  Proxy is connected
-17:54:23.887  进入 FULL                                             ← 无秒失败、未触发重试
-```
+日志上比官方多两条（`SDL Enabled`、`PendingIntent 发送失败`/`没有 PendingIntent`），
+因为官方示例的 `printStackTrace()` 在 logcat 里基本看不见。
 
-对比改前（17:48，只有 `startSelf` 一条路）：
+#### 台架验证（2026-11-29 18:17，SYNC 模块 + adb 同时连着）
 
 ```
-17:48:2x  已直接启动 SdlService（startForegroundService）
-17:48:2x  服务启动来源: startSelf（兜底路径）
-17:48:2x  ⚠ 秒失败 43ms / HMI=0 / Router=false → 2000ms 后重试 1/4
-17:48:24  进入 FULL                                  ← 靠重试救回来
+18:17:05.075  [SdlReceiver] SDL Enabled
+18:17:05.091  [SyncPlay]    服务创建                                (+16ms)
+18:17:05.102  [SyncPlay]    服务启动来源: SdlReceiver（官方启动路径）   ← 只有一条
+18:17:06.627  [BaseSdlManager] Proxy is connected. Now initializing.
+18:17:06.741  OnHMIStatus → 已连接(NONE)
+18:17:28.859  → 已连接(BACKGROUND)
+18:17:30.086  → 已连接(LIMITED)
+18:17:30.479  → 已连接(FULL)
+18:17:30.490  [SyncPlay] 进入 FULL
 ```
 
-两条结论：
+- `服务启动来源` **只出现一次**，没有第二条路径；
+- **无秒失败、重试计数 0/4**；
+- 同一轮里 `SdlRouterService`（通知 id 849）与 `SdlService`（id 1）都在前台。
 
-1. **`setClass` 那句话就是全部原因** —— 补上之后 `onStartCommand` 第一次由
-   PendingIntent 发起（11-21 ~ 11-24 从来没出现过这条日志）；
-2. 这一轮**没有秒失败**，重试计数保持 0/4 —— 受控重试回到「保险」的定位。
+#### 同一轮里删掉的 `wakeRouter()`
 
-**第二轮 18:00 —— 单路版本已装机，待一次重连确认**
+`onSdlEnabled` 原本还有一句 `wakeRouter(context)`（2026-11-22 加，想让 Router
+"重新进前台窗口"再建连接）。那次依据是**没有同步 adb 日志**时的实车推测 ——
+2026-11-29 连同这套推测一起删除。删掉后台架实测连接一次到 FULL（就是上面这轮），
+说明它不是必需的。
 
-去掉兜底后，判据很简单：`onStartCommand` 应当**只**被调用一次，
-且 `服务启动来源` 是 `PendingIntent`（不再出现第二行）。
-
-本轮 USB 在装置过程中掉线，没取到 `onSdlEnabled` 日志 →
-**这一项算「代码已就绪、待实机确认」**，下次上车或台架重连时按上面判据补验。
-
-
-#### 现在的做法（单路）
-
-| 系统版本 | 启动方式 | 说明 |
-|---|---|---|
-| API ≥ 31 | **只**发 PendingIntent，`send()` 后 `return` | 官方 Must。**不再**紧跟 `startSelf` 兜底 |
-| API < 31 | `startForegroundService`（显式组件） | 官方 Integration Basics 的 else 分支 —— 库在 31 以下不给 PendingIntent |
-
-`PendingIntent.send()` 失败时只打 **ERROR** 日志、不再自己 start：
-
-```
-★ 官方 PendingIntent 路径没发出去，SdlService 未能启动（单路，不会有第二次启动）
-```
-
-这样「服务没起来」就等于「官方路径断了」，日志一眼可查，不会被第二条路盖住。
-
-⚠ 已知取舍：放弃了「第一条路失败还有第二条」的冗余。若将来某机型上出现
-`ForegroundServiceStartNotAllowedException`，需要**手工**加回一条显式组件启动，
-位置在 `SdlReceiver.onSdlEnabled` 的 `return` 之前。
+> 机制本身是真的：`SdlRouterService.onStartCommand` 识别
+> `TransportConstants.FOREGROUND_EXTRA` 后会重新 `enterForeground`（重开那个
+> 10~20 秒的等待窗口）。只是 **`onSdlEnabled` 触发时 Router 必然已在前台**
+> —— 那条广播就是它自己发出的，所以那次调用是多余的。
+> 将来若真需要「手动开窗」，按这个机制重写即可。
 
 
 ### 注③：第 4 条为什么不 `deleteNotificationChannel`
@@ -359,7 +346,7 @@ FULL + 数据变化 → flush() → Show(含 softButtons) → 车机画出来
 | 3 | `SyncGlanceApp.onCreate`（进程被拉起时） | `queryForConnectedService`（Application context） | `[Boot] 应用启动，补一次…探测` |
 | 4 | 库 + 车机 | SDP → RFCOMM → 连上 Router | — |
 | 5 | 库 | 回调 `onSdlEnabled` | `[SdlReceiver] ★ onSdlEnabled` |
-| 6 | `SdlReceiver` | 单路启动服务：API 31+ 只发 Router 递来的 PendingIntent；API < 31 才 `startSelf` | `已通过 PendingIntent 启动 SdlService`（31+） |
+| 6 | `SdlReceiver` | 按官方示例启动：API 31+ 发 Router 递来的 PendingIntent，< 31 才 `startForegroundService` | `[SdlReceiver] SDL Enabled` → `服务启动来源: SdlReceiver（官方启动路径）` |
 | 7 | `SdlService` | `onCreate` → 前台服务（`onStartCommand` 里 `startForeground` + 建通知） | `[SyncPlay] 服务创建` |
 | 8 | `SdlService` | `onStartCommand` → `startProxy()` | `重建连接（SdlManager=…）` |
 | 9 | `SdlService` | `SdlManager.build().start()` | `SdlManager 启动` |
@@ -399,8 +386,8 @@ FULL + 数据变化 → flush() → Show(含 softButtons) → 车机画出来
 > 就是回到官方用法。
 
 **本车特别注意**：SYNC 1.1 不会自动发现 App，必须人工在车机上点「查找移动应用」。
-手机端不再提供手动「唤醒窗口」按钮（`130d078` 已移除），改为 `onSdlEnabled` 里
-自动 `wakeRouter()`。**这是车机行为，不是 bug。**
+手机端不再提供手动「唤醒窗口」按钮（`130d078` 已移除）。
+**这是车机行为，不是 bug**。
 
 **软键**：下车后随会话结束消失；再上车 FULL 后重建。
 
@@ -598,9 +585,10 @@ if (sender == null || lifecycle == null || !lifecycle.canSendRpc()) return;   //
 |---|---|---|---|
 | 1 | `queryForConnectedService` 在 **`SyncGlanceApp.onCreate`** 也调 | 应用可能因广播被拉起、界面没开，需补探测 | 🟢 多次成功 |
 | 2 | 保留 `BootReceiver`（官方没有） | 记录启动来源 + 蓝牙白名单 | 🟢 |
-| 3 | ~~`onSdlEnabled` 不用 PendingIntent、只 `startSelf`~~ | **已撤回**（2026-11-29）：官方 Must 已经严格落实，改成单路 PendingIntent，不是偏离了 | ✅ 见注② |
+| 3 | ~~`onSdlEnabled` 不用 PendingIntent、只 `startSelf`~~ | **已撤回**（2026-11-29）：`onSdlEnabled` 现在逐句照抄官方示例，不是偏离了 | ✅ 见注② |
 | 4 | `RouterAlive` 跨进程广播（`ROUTER_ALIVE/DEAD`） | 5.8 没有 `isRouterServiceRunning()` | 🟢 通知正文依赖它 |
-| 5 | ~~`MainActivity` 的「唤醒车机发现」按钮~~ | 已移除（`130d078`，调试功能清理）。现在靠 `onSdlEnabled` 里自动 `wakeRouter()` | — |
+| 5 | ~~`MainActivity` 的「唤醒车机发现」按钮~~ | 已移除（`130d078`，调试功能清理） | — |
+| 5.1 | ~~`onSdlEnabled` 里 `wakeRouter()`~~ | **已删除**（2026-11-29）：当初的依据是没抓到同步 adb 日志的实车推测；删掉后台架实测连接照样一次到 FULL。见注② | ✅ 18:17 台架 |
 | 6 | `ConnectionStatus` 的 8 条优先级 / 16 格文案矩阵 | 官方只规定「要有前台通知」，未规定文案 | — 见 `通知移除与存活权衡.md` §12.3 |
 | 7 | `handleConnectionClosed` 里 `stopSelf()` 前先 `updateNotification()` | 让状态可见 | — |
 | 8 | 崩溃兜底 `UncaughtExceptionHandler` | 只写日志，不吞异常 | — |
