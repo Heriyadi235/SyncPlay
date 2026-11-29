@@ -15,11 +15,13 @@ package com.xigaigai.syncglance.display;
  * 时间基准用 {@link System#currentTimeMillis()}，与 StateRenderer 里的
  * timerStartMillis 保持同一套时钟。
  *
- * <h3>小时位（2026-11-27 实测修正）</h3>
+ * <h3>小时位（2026-11-27 台架实测修正）</h3>
  * 车机时钟格<b>并非只有 mm:ss</b>：{@code startTime.hours} 实测有效，
  * 会渲染出 {@code 1:23:45} 这样的三段式。所以：
  * <ul>
  *   <li>计时器用真实的 {@code h:m:s}，超过 59:59 不再停格；</li>
+ *   <li><b>但小时位只有单字符：{@code hours ∈ 0~9}</b>，上限 {@code 9:59:59}
+ *       （{@code 10:05:00} 会被车机 ABORTED，实测表见 {@link ClockRpc} 类注释）；</li>
  *   <li>导航 ETA 仍<b>借</b> mm:ss 位显示（{@code hours=0, minutes=hh, seconds=mm}），
  *       所以 h &gt; 0 时才画小时段 —— ETA 天然 h=0，格式不受影响。</li>
  * </ul>
@@ -42,8 +44,10 @@ public final class ClockInstruction {
     /**
      * 预览推算的上限（99:59:59）。
      *
-     * <p>车机时钟格实测支持小时位，计时器不再受 {@code 59:59} 限制；
-     * 这里只是一个防溢出的护栏，远大于任何真实用法。</p>
+     * <p>⚠ 这只是<b>本地预览</b>的防溢出护栏，<b>不是车机能力</b>：
+     * 车机真实上限是 {@code 9:59:59}（小时位单字符，超了 ABORTED），
+     * 真正发出去的 RPC 由 {@link ClockRpc#time} 夹住。
+     * 预览保留更宽的上限，是为了「车机不收时，界面上还能看出本来想设多少」。</p>
      */
     private static final long MAX_SECONDS = 99 * 3600L + 59 * 60 + 59;
 

@@ -1101,7 +1101,7 @@ android.useAndroidX=true
 | 高德地图 | `launchAmapAndConnect()` | `AmapLinkClient.wakeUp()`（已连接时跳过） |
 | 回家 / 去公司 | `navigateTo()` | 拉起高德 amapuri |
 | 正计时 | `doTimer(0,0,0,"COUNTUP")` | `SetMediaClockTimer`（`COUNTUP`） |
-| 倒计时 | `doTimer(h,m,s,"COUNTDOWN")`，可到 `59:59:59` | `SetMediaClockTimer`（`COUNTDOWN`） |
+| 倒计时 | `doTimer(h,m,s,"COUNTDOWN")`，**最大 `9:59:59`**（小时 0~9） | `SetMediaClockTimer`（`COUNTDOWN`） |
 | 暂停计时 | `doTimer(0,0,0,"PAUSE")` | 两步法 `COUNTUP(定格读数)` + `PAUSE` |
 | 清零 | `doTimer(0,0,0,"CLEAR")` | 不直接发 CLEAR：由 `ClockPlanner` 一步算出回落目标（ETA / 播放时间 / CLEAR） |
 | 导航模式 | `setManualNavMode()` | — （本地状态） |
@@ -1279,10 +1279,20 @@ builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 | 实测输入 | 结果 |
 |---|---|
 | `hours=0, minutes≤59` | SUCCESS（`mm:ss`） |
-| `hours=1..59` | SUCCESS，渲染成 `h:mm:ss`（`1:23:45`） |
+| `hours=1..9` | SUCCESS，渲染成 `h:mm:ss`（`1:23:45`） |
+| **`hours=10` 及以上** | **ABORTED**（车机拒收，不是显示截断）→ 上限 **`9:59:59`** |
 | `minutes=99` / `seconds=99` | **INVALID_DATA** |
 | `COUNTUP` / `COUNTDOWN` 带 `startTime` | 生效，从给定时间起表 |
 | `PAUSE` / `RESUME` / `CLEAR` **带** `startTime`/`endTime` | **被拒**（这是真正必须守住的约束） |
+
+**上限是怎么摸出来的（2026-11-27 台架，六条 `COUNTDOWN`）**：
+
+```
+{59,5,0} → ABORTED    {1,5,0} → SUCCESS    {2,0,0} → SUCCESS
+{10,5,0} → ABORTED    {5,5,0} → SUCCESS    {9,59,59} → SUCCESS  ← 天花板
+```
+
+所以：**协议允许 `hours` 0~59，车机只收 0~9**（小时位单字符）。
 
 旧结论怎么来的：早期测的是 `StartTime(16, 21, 0)`（hours=16）被拒，
 但那时的写法是**单条 `PAUSE + startTime`** —— 车机根本不看时间参数，拒绝与 hours 无关。
@@ -1294,10 +1304,11 @@ builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 1. **ETA 仍借 mm:ss 位**：这是**保留的**设计（`StartTime(0,16,21)` → 渲染 `16:21`），
    与"有没有小时位"无关 —— 因为 ETA 要的是"到达时刻"，不是"时长"。
    代价是同一格有两种语义，靠「有没有小时段」区分。
-2. **倒计时不再限制 59:59**：界面给「时 / 分 / 秒」三个滚轮，小时 0~59。
+2. **倒计时不再限制 59:59**：界面给「时 / 分 / 秒」三个滚轮，
+   但**小时只到 9**（`hours ∈ 0~9`），所以最大是 `9:59:59` 而不是 `59:59:59`。
 
 **现在所有 `StartTime` 的唯一出口是 `display/ClockRpc.time(h,m,s)`**：
-分 / 秒归一到 0~59，`hours` 保留真实值（只按协议上限 59 兜底）。
+分 / 秒归一到 0~59，**总秒数夹到 35999（`9:59:59`）**。
 `ClockRpc.freezeLiteral(hh,mm)` 是 ETA 借位的专用入口，不走时长换算。
 
 ### 8.5 `mediaTrack` 两屏共用
@@ -2198,8 +2209,9 @@ $adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 
 ### 14.6 计时器
 
-- [ ] 正计时：车机第 3 行右侧数字在**走**；走过 `59:59` 后是否继续显示 `1:00:00`
-- [ ] 倒计时：滚轮选**时:分:秒** → 车机倒计时；先测 `1:00:00`，再测上限 `59:59:59`
+- [x] ~~正计时：走过 `59:59` 后是否继续显示 `1:00:00`~~ → 已确认有小时位
+- [x] ~~倒计时上限 `59:59:59`~~ → **实测上限是 `9:59:59`**：`hours=9` SUCCESS、`hours=10` ABORTED（2026-11-27 台架，见 §8.4.1）
+- [ ] 倒计时滚轮选 `5:00:00` 车机是否正常走表（小时位实车渲染确认）
 - [ ] **暂停时那一格仍然显示计时值**（不能被清空）
 - [ ] **倒计时到 `00:00` 后停在屏上**，点底栏「计时」键才清掉
 - [ ] **暂停时 mediaTrack 前的指示符变成 `⧗`**

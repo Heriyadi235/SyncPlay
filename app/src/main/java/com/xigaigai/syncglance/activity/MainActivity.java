@@ -370,9 +370,10 @@ public class MainActivity extends AppCompatActivity {
     /**
      * 倒计时时长选择：时 / 分 / 秒 三个滚轮。
      *
-     * <p>2026-11-27 实车确认车机时钟格<b>有小时位</b>（{@code startTime.hours} 生效），
-     * 所以时长不再锁死在 {@code 59:59}。小时先给到 59（SDL 的 {@code StartTime.hours}
-     * 是 0~59，车机的真实上限待实测），分 / 秒仍是 0~59。</p>
+     * <p>2026-11-27 台架实测车机时钟格<b>小时位只有一个字符</b>：
+     * {@code 9:59:59} SUCCESS、{@code 10:05:00} 直接 ABORTED。
+     * 所以小时给 <b>0~9</b>，分 / 秒 0~59，最大时长 {@code 9:59:59}。
+     * 这里限住之后，用户不可能设出会被车机拒收的值。</p>
      */
     private void showCountdownDialog() {
         android.widget.LinearLayout root = new android.widget.LinearLayout(this);
@@ -392,6 +393,8 @@ public class MainActivity extends AppCompatActivity {
             p.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
                     0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         }
+        // ★ 只有小时位是单字符：车机 10:00:00 起会被 ABORTED，所以压到 0~9
+        hourPicker.setMaxValue(com.xigaigai.syncglance.display.ClockRpc.HOURS_MAX);
         hourPicker.setValue(0);
         minPicker.setValue(5);
         secPicker.setValue(0);

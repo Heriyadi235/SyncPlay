@@ -3,6 +3,7 @@ package com.xigaigai.syncglance.display;
 import com.smartdevicelink.proxy.rpc.SetMediaClockTimer;
 import com.smartdevicelink.proxy.rpc.StartTime;
 import com.smartdevicelink.proxy.rpc.enums.AudioStreamingIndicator;
+import com.xigaigai.syncglance.util.Log2;
 
 /**
  * {@code SetMediaClockTimer} 的<b>唯一</b>构造入口。
@@ -17,8 +18,23 @@ import com.smartdevicelink.proxy.rpc.enums.AudioStreamingIndicator;
  *       车机会忽略时间参数，没有表在跑时还会直接 {@code REJECTED}
  *       （见 docs/design.md §2.8.1）。</li>
  *   <li><b>{@code hours} 不再夹成 0</b>：车机时钟格实测支持小时位
- *       （2026-11-27），{@code 1:23:45} 能正常渲染。</li>
+ *       （2026-11-27），{@code 1:23:45} 能正常渲染；但<b>只到 9</b>，见下。</li>
  * </ol>
+ *
+ * <h3>时钟格的真实上限：{@code 9:59:59}</h3>
+ *
+ * 2026-11-27 台架实测（`syncplay.log` 17:04~17:06 连续六条 COUNTDOWN）：
+ *
+ * <pre>
+ *   {59, 5, 0}   → ABORTED      {1, 5, 0}    → SUCCESS
+ *   {10, 5, 0}   → ABORTED      {2, 0, 0}    → SUCCESS
+ *                               {5, 5, 0}    → SUCCESS
+ *                               {9, 59, 59}  → SUCCESS   ← 天花板
+ * </pre>
+ *
+ * 即 <b>{@code hours} 是单字符 0~9</b>（`10` 起直接被车机 ABORTED，不是显示截断），
+ * 所以最大时长 = {@code 9:59:59}。
+ * 协议本身允许 {@code hours} 到 59（{@code StartTime.hours} 0~59），但**车机不收**。
  *
  * <h3>为什么要有这个类</h3>
  * 以前「两步法」在 5 个地方各写一遍（计时器定格、ETA 定格、暂停定格……），
@@ -28,12 +44,15 @@ import com.smartdevicelink.proxy.rpc.enums.AudioStreamingIndicator;
 public final class ClockRpc {
 
     /**
-     * 小时位软上限。
+     * 小时位上限 = <b>9</b>（车机实测，不是协议上限 59）。
      *
-     * <p>SDL 的 {@code StartTime.hours} 是 0~59。车机实测能到多少尚未逐一试过
-     * （用户会另行摸索），这里先按协议上限夹住，避免发出 {@code INVALID_DATA}。</p>
+     * <p>2026-11-27 台架：`{9,59,59}` SUCCESS、`{10,5,0}` ABORTED。
+     * 车机时钟格的小时位只有一个字符位。</p>
      */
-    public static final int HOURS_MAX = 59;
+    public static final int HOURS_MAX = 9;
+
+    /** 车机能显示的最大时长秒数：{@code 9:59:59} = 35999 */
+    public static final long MAX_TOTAL_SECONDS = HOURS_MAX * 3600L + 59 * 60 + 59;
 
     private ClockRpc() { }
 
@@ -42,15 +61,26 @@ public final class ClockRpc {
     /**
      * 把「h 时 m 分 s 秒」规范化成 {@link StartTime}。
      *
-     * <p>分 / 秒一律 0~59；小时保留真实值（不再夹 0），只按协议上限 59 兜底。
+     * <p>分 / 秒一律 0~59；小时保留真实值（不再夹 0），但**总时长夹到 {@code 9:59:59}**
+     * —— 车机上限，超了会被 ABORTED（见类注释的实测表）。
      * 负数按 0 处理。</p>
+     *
+     * <p>⚠ 注意是夹**总秒数**而不是只夹小时：只夹 `hh` 的话，
+     * {@code 10:00:00} 会变成 {@code 9:00:00}（小时被夹住、分钟还被 3600 整除归零），
+     * 显示出来完全不是用户设的时长。</p>
      */
     public static StartTime time(int h, int m, int s) {
         long total = h * 3600L + m * 60L + s;
         if (total < 0) total = 0;
-        long hh = total / 3600;
-        if (hh > HOURS_MAX) hh = HOURS_MAX;
-        return new StartTime((int) hh, (int) ((total / 60) % 60), (int) (total % 60));
+        if (total > MAX_TOTAL_SECONDS) {
+            // 只在真的超限时打一次，不会刷屏（正常路径永远不会进来）
+            Log2.w("ClockRpc", "⚠ 时长超过车机上限 9:59:59（请求 "
+                    + h + ":" + m + ":" + s + "），已夹到 9:59:59");
+            total = MAX_TOTAL_SECONDS;
+        }
+        return new StartTime((int) (total / 3600),
+                (int) ((total / 60) % 60),
+                (int) (total % 60));
     }
 
     /** 毫秒 → {@link StartTime}（歌曲总时长这类来源用它） */
