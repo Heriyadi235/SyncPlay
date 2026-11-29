@@ -1623,7 +1623,7 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
 
    | receiver | 声明 `ACL_CONNECTED` | 收到后做什么 |
    |---|---|---|
-   | `SdlReceiver`（继承库的 `SdlBroadcastReceiver`） | ✅ | **由库代码拉起 Router**（`wakeUpRouterService()` → `startForegroundService(RouterService)`）；车机连通后再回调 `onSdlEnabled` → 拉起 `SdlService` |
+   | `SdlReceiver`（继承库的 `SdlBroadcastReceiver`） | ✅ | **由库代码拉起 Router**（`wakeUpRouterService()` → `startForegroundService(RouterService)`）；车机连通后再回调 `onSdlEnabled` → 拉起 `SdlService`（API 31+ 发 Router 递来的 PendingIntent，见本节第 6 条） |
    | `BootReceiver`（4.x 时代自写） | ✅ | **一个 start 都不调**：只记日志（唤醒来源 + 冷/热启动）+ 维护 MAC 白名单 |
 
    **Router 自己不听广播** —— 它是 Service 不是 receiver。整个库里唯一匹配
@@ -1641,6 +1641,31 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
 
    > 曾经写过一版"20 秒没连上就 resetProxy 重试两次"的看门狗，已废弃 ——
    > 那是绕开官方机制硬拉，治标不治本。
+
+6. **`onSdlEnabled` 用官方 PendingIntent 启动服务（2026-11-29 修好并改单路）**
+
+   | 系统版本 | 启动方式 |
+   |---|---|
+   | API ≥ 31 | **只**发 Router 递来的 PendingIntent（官方 **Must**，SDL-0345 Accepted） |
+   | API < 31 | `startForegroundService`（库在 31 以下根本不建那个 PendingIntent） |
+
+   **★ 组件必须由调用方填。** 库建 PendingIntent 时用的是空的 `new Intent()` +
+   `FLAG_MUTABLE | Intent.FILL_IN_COMPONENT`（`0x02000008`），它故意什么都不带，
+   等着 `send()` 的 fillIn 从调用方取 component。所以这一句不能漏：
+
+   ```java
+   intent.setClass(context, SdlService.class);   // 漏了 = PI 静默失败
+   ```
+
+   漏了它就是「只有包名」的服务启动 → system_server 报 `not found`，
+   而且**这个失败不回传给发送方**，`send()` 照样正常返回 ——
+   2026-11-21 ~ 11-24 的三次误判全出在这里，一度把这条官方 Must 判成
+   「结构性走不通」整条删掉。完整复盘与台架日志见
+   [sdl生命周期-场景对照.md](sdl生命周期-场景对照.md) 注②。
+
+   **为什么是单路**：11-24 那次是「PI + `startSelf`」双路都发，两条相隔几毫秒，
+   `onStartCommand` 只被调用一次、来源是 `startSelf`，就被读成「PI 那条什么都没启动」。
+   现在 31+ 只发 PI、失败只打 ERROR，一条路失败就是失败，不会被另一条掩盖。
 
 ### 8.20 车机上的应用名
 

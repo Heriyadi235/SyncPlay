@@ -946,26 +946,27 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 | `SdlManager` 实例不可复用，断开后必须新建 | ✅ | 用「代际号」`generation` 忽略旧对象的迟到回调 |
 | `SdlReceiver extends SdlBroadcastReceiver`，`exported="true"`，监听 `ACL_CONNECTED` + `sdl.router.startservice` | ✅ | 缺 `sdl.router.startservice` 会让 `queryForConnectedService` 直接抛异常 |
 | `defineLocalSdlRouterClass()` 返回自己的 Router 子类 | ✅ `SdlRouterService` | |
-| **`onSdlEnabled` 启动服务要分版本** | ⛔ 已放弃（官方那条不好使） | 只走 `startForegroundService`。Router 递来的 PendingIntent 目标 Intent 只有 `setPackage`（无 component/action），fillIn 也不补 action → 解析不到 service 且失败不回传。2026-11-24 两轮实车定案，代码已删。见 [场景对照](sdl生命周期-场景对照.md) 注② |
+| **`onSdlEnabled` 启动服务要分版本** | ✅ 已落实（单路，2026-11-29） | API 31+ **只发** Router 递来的 PendingIntent；API < 31 才 `startForegroundService`（库在 31 以下不生成那个 PendingIntent）。**关键在 `intent.setClass(context, SdlService.class)`** —— 库建的是 `FLAG_MUTABLE \| FILL_IN_COMPONENT` 的空 Intent，组件要由调用方填；漏了它就是「只有包名」的启动，静默失败。详见 [场景对照](sdl生命周期-场景对照.md) 注② |
 
 **两处曾漏掉、2026-11-21 补齐的**：
 
 1. `SdlService` 的 `exported` 从 `false` 改 `true` —— 应用在后台时，
    Router/系统从外部启动服务需要它可以被外部访问
-2. ~~`onSdlEnabled` 补 PendingIntent 路径~~ —— **2026-11-24 最终删除**
+2. `onSdlEnabled` 补 PendingIntent 路径 —— **2026-11-29 最终修好（单路）**
 
-> **第 2 条的完整结局（三次反转，别再来一遍）**：
+> **第 2 条的完整结局（四次反转，别再来一遍）**：
 > 1. 11-21 照官方 Must 加了 PendingIntent 路径 → 实车上 `send()` 成功但服务没起
+>    （**真实原因：漏了 `intent.setClass(...)`**，当时不知道）
 > 2. 11-22 一度认为是「没有 service 声明那个 action」，于是给 `SdlService` 加了
->    `<intent-filter>sdl.router.startservice</intent-filter>` + 恢复双路
-> 3. **11-24 实车两轮定案**：加完 filter 依然只有 `startSelf` 那一条启动来源日志。
->    真正原因是**库发出去的 Intent 里连 action 都没有**（只有 `setPackage`），
->    `PendingIntent.send()` 的 fillIn 不会补 action → 解析不到 service，
->    且失败不回传给发送方。
+>    `<intent-filter>sdl.router.startservice</intent-filter>` + 改双路
+> 3. 11-24 见双路里只有 `startSelf` 那条进了服务，判为「库发出去的 Intent 连
+>    action 都没有 → 结构性走不通」，**把整条路删了**
+> 4. **11-29 复核反编译 + 台架实测**：库给的是 `FLAG_MUTABLE | FILL_IN_COMPONENT`
+>    的**空** Intent，component 本来就该由调用方 `setClass()` 填进去。补上这一行后
+>    一次成功（`服务启动来源: PendingIntent（官方 Android 12+ 路径）`，无秒失败）。
 >
-> 所以 PendingIntent 路径**已整条删除**（含那个 intent-filter），
-> 现在只走 `startForegroundService`。详见
-> [场景对照](sdl生命周期-场景对照.md) 注②。
+> 同时把启动改成**单路**（31+ 只发 PI，不再兜底 `startSelf`）—— 11-24 那次误判
+> 正是双路掩盖了单路的成败。详见 [场景对照](sdl生命周期-场景对照.md) 注②。
 
 > 我们额外做、官方 Integration Basics 里没有的：通知监听（`NotificationCatcher`）、
 > 高德 AmapLink 解密、`SyncPlayCore` 把数据采集与连接层解耦。这些属于业务，不影响

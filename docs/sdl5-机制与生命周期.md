@@ -381,7 +381,7 @@ protected static void pingRouterService(Context, String, String);
 
 | 主题 | 结论 |
 |---|---|
-| 入口 | `SdlService.onCreate` 里 `new SdlManager.Builder(...).build().start()`。**只有 `onSdlEnabled` 一条路允许启动它** |
+| 入口 | `SdlService.onCreate` 里 `new SdlManager.Builder(...).build().start()`。**只有 `onSdlEnabled` 一条路允许启动它**；启动方式是官方单路 —— API 31+ 发 Router 递来的 `PendingIntent`（**别忘了先 `intent.setClass(ctx, SdlService.class)`**），API < 31 才 `startForegroundService`。详见 [场景对照](sdl生命周期-场景对照.md) 注② |
 | 收通知 | 按 `FunctionID` 注册：`ON_HMI_STATUS` / `ON_BUTTON_PRESS` / `ON_BUTTON_EVENT` / `ON_PERMISSIONS_CHANGE` |
 | 发 RPC | 全部经 `sendRPC`，每条挂 `OnRPCResponseListener` 记结果码 |
 | 断开 | `onDestroy` → 清 sender、`AmapLinkClient.setHeadUnitConnected(false)`、重置"已初始化"标记 → **`stopSelf()`（官方语义）** |

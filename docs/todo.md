@@ -48,81 +48,72 @@
 
 ### A · 生命周期
 
-#### A1 · 按官方 Must 用 PendingIntent 启动 `SdlService` —— ⛔ 已放弃并删除代码（2026-11-24）
+#### A1 · 按官方 Must 用 PendingIntent 启动 `SdlService` —— ✅ 代码已完成（2026-11-29，单路；实机确认待一次重连）
 
-> 用户要求「强迫症般对齐官方实现」，前后试了三次，实车证明**这条路在本库版本上
-> 结构性走不通**。相关代码（`startViaPendingIntent()` + 为它加的 intent-filter）
-> **已全部删除**，只保留 `startForegroundService` 一条路。
+> 前后反转四次。**最终结论：这条路一直是通的，我们从头到尾漏了一行 `setClass`。**
 
-**曾经做了什么**（现已全部撤销）：
+**现在怎么做的**（`SdlReceiver.onSdlEnabled`）：
 
-1. `AndroidManifest.xml`：给 `SdlService` 加 `<intent-filter>`
-   声明 `sdl.router.startservice`
-2. `SdlReceiver.onSdlEnabled`：`PendingIntent` + `startSelf` 双路
-
-**为什么最终走不通（2026-11-24 23:17 实车日志）**：
-
-```
-23:17:45.554  已通过 PendingIntent 启动 SdlService（官方 Android 12+ 路径）   ← send() 返回成功
-23:17:45.570  已直接启动 SdlService（startForegroundService）
-23:17:45.578  SyncPlay 服务创建
-23:17:45.597  服务启动来源: startSelf（兜底路径）      ← 只有一条！说明 PendingIntent 没到服务
+```java
+// API 31+：只发 Router 递来的 PendingIntent
+intent.setClass(context, SdlService.class);        // ★ 唯一关键的一句
+PendingIntent pi = intent.getParcelableExtra(TransportConstants.PENDING_INTENT_EXTRA);
+pi.send(context, 0, intent);                       // fillIn 把 component 填进去
+// 发不出去 → 只打 ERROR，不再 startSelf 兜底（单路）
 ```
 
-`onStartCommand` **只被调用了一次**，来源是 `startSelf`。即：
-PendingIntent 那条 `send()` 之后**什么都没启动**。
+| 系统版本 | 启动方式 | 原因 |
+|---|---|---|
+| API ≥ 31 | **只**发 PendingIntent | 官方 Must；库只在 31+ 生成它 |
+| API < 31 | `startForegroundService` | 官方 Integration Basics 的 else 分支 |
 
-根因（推翻了原先"fillIn 会补 action"的假设）：
+**库侧事实**（`SdlRouterService` 反编译，2026-11-29 复核）：
 
-- 库建的 PendingIntent 目标 Intent 只有 `setPackage(包名)`，**无 component、无 action**
-- `PendingIntent.send(ctx, 0, fillInIntent)` 的 fillIn **不会**把广播的 action 补进去
-  （本机再验证：加完 intent-filter 后，「只有 package」的 `am start-foreground-service`
-  依然无效）
-- 于是 system_server 解析不到任何 service → `not found`，且该异常**不回传**
-  → 发送方拿不到失败信号，只能靠兜底
-
-**结论**：这条官方 **Must** 在 `sdl_android 5.8.0` 上对 `SdlService` **无法落实**，
-不是我们不做。2026-11-24 已把 `startViaPendingIntent()` 与那个 intent-filter
-**全部删除**，只保留 `startForegroundService`。
-
-**如果哪天又想要这条保险**：唯一现实路径是**自建**
-`PendingIntent.getForegroundService(ctx, 0, Intent(ctx, SdlService.class), flags)`
-—— 但失去官方豁免语义（豁免来自「由 Router 这个前台服务创建它」），
-等于把 `startForegroundService` 包了一层，收益 ≈ 0。
-
-**为什么之前走不通 → 怎么查明的**：
-
-- 反编译 `SdlRouterService`：它建的 PendingIntent 目标 Intent 是
-  `new Intent().setPackage(包名)` —— **没有 component、没有 action**
-- 而 `SdlService` 当时**没有任何 intent-filter** → `send()` 之后 system_server 报
-  `Unable to start service ... : not found`，且该异常**不回传给发送方**
-  （所以 2026-11-21 12:49 日志里只有「已通过 PendingIntent 启动」却什么都没起）
-- 本机用 `am start-foreground-service` 做三组对照实验，定位到真正原因：
-
-  | 实验 | Intent 形态 | 结果 |
-  |---|---|---|
-  | 1 | `act=sdl.router.startservice` + `pkg` | ❌ `Unable to start service ... not found` |
-  | 2 | `act=com.smartdevicelink.router.service` + `pkg`（Router 真声明的） | ✅ 解析到 `SdlRouterService` 并拉起进程 |
-  | 3 | 只有 `pkg` | ❌ 什么都没起 |
-
-  结论：**不是「隐式 Intent 不合法」**（`setPackage` 就够，实验 2 证明），
-  而是**没有 service 声明那个 action**（它只挂在 `SdlReceiver` 这个 receiver 上）。
-
-**当时为什么会误判"已打通"**：实验 1 是**人为带上 action** 的形态
-（`-a sdl.router.startservice`），加了 intent-filter 后确实能拉起服务；
-但库真实发出的是**实验 3**（只有 package）→ 加 filter 也救不了。
-
-**最终判定（2026-11-24 实车两轮，定向日志证死）**：
-
-```
-21:33:51.580  已通过 PendingIntent 启动 SdlService（…）   ← 只是 send() 没抛异常
-21:33:51.588  SyncPlay 服务创建
-21:33:51.599  服务启动来源: startSelf（兜底路径）          ← 唯一一次 onStartCommand
+```java
+if (Build.VERSION.SDK_INT >= 31) {
+    Intent svc = new Intent();                    // 空：无 action、无 component
+    PendingIntent pi = PendingIntent.getForegroundService(
+            ctx, (int) System.currentTimeMillis(), svc, 0x02000008);
+            // 0x02000008 = FLAG_MUTABLE | Intent.FILL_IN_COMPONENT
+    intent.putExtra("pending_intent", pi);
+}
 ```
 
-→ **代码已删除**，含 `startViaPendingIntent()`、那个 intent-filter、
-以及只为区分的 `EXTRA_START_FROM_SELF` 标记。
-启动来源日志简化成两种：`startSelf（SdlReceiver 拉起）` / `系统重启（intent=null）`。
+`FILL_IN_COMPONENT` 的语义就是「component 由 fillIn Intent 提供」——
+它**故意**是个空 Intent，等着应用填。调用方不填 → 实际执行「只有包名」的服务启动
+→ system_server 报 `not found` → **而且该失败不回传发送方**，`send()` 照样正常返回。
+
+**四次反转**：
+
+| 时间 | 当时的判断 | 实际 |
+|---|---|---|
+| 11-21 | 加了 PI 路径，`send()` 成功但服务没起 | 漏了 `setClass` |
+| 11-22 | 以为是「service 没声明 action」，加 intent-filter + 改双路 | 与 action 无关 |
+| 11-24 | 判「结构性走不通」，**整条删除**（含 intent-filter） | ❌ 误判。删掉之后实车依然是「首次连不上、重试 1 次成功」——说明根因不在 PI，而在连接时序（已由 2s×4 受控重试覆盖） |
+| 11-29 | 反编译看清 `FILL_IN_COMPONENT` → 补 `setClass`，同时改**单路** | ✅ 一次成功 |
+
+**台架验证**（2026-11-29，同设备同车机模块，详见
+`docs/sdl生命周期-场景对照.md` 注②）：
+
+```
+【第一轮 17:53】补了 setClass，仍是双路 —— 证明 PI 路径本身能用
+  服务启动来源: PendingIntent（官方 Android 12+ 路径）   ← PI 先到，服务是它拉起的
+  服务启动来源: startSelf（当时的兜底路径）              ← 6ms 后双路第二条
+  Proxy is connected → 进入 FULL                        ← 无秒失败、未触发重试
+
+【对照】改前 17:48（只有 startSelf）：
+  服务启动来源: startSelf（兜底路径）
+  ⚠ 秒失败 43ms / HMI=0 / Router=false → 2000ms 后重试 1/4
+```
+
+**单路版本（18:00 已装机）待实机确认**：判据 = `onStartCommand` 只被调用一次、
+`服务启动来源` 是 `PendingIntent`。这一轮 USB 掉线没取到 `onSdlEnabled`。
+
+**11-24 为什么会误判（值得记住）**：那轮是**双路**都发，两条相隔几毫秒。
+`onStartCommand` 只被调用一次、来源是 `startSelf`，就被读成「PI 那条什么都没启动，
+所以 PI 不可用」。真实情况是 **PI 那条自己因为缺 component 失败了**，与 `startSelf`
+能否干成无关。→ 所以现在改单路：一条路失败就是失败，不会被另一条掩盖。
+
 
 ---
 
@@ -311,18 +302,16 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 ### 5.1 本轮（2026-11-22 晚）改动专项 —— 实车结果（23:36~23:45，3 轮连接）
 
-> 本轮改了：PendingIntent 双路启动、通知恢复 + 新文案/图标、BootReceiver 日志措辞。
+> 本轮改了：PendingIntent 启动、通知恢复 + 新文案/图标、BootReceiver 日志措辞。
 
-**T1 · PendingIntent 路径 —— 🟡 无报错，但无法"证死"是哪条路拉起的**
+**T1 · PendingIntent 路径 —— 🟢 2026-11-29 已定案（补 `setClass` + 改单路）**
 - [x] 三轮都出现 `已通过 PendingIntent 启动 SdlService（官方 Android 12+ 路径）`
-- [x] 紧随其后有 `已直接启动 SdlService（startForegroundService）`（兜底，正常）
 - [x] **没有** `Unable to start service ... : not found`
 - [x] **没有** `ForegroundServiceStartNotAllowedException` / `★ 启动 SdlService 失败`
 - [x] 三轮都 `★ 进入 FULL`
-- [x] ⚠ 双路都在 5ms 内触发，日志里 `服务创建` 出现在 `startSelf` 之后 4~6ms，
-      **已用诊断日志证死**（2026-11-24 23:17）：`onStartCommand` 只被调一次，
-      来源是 `startSelf（兜底路径）` → **PendingIntent 那条实际没拉起服务**。
-      详细分析见 A1。诊断日志保留在代码里（`服务启动来源: …`），以后换库版本可复查。
+- [x] ⚠ 当时是双路，`onStartCommand` 只被调一次、来源 `startSelf` —— 11-24 据此
+      误判「PI 不可用」；11-29 查明是漏了 `intent.setClass(...)`。
+      现改成单路：`服务启动来源` 只应出现一次，且应为 `PendingIntent`。见 A1。
 
 **T2 · 通知外观 —— ✅ 用户确认「通知没有问题」**
 
