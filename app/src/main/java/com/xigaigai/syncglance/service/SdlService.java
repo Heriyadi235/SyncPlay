@@ -356,27 +356,13 @@ public class SdlService extends Service {
         updateNotification();
 
         /*
-         * 诊断：这条启动到底是谁发起的。
+         * 诊断：这条启动是谁发起的。
          *
-         * `SdlReceiver.onSdlEnabled` 是**单路**启动（2026-11-29 起）：
-         *   - API 31+ → 只发 Router 递来的 PendingIntent（官方 Android 12+ Must）
-         *   - API < 31 → 只 startForegroundService（库在 31 以下不生成 PendingIntent）
-         * 所以正常情况下「服务启动来源」这一行只应出现一次，且与系统版本对应。
-         *
-         * 出现两次 = 某处又加了第二条启动路径（11-24 那次双路就是这么误判的：
-         * 两条都打日志，只有一条真进了服务，却被读成"PendingIntent 没用"）。
-         * `PendingIntent.send()` 的解析失败是**静默**的，日志是唯一线索。
+         * 正常只有一种来源 —— `SdlReceiver.onSdlEnabled`（官方启动路径）。
+         * 出现「系统重启」说明进程被系统重拉，那时没有车机连接，需要重建。
          */
-        String startSource;
-        if (intent == null) {
-            // START_STICKY 被系统重启时 intent 为 null
-            startSource = "系统重启（intent=null）";
-        } else if (intent.getBooleanExtra(EXTRA_START_FROM_SELF, false)) {
-            startSource = "startSelf（API < 31 路径）";
-        } else {
-            startSource = "PendingIntent（官方 Android 12+ 路径）";
-        }
-        Log2.i(TAG, "服务启动来源: " + startSource);
+        Log2.i(TAG, "服务启动来源: "
+                + (intent == null ? "系统重启（intent=null）" : "SdlReceiver（官方启动路径）"));
 
         boolean forceReset = intent != null
                 && intent.getBooleanExtra(EXTRA_FORCE_RESET, false);
@@ -416,14 +402,6 @@ public class SdlService extends Service {
 
     /** 蓝牙重连时用的标记 */
     public static final String EXTRA_FORCE_RESET = "FORCE_RESET";
-
-    /**
-     * 诊断用：这条启动是 {@code SdlReceiver.startSelf()} 发起的（API &lt; 31 路径）。
-     *
-     * <p>不带这个 extra 的启动 = 走的是 Router 递来的 PendingIntent（官方路径）。
-     * 见 {@link #onStartCommand} 里那段说明。</p>
-     */
-    public static final String EXTRA_START_FROM_SELF = "start_from_self";
 
     @Override
     public void onDestroy() {
@@ -480,7 +458,9 @@ public class SdlService extends Service {
      *   改回普通服务时必须同时改三处，缺一处会崩：
      *     ① 这里删掉 startForeground / 通知构造；
      *     ② onStartCommand 里删掉 startAsForeground()；
-     *     ③ SdlReceiver.startSelf() 把 startForegroundService 改回 startService。
+     *     ③ SdlReceiver.onSdlEnabled 里的 API 31+ 分支（发 PendingIntent）也要停用
+     *        —— 那个 PendingIntent 是 `getForegroundService` 的，服务不再是前台服务时
+     *        系统会按 FGS 语义拉起、5 秒内没 startForeground 就被杀。
      */
 
     // ---------------- 前台服务 ----------------
