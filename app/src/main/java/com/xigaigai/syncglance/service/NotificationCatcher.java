@@ -71,6 +71,30 @@ public class NotificationCatcher extends NotificationListenerService {
 
     public static void setMusicListener(MusicListener l) { musicListener = l; }
 
+    // ---------------- MediaSession 主线（2026-11-29）----------------
+
+    /*
+     * 为什么要有这条主线：
+     *   以前只从通知 extras 里掏 EXTRA_MEDIA_SESSION 再读 session —— 绕了一圈，
+     *   而且 **Android 15 会把「被判为敏感」的通知内容对我们打码**（实测网易云某首歌
+     *   title 变成应用名、text 变成「已隐藏敏感通知内容」），连带 token 也拿不到，
+     *   于是歌名没了、歌词也就上不了屏。
+     *
+     *   官方姿势是直接盯 MediaSession：
+     *     MediaSessionManager.addOnActiveSessionsChangedListener()  → 会话出现/消失
+     *     MediaController.Callback                                  → 换歌/播放态变化
+     *   这条通道不受通知打码影响，而且换歌是推送而不是等通知。
+     */
+
+    private MediaSessionManager sessionMgr;
+    private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
+    private MediaController boundController;
+    private MediaController.Callback controllerCallback;
+    /** 「暂无活跃媒体会话」只报一次，别每轮都刷 */
+    private boolean warnedNoSession = false;
+    /** 会话通道的异常也只报一次（真出问题时要能看见，但不能刷屏） */
+    private String lastSessionError;
+
     /**
      * 主动刷新一次播放状态。
      *
@@ -80,6 +104,27 @@ public class NotificationCatcher extends NotificationListenerService {
      * @return 最新状态；拿不到返回 null
      */
     public NowPlaying pollNowPlaying() {
+        // ① 主路：已绑定的 session —— 官方数据源，不受通知打码影响，也不用枚举
+        NowPlaying np = nowPlayingFrom(boundController);
+        if (np != null) return np;
+
+        // ② 缓存失效（会话重建/刚启动）：重新枚举一次并绑定
+        try {
+            MediaSessionManager mgr =
+                    (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+            if (mgr != null) {
+                MediaController picked = pickController(mgr.getActiveSessions(listenerComponent()));
+                if (picked != null) {
+                    bindController(picked);
+                    np = nowPlayingFrom(picked);
+                    if (np != null) return np;
+                }
+            }
+        } catch (Exception e) {
+            warnSessionError("poll", e);
+        }
+
+        // ③ 最后回落：通知 extras 里的 token（老路。Android 15 打码时会失败，普通场景仍有效）
         try {
             StatusBarNotification[] list = getActiveNotifications();
             if (list == null) return null;
@@ -91,32 +136,13 @@ public class NotificationCatcher extends NotificationListenerService {
                 Object obj = n.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
                 if (!(obj instanceof android.media.session.MediaSession.Token)) continue;
 
-                MediaController c = new MediaController(this,
-                        (android.media.session.MediaSession.Token) obj);
-                MediaMetadata md = c.getMetadata();
-                if (md == null) continue;
-
-                NowPlaying np = new NowPlaying();
-                np.title = str(md, MediaMetadata.METADATA_KEY_TITLE);
-                np.artist = str(md, MediaMetadata.METADATA_KEY_ARTIST);
-                np.durationMs = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
-                np.sourcePackage = sbn.getPackageName();
-                np.mediaId = str(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
-
-                PlaybackState ps = c.getPlaybackState();
-                if (ps != null) {
-                    // 用"最后更新时间 + 流逝时间"推算更准
-                    long base = ps.getPosition();
-                    long since = android.os.SystemClock.elapsedRealtime() - ps.getLastPositionUpdateTime();
-                    if (ps.getState() == PlaybackState.STATE_PLAYING && since > 0) {
-                        base += since;
-                    }
-                    np.positionMs = Math.max(0, base);
-                    np.playing = ps.getState() == PlaybackState.STATE_PLAYING;
-                }
-                if (np.hasData()) return np;
+                NowPlaying x = nowPlayingFrom(new MediaController(this,
+                        (android.media.session.MediaSession.Token) obj));
+                if (x != null) return x;
             }
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            warnSessionError("poll(notif)", e);
+        }
         return null;
     }
 
@@ -155,6 +181,7 @@ public class NotificationCatcher extends NotificationListenerService {
     @Override
     public void onDestroy() {
         instance = null;
+        stopSessionTracking();
         Log2.i(TAG, "通知监听服务已停止");
         super.onDestroy();
     }
@@ -164,14 +191,219 @@ public class NotificationCatcher extends NotificationListenerService {
         super.onListenerConnected();
         Log2.i(TAG, "已连通知服务");
         dumpActive("连接后已有通知");
+        // 有通知使用权之后，才能调 MediaSessionManager 的 API
+        startSessionTracking();
     }
 
     @Override
     public void onListenerDisconnected() {
         Log2.w(TAG, "通知服务断开，尝试重连");
+        stopSessionTracking();
         try { requestRebind(new ComponentName(this, NotificationCatcher.class)); }
         catch (Exception ignored) { }
         super.onListenerDisconnected();
+    }
+
+    // ---------------- MediaSession 跟踪实现 ----------------
+
+    private ComponentName listenerComponent() {
+        return new ComponentName(this, NotificationCatcher.class);
+    }
+
+    /** 开始跟踪活跃媒体会话。必须在「通知使用权已授予」之后调用。 */
+    private void startSessionTracking() {
+        if (sessionsListener != null) return;
+        try {
+            if (sessionMgr == null) {
+                sessionMgr = (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
+            }
+            if (sessionMgr == null) {
+                Log2.w(TAG, "拿不到 MediaSessionManager，媒体会话通道不可用");
+                return;
+            }
+            sessionsListener = list -> onActiveSessionsChanged(list);
+            sessionMgr.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent());
+            // 注册后主动拉一次：很多 ROM 不会立刻回调当前列表
+            onActiveSessionsChanged(sessionMgr.getActiveSessions(listenerComponent()));
+            Log2.i(TAG, "开始跟踪媒体会话");
+        } catch (Exception e) {
+            // 权限被撤销 / 个别 ROM 限制 —— 明确记下来，别静默
+            Log2.w(TAG, "跟踪媒体会话失败（通知使用权是否被撤销？）: "
+                    + e.getClass().getSimpleName() + " " + e.getMessage());
+            sessionsListener = null;
+        }
+    }
+
+    private void stopSessionTracking() {
+        if (sessionsListener != null && sessionMgr != null) {
+            try { sessionMgr.removeOnActiveSessionsChangedListener(sessionsListener); }
+            catch (Exception ignored) { }
+        }
+        sessionsListener = null;
+        unbindController();
+    }
+
+    /** 会话列表变化（官方已按优先级排序，index 0 最重要） */
+    private void onActiveSessionsChanged(List<MediaController> list) {
+        try {
+            MediaController picked = pickController(list);
+            if (picked == null) {
+                if (!warnedNoSession) {
+                    warnedNoSession = true;
+                    Log2.i(TAG, "暂无活跃媒体会话");
+                }
+                unbindController();
+                return;
+            }
+            warnedNoSession = false;
+            bindController(picked);
+        } catch (Exception e) {
+            warnSessionError("onActiveSessionsChanged", e);
+        }
+    }
+
+    /**
+     * 从会话列表里挑一个。
+     *
+     * <p>官方保证列表「按优先级排序，index 0 最重要」，所以：</p>
+     * <ol>
+     *   <li>先找「已知音乐包 + 正在播放」的</li>
+     *   <li>再退一步找「已知音乐包」的（暂停中）</li>
+     *   <li>都没有就用 index 0（车机蓝牙 AVRCP 之类也可能是有效会话）</li>
+     * </ol>
+     */
+    private MediaController pickController(List<MediaController> list) {
+        if (list == null || list.isEmpty()) return null;
+        MediaController firstMusic = null;
+        for (MediaController c : list) {
+            if (c == null) continue;
+            if (!matches(c.getPackageName(), KNOWN_MUSIC)) continue;
+            if (firstMusic == null) firstMusic = c;
+            try {
+                PlaybackState ps = c.getPlaybackState();
+                if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) return c;
+            } catch (Exception ignored) { }
+        }
+        return firstMusic != null ? firstMusic : list.get(0);
+    }
+
+    /** 绑定控制器并挂回调；同一对象重复绑定只补一次推送 */
+    private void bindController(MediaController c) {
+        if (c == null) return;
+        if (c == boundController) {
+            emit(c, "session", null);
+            return;
+        }
+        unbindController();
+        boundController = c;
+
+        final MediaController target = c;   // 回调里用捕获的实例，避免重绑后指向错的对象
+        controllerCallback = new MediaController.Callback() {
+            @Override
+            public void onMetadataChanged(MediaMetadata metadata) {
+                emit(target, "session", null);          // 换歌/元数据变化
+            }
+
+            @Override
+            public void onPlaybackStateChanged(PlaybackState state) {
+                emit(target, "session", null);          // 播放/暂停/跳转
+            }
+
+            @Override
+            public void onSessionDestroyed() {
+                Log2.i(TAG, "媒体会话销毁: " + target.getPackageName());
+                unbindController();
+            }
+        };
+
+        try {
+            c.registerCallback(controllerCallback,
+                    new android.os.Handler(android.os.Looper.getMainLooper()));
+            Log2.i(TAG, "绑定媒体会话: " + c.getPackageName());
+        } catch (Exception e) {
+            warnSessionError("registerCallback", e);
+            controllerCallback = null;
+            boundController = null;
+            return;
+        }
+        emit(c, "session", null);
+    }
+
+    private void unbindController() {
+        if (boundController != null && controllerCallback != null) {
+            try { boundController.unregisterCallback(controllerCallback); }
+            catch (Exception ignored) { }
+        }
+        boundController = null;
+        controllerCallback = null;
+    }
+
+    /** 会话相关异常只报一次，但必须报出来（以前是 `catch (Exception ignored)`） */
+    private void warnSessionError(String where, Exception e) {
+        String key = where + "|" + e.getClass().getSimpleName();
+        if (key.equals(lastSessionError)) return;
+        lastSessionError = key;
+        Log2.w(TAG, "媒体会话异常(" + where + "): "
+                + e.getClass().getSimpleName() + " " + e.getMessage());
+    }
+
+    /**
+     * 把一个 controller 的当前状态组装成 {@link NowPlaying}；没有有效数据返回 null。
+     * 会话通道和通知通道共用这一处，避免两套解析逻辑跑偏。
+     */
+    private NowPlaying nowPlayingFrom(MediaController c) {
+        if (c == null) return null;
+        try {
+            MediaMetadata md = c.getMetadata();
+            if (md == null) return null;
+
+            NowPlaying np = new NowPlaying();
+            np.title = str(md, MediaMetadata.METADATA_KEY_TITLE);
+            np.artist = str(md, MediaMetadata.METADATA_KEY_ARTIST);
+            np.album = str(md, MediaMetadata.METADATA_KEY_ALBUM);
+            np.durationMs = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            np.mediaId = str(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
+            np.sourcePackage = c.getPackageName();
+
+            PlaybackState ps = c.getPlaybackState();
+            if (ps != null) {
+                // 位置是「某一时刻的快照」，正在播放时要按流逝时间插值
+                long base = ps.getPosition();
+                long since = android.os.SystemClock.elapsedRealtime()
+                        - ps.getLastPositionUpdateTime();
+                if (ps.getState() == PlaybackState.STATE_PLAYING && since > 0) base += since;
+                np.positionMs = Math.max(0, base);
+                np.playing = ps.getState() == PlaybackState.STATE_PLAYING;
+            }
+            return np.hasData() ? np : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 把状态推给上层（缓存 + 日志降噪 + 回调） */
+    private void emit(MediaController c, String source, Bundle notifExtras) {
+        NowPlaying np = nowPlayingFrom(c);
+        if (np == null) return;
+
+        lastPlaying = np.playing;
+        lastPlayingUpdateAt = System.currentTimeMillis();
+        lastTitle = np.title;
+
+        String sig = np.title + "|" + np.artist + "|" + np.playing
+                + "|" + (np.positionMs / 10_000);
+        if (!sig.equals(lastSessionLog)) {
+            lastSessionLog = sig;
+            Log2.i(TAG, "媒体(" + source + "): " + np);
+        }
+
+        MusicListener l = musicListener;
+        if (l != null) l.onNowPlaying(np);
+
+        try {
+            MediaMetadata md = c.getMetadata();
+            if (md != null) dumpMetadataKeys(md, notifExtras);
+        } catch (Exception ignored) { }
     }
 
     // ---------------- 通知到达 ----------------
@@ -222,6 +454,9 @@ public class NotificationCatcher extends NotificationListenerService {
      * 一行式通知日志。
      * 内容没变就不打——网易云/高德每隔几秒刷一次，去重能省掉大量重复。
      */
+    /** Android 15 对 listener 打码时，text 会被换成这个占位串 */
+    private static final String REDACTED_TEXT = "已隐藏敏感通知内容";
+
     private void logOneLine(StatusBarNotification sbn, String kind) {
         String pkg = sbn.getPackageName();
         Notification n = sbn.getNotification();
@@ -231,6 +466,16 @@ public class NotificationCatcher extends NotificationListenerService {
         String title = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_TITLE));
         String text = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_TEXT));
         String sub = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
+
+        /*
+         * Android 15：被判为「敏感」的通知内容不会发给 listener，
+         * title 变成应用名、text 变成占位串（实测网易云某首歌就会这样）。
+         * 这时别把它当正常内容记 —— 明确写出来，否则排查时一头雾水。
+         */
+        if (REDACTED_TEXT.equals(text) || REDACTED_TEXT.equals(title)) {
+            Log2.i(TAG, "[" + kind + "] ⚠ 通知被系统打码（Android 15 敏感通知），改走 MediaSession");
+            return;
+        }
 
         String fp = title + "|" + text + "|" + sub;
         if (fp.equals(lastFingerprint.get(pkg))) return;   // 没变，不打
@@ -351,10 +596,23 @@ public class NotificationCatcher extends NotificationListenerService {
     // ---------------- 媒体会话 ----------------
 
     /**
-     * 从通知里拿 MediaSession.Token，再取 MediaController 读元数据。
-     * 这是不需要 MEDIA_CONTENT_CONTROL 权限的正确姿势。
+     * 通知通道（补充路）：从通知 extras 里拿 MediaSession.Token 读元数据。
+     *
+     * <p>2026-11-29 起这是**兜底**：主路是 {@code MediaSessionManager} 的会话监听。
+     * 两种情况需要它：</p>
+     * <ul>
+     *   <li>会话监听还没就绪（刚连上通知服务、播放器还没注册会话）</li>
+     *   <li>个别 ROM 里 getActiveSessions 拿不到东西</li>
+     * </ul>
+     *
+     * <p>⚠ Android 15 会把「被判为敏感」的通知内容打码（title 变应用名、
+     * text 变「已隐藏敏感通知内容」，token 也一并没了），这时本方法拿不到任何东西
+     * —— 那种情况只能靠会话主路。</p>
      */
     private void tryExtractMedia(StatusBarNotification sbn) {
+        // 已有可用会话时不用重复：数据由 MediaController.Callback 推过来
+        if (boundController != null) return;
+
         Notification n = sbn.getNotification();
         if (n == null || n.extras == null) return;
 
@@ -376,11 +634,12 @@ public class NotificationCatcher extends NotificationListenerService {
 
             // API 24 只有 getActiveSessions(ComponentName)；
             // 我们本身就是启用的通知监听器，可以按自己的组件名查。
-            ComponentName cn = new ComponentName(this, NotificationCatcher.class);
+            ComponentName cn = listenerComponent();
             List<MediaController> controllers;
             try {
                 controllers = mgr.getActiveSessions(cn);
             } catch (Exception e) {
+                warnSessionError("getActiveSessions(notif)", e);
                 controllers = new ArrayList<>();
             }
 
@@ -392,45 +651,8 @@ public class NotificationCatcher extends NotificationListenerService {
                 target = new MediaController(this, token);
             }
 
-            MediaMetadata md = target.getMetadata();
-            if (md == null) return;
-
-            NowPlaying np = new NowPlaying();
-            np.title = str(md, MediaMetadata.METADATA_KEY_TITLE);
-            np.artist = str(md, MediaMetadata.METADATA_KEY_ARTIST);
-            np.album = str(md, MediaMetadata.METADATA_KEY_ALBUM);
-            np.durationMs = md.getLong(MediaMetadata.METADATA_KEY_DURATION);
-            np.sourcePackage = sbn.getPackageName();
-            np.mediaId = str(md, MediaMetadata.METADATA_KEY_MEDIA_ID);
-
-            PlaybackState ps = target.getPlaybackState();
-            if (ps != null) {
-                np.positionMs = ps.getPosition();
-                int st = ps.getState();
-                np.playing = st == PlaybackState.STATE_PLAYING;
-            }
-
-            if (!np.hasData()) return;
-
-            // 缓存播放状态，供 NeteaseControl 判断是否需要发播放键
-            lastPlaying = np.playing;
-            lastPlayingUpdateAt = System.currentTimeMillis();
-            lastTitle = np.title;
-
-            // 日志降噪：通知每几秒就来一条，但歌名/歌手/播放态往往没变。
-            // 按「歌名|歌手|播放态|位置(10 秒粒度)」去重，只在真正变化时记一条。
-            String sig = np.title + "|" + np.artist + "|" + np.playing
-                    + "|" + (np.positionMs / 10_000);
-            if (!sig.equals(lastSessionLog)) {
-                lastSessionLog = sig;
-                Log2.i(TAG, "媒体: " + np);
-            }
-
-            MusicListener l = musicListener;
-            if (l != null) l.onNowPlaying(np);
-
-            // 首次拿到时，把 metadata 的所有 key 也 dump 一次（找隐藏的歌词字段）
-            dumpMetadataKeys(md, n.extras);
+            // 解析 + 缓存 + 回调统一走 emit()（会话主路和这里共用一套）
+            emit(target, "通知", n.extras);
 
         } catch (Exception e) {
             Log2.w(TAG, "读媒体会话失败: " + e.getMessage());
