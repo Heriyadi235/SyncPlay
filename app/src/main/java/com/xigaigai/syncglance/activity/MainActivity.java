@@ -120,6 +120,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * 当前背景的来源指纹（自定义文件的长度 + 修改时间，或 "default"）。
+     *
+     * <p>为什么要记它：{@link #applyBackground()} 现在每次 {@code onResume} 都跑，
+     * 但绝大多数返回都是「用户什么都没改」—— 没必要每次都重新解码一张 1MB 的位图。
+     * 指纹没变就直接返回。</p>
+     */
+    private String lastBgKey;
+
+    /**
      * 铺背景图，给毛玻璃卡片做底。
      *
      * <h3>两个来源，优先级明确</h3>
@@ -128,6 +137,11 @@ public class MainActivity extends AppCompatActivity {
      *   <li>都没有 → 内置的 {@code R.drawable.bg_default}</li>
      * </ol>
      * 加载失败时 ImageView 保持空，露出根布局的深色渐变 —— 永远不会白屏。
+     *
+     * <h3>★ 为什么每次 onResume 都要调（而不只是 onCreate）</h3>
+     * 用户去设置页换完背景再返回时，MainActivity 实例<b>还活着</b>
+     * （只是 onPause → onResume），onCreate 不会再跑，新图就永远不显示。
+     * 这是实测踩到的坑：日志「自定义背景已保存」有、文件也写了，界面却没变。
      *
      * <h3>为什么不用系统壁纸</h3>
      * 试过 {@link WallpaperManager#getDrawable()}，实机日志报
@@ -144,12 +158,21 @@ public class MainActivity extends AppCompatActivity {
         ImageView bg = findViewById(R.id.ivWallpaper);
         if (bg == null) return;
         try {
+            // 指纹：文件换了才重新解码
+            java.io.File f = BackgroundStore.file(this);
+            String key = (f.exists() && f.length() > 0)
+                    ? ("custom:" + f.length() + ":" + f.lastModified())
+                    : "default";
+            if (key.equals(lastBgKey)) return;
+            lastBgKey = key;
+
             android.graphics.Bitmap custom = BackgroundStore.load(this);
             if (custom != null) {
                 bg.setImageBitmap(custom);
-                Log2.i(TAG, "使用自定义背景");
+                Log2.i(TAG, "使用自定义背景（" + custom.getWidth() + "x" + custom.getHeight() + "）");
             } else {
                 bg.setImageResource(R.drawable.bg_default);
+                Log2.i(TAG, "使用内置默认背景");
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 bg.setRenderEffect(RenderEffect.createBlurEffect(
@@ -539,6 +562,17 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+
+        /*
+         * ★ 背景图必须在这里刷，不能只在 onCreate 里刷。
+         *
+         *   用户去设置页换完背景再返回时，MainActivity 实例**还活着**
+         *   （只是走了 onPause → onResume），onCreate 不会再跑 ——
+         *   于是新选的图根本不显示。这是实测踩到的坑：
+         *   日志里「自定义背景已保存」有了，文件也写了 378KB，界面却还是旧的。
+         */
+        applyBackground();
+
         refreshState();
         // 只在页面可见时刷新状态；onPause 会停掉
         main.removeCallbacks(stateTicker);
