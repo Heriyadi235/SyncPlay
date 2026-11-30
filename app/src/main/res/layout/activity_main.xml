@@ -1,236 +1,281 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  主界面 —— 毛玻璃卡片风格（2026-11-29 重做）
+
+  设计意图：像旧版 CarPlay 连接后的手机端那样，只显示「关键状态」，
+  不再把一堆调试按钮平铺出来。调试功能全部收进右下角齿轮里的设置页。
+
+  结构：
+    ① 品牌卡：福特椭圆标 + 连接状态圆点 + 一句话状态
+    ② 媒体卡：歌名 / 歌手 / 歌词预览，点一下切播放暂停
+    ③ 导航卡 + 计时卡：并排两张小卡
+    ④ 快速操作：网易云 / 回家 / 去公司
+    ⑤ 右下角齿轮 → SettingsActivity
+
+  毛玻璃效果的实现：
+    · 根布局背景是深色渐变（bg_gradient）
+    · 卡片是半透明白（card_glass）+ 24dp 圆角 + elevation 阴影
+    · 两者叠加就有磨砂玻璃的层次感
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
-    android:background="#F5F5F5">
+    android:background="@drawable/bg_gradient"
+    android:fitsSystemWindows="true">
 
-    <LinearLayout
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="14dp">
-
-        <!-- ===== 状态 ===== -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="状态"
-            android:textStyle="bold"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/tvState"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:textSize="13sp"
-            android:fontFamily="monospace"
-            android:text="连接：未连接" />
-
-        <!-- ===== 音乐 ===== -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="音乐"
-            android:textStyle="bold"
-            android:textSize="14sp"
-            android:paddingTop="10dp" />
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="24dp"
+            android:paddingBottom="100dp">
 
-            <Button
-                android:id="@+id/btnPlayNetease"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+            <!-- ==================== ① 品牌卡（视觉重心） ==================== -->
+            <LinearLayout
+                style="@style/GlassCard"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="播放网易云"
-                android:textSize="13sp" />
+                android:orientation="vertical"
+                android:gravity="center_horizontal"
+                android:paddingTop="32dp"
+                android:paddingBottom="28dp">
 
-            <Button
-                android:id="@+id/btnPlayPause"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                <ImageView
+                    android:id="@+id/ivFordLogo"
+                    android:layout_width="180dp"
+                    android:layout_height="70dp"
+                    android:adjustViewBounds="true"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Ford"
+                    android:src="@drawable/ic_ford_oval" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="18dp">
+
+                    <!-- 状态圆点：已连接绿 / 未连接灰 -->
+                    <View
+                        android:id="@+id/dotConn"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/dot_status" />
+
+                    <TextView
+                        android:id="@+id/tvConnState"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="正在连接…"
+                        android:textSize="17sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvConnDetail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text=""
+                    android:textSize="12sp"
+                    android:textColor="@color/text_tertiary" />
+            </LinearLayout>
+
+            <!-- ==================== ② 媒体卡 ==================== -->
+            <LinearLayout
+                android:id="@+id/cardMedia"
+                style="@style/GlassCard"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="暂停 / 继续"
-                android:textSize="13sp" />
+                android:orientation="vertical"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/GlassCardLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="正在播放" />
+
+                <TextView
+                    android:id="@+id/tvSongTitle"
+                    style="@style/GlassCardValue"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="未在播放" />
+
+                <TextView
+                    android:id="@+id/tvSongArtist"
+                    style="@style/GlassCardSub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="" />
+
+                <TextView
+                    android:id="@+id/tvLyricLine"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text=""
+                    android:textSize="14sp"
+                    android:textStyle="italic"
+                    android:textColor="@color/text_tertiary" />
+            </LinearLayout>
+
+            <!-- ==================== ③ 导航 + 计时（并排） ==================== -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:baselineAligned="false">
+
+                <!-- 导航卡 -->
+                <LinearLayout
+                    android:id="@+id/cardNav"
+                    style="@style/GlassCard"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp"
+                    android:orientation="vertical"
+                    android:minHeight="110dp"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        style="@style/GlassCardLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="导航" />
+
+                    <TextView
+                        android:id="@+id/tvNavState"
+                        style="@style/GlassCardValue"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="16sp"
+                        android:text="未连接" />
+
+                    <TextView
+                        android:id="@+id/tvNavDetail"
+                        style="@style/GlassCardSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textSize="12sp"
+                        android:text="" />
+                </LinearLayout>
+
+                <!-- 计时卡 -->
+                <LinearLayout
+                    android:id="@+id/cardTimer"
+                    style="@style/GlassCard"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:orientation="vertical"
+                    android:minHeight="110dp"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        style="@style/GlassCardLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="计时器" />
+
+                    <TextView
+                        android:id="@+id/tvTimerValue"
+                        style="@style/GlassCardValue"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:textSize="16sp"
+                        android:text="—" />
+
+                    <TextView
+                        android:id="@+id/tvTimerHint"
+                        style="@style/GlassCardSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textSize="12sp"
+                        android:text="点击开始" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ==================== ④ 快速操作（贴底） ==================== -->
+            <Space
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnPlayNetease"
+                    style="@style/PillButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:text="网易云" />
+
+                <Button
+                    android:id="@+id/btnGoHome"
+                    style="@style/PillButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="3dp"
+                    android:layout_marginEnd="3dp"
+                    android:text="回家" />
+
+                <Button
+                    android:id="@+id/btnGoWork"
+                    style="@style/PillButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:text="去公司" />
+            </LinearLayout>
+
         </LinearLayout>
+    </ScrollView>
 
-        <!-- ===== 导航（三个一排） ===== -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="导航"
-            android:textStyle="bold"
-            android:textSize="14sp"
-            android:paddingTop="10dp" />
+    <!-- ==================== ⑤ 齿轮：进设置 ==================== -->
+    <ImageButton
+        android:id="@+id/btnSettings"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="20dp"
+        android:background="@drawable/pill_button"
+        android:src="@drawable/ic_settings_gear"
+        android:scaleType="centerInside"
+        android:padding="12dp"
+        android:contentDescription="设置"
+        android:elevation="8dp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnAmap"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="高德地图"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnGoHome"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="回家"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnGoWork"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="去公司"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- ===== 计时器 ===== -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="计时器"
-            android:textStyle="bold"
-            android:textSize="14sp"
-            android:paddingTop="10dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnTimerCountUp"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="正计时"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnTimerCountDown"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="倒计时"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnTimerPause"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="暂停计时"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnTimerClear"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="清零"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- ===== 其他 ===== -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="其他"
-            android:textStyle="bold"
-            android:textSize="14sp"
-            android:paddingTop="10dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnPermCheck"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="权限检查"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnReset"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="重置sync连接"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnKeyMap"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="键位设置"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnNavMode"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="导航模式"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/btnSoftButton"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="软键测试：1 个"
-                android:textSize="13sp" />
-
-            <!-- 高德连接的手动干预：探活，死了就重置预算重绑。
-                 连接状态本身已由上方状态栏的「导航：」一行实时显示（每 2 秒刷新，
-                 与预览页是否打开、车机是否连接都无关），所以不再单独留一个
-                 「刷新连接状态」按钮 —— 它比那行文字多不了任何信息。 -->
-            <Button
-                android:id="@+id/btnReconnectNav"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:text="重新连接Amap"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <Button
-            android:id="@+id/btnOpenLog"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="通信日志"
-            android:textSize="13sp" />
-
-    </LinearLayout>
-</ScrollView>
+</FrameLayout>

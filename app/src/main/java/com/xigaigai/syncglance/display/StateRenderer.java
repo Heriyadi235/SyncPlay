@@ -1208,6 +1208,27 @@ public class StateRenderer {
     /** 计时器是否还「占着」屏幕（含暂停态） */
     public boolean isTimerActive() { return timerActive; }
 
+    /** 当前计时器是倒计时（而非正计时）。给手机端状态卡片用。 */
+    public boolean isTimerCountdown() { return timerCountdown; }
+
+    /**
+     * 计时器读数的显示文本（{@code 1:05:30} / {@code 05:00}），供手机端卡片显示。
+     *
+     * <p>★ 与车机时钟格同源：走 {@link #timerElapsedSeconds()}，
+     * 不自己再算一遍，否则手机和车机会对不上。</p>
+     *
+     * @return 未激活时返回 {@code "—"}
+     */
+    public String timerDisplayText() {
+        if (!timerActive) return "—";
+        long sec = Math.max(0, timerElapsedSeconds());
+        long h = sec / 3600;
+        long m = (sec % 3600) / 60;
+        long s = sec % 60;
+        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
+    }
+
     /** 记录计时器状态，供预览模拟走表 */
     public void setTimerState(int h, int m, int s, String mode) {
         /*

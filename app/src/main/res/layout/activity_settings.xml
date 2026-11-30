@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  设置页 —— 主界面只留核心卡片后，所有调试/维护功能都搬到这里。
+
+  分组逻辑：
+    · 连接与权限  —— 出问题时最常用的
+    · 调试工具    —— 验证车机行为用的
+    · 实验功能    —— 还没定论的探测
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/settings_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:text="设置"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:text="连接维护与调试工具"
+            android:textSize="13sp"
+            android:textColor="@color/text_secondary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+
+        <!-- ========== 连接与权限 ========== -->
+        <TextView
+            style="@style/SettingsSection"
+            android:text="连接与权限"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnPermCheck"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="权限检查" />
+
+        <Button
+            android:id="@+id/btnReset"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="重置 SYNC 连接" />
+
+        <Button
+            android:id="@+id/btnReconnectNav"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="重新连接高德" />
+
+        <!-- ========== 调试工具 ========== -->
+        <TextView
+            style="@style/SettingsSection"
+            android:text="调试工具"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnNavMode"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="切换导航优先" />
+
+        <Button
+            android:id="@+id/btnSoftButton"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="软键测试：1 个" />
+
+        <Button
+            android:id="@+id/btnKeyMap"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="键位设置" />
+
+        <Button
+            android:id="@+id/btnOpenLog"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="通信日志与屏幕预览" />
+
+        <TextView
+            android:text="这些功能只影响手机端，不改变车机显示。"
+            android:textSize="12sp"
+            android:textColor="@color/text_tertiary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="24dp" />
+
+    </LinearLayout>
+</ScrollView>

@@ -17,4 +17,74 @@
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
     </style>
 
+    <!-- ============ 毛玻璃界面样式（2026-11-29）============ -->
+
+    <!--
+      主界面主题：无 ActionBar + 深色状态栏。
+
+      为什么不继承 Theme.SyncGlance：那个是 Light.DarkActionBar（给 LogActivity 用的），
+      主界面要的是纯深色沉浸式，两者风格相反。
+    -->
+    <style name="Theme.SyncGlance.Glass" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+        <item name="android:statusBarColor">@color/bg_gradient_top</item>
+        <item name="android:navigationBarColor">@color/bg_gradient_bottom</item>
+        <item name="android:windowBackground">@drawable/bg_gradient</item>
+        <item name="colorAccent">@color/accent</item>
+    </style>
+
+    <!-- 卡片：半透明圆角 + 阴影 -->
+    <style name="GlassCard">
+        <item name="android:background">@drawable/card_glass</item>
+        <item name="android:elevation">8dp</item>
+        <item name="android:padding">20dp</item>
+        <item name="android:layout_marginBottom">16dp</item>
+    </style>
+
+    <!-- 卡片标题（小字，全大写感） -->
+    <style name="GlassCardLabel">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
+    <!-- 卡片主文字 -->
+    <style name="GlassCardValue">
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <!-- 卡片次文字 -->
+    <style name="GlassCardSub">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <!-- 胶囊按钮 -->
+    <style name="PillButton">
+        <item name="android:background">@drawable/pill_button</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- 设置页的分组标题 -->
+    <style name="SettingsSection">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/text_tertiary</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:paddingTop">20dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:paddingStart">4dp</item>
+    </style>
+
 </resources>

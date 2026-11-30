@@ -71,12 +71,20 @@
             android:name=".activity.MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:theme="@style/Theme.SyncGlance.Glass"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".activity.SettingsActivity"
+            android:exported="false"
+            android:label="设置"
+            android:theme="@style/Theme.SyncGlance.Glass"
+            android:parentActivityName=".activity.MainActivity" />
 
         <activity
             android:name=".activity.LogActivity"

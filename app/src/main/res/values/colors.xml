@@ -2,4 +2,38 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- ============ 毛玻璃界面配色（2026-11-29）============
+         风格参考：旧版 CarPlay 连接后手机端那种深色 + 半透明卡片。
+
+         原则：
+           · 背景是深色渐变，卡片是**半透明白**叠在上面 —— 这就是"毛玻璃"的底子
+           · 强调色只有两个：连接成功绿 / 断开灰，不要再多
+           · 文字只用三档：主 / 次 / 极淡
+    -->
+
+    <!-- 背景渐变的三段（从上到下） -->
+    <color name="bg_gradient_top">#FF0A0E1A</color>
+    <color name="bg_gradient_mid">#FF141B2D</color>
+    <color name="bg_gradient_bottom">#FF0A0E1A</color>
+
+    <!-- 卡片：半透明白（10%）。叠在深色背景上就是磨砂玻璃的感觉 -->
+    <color name="card_bg">#1AFFFFFF</color>
+    <!-- 卡片高亮态（比如正在播放的那张） -->
+    <color name="card_bg_active">#26FFFFFF</color>
+    <!-- 卡片描边：极淡的一圈，让边缘"立"起来 -->
+    <color name="card_stroke">#1FFFFFFF</color>
+
+    <!-- 文字三档 -->
+    <color name="text_primary">#FFFFFFFF</color>
+    <color name="text_secondary">#FF9CA3AF</color>
+    <color name="text_tertiary">#FF6B7280</color>
+
+    <!-- 状态色 -->
+    <color name="status_ok">#FF4ADE80</color>      <!-- 已连接 -->
+    <color name="status_off">#FF6B7280</color>     <!-- 未连接 -->
+    <color name="accent">#FF4ADE80</color>
+
+    <!-- 设置页背景（不透明，避免卡片叠卡片看不清） -->
+    <color name="settings_bg">#FF0F1420</color>
 </resources>
