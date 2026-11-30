@@ -97,6 +97,16 @@ public class StateRenderer {
     private static final long PLAYING_GRACE_MS = 3000;
 
     /**
+     * 「刚连上车机时歌是暂停的」→ 这段时间先不显示歌曲页。
+     *
+     * <p>只在 {@link #onLifecycleChanged()} 识别到「刚进入 FULL」时置位，
+     * 一旦歌曲真的开始播放（或换了首歌在播）立刻解除；断开连接也会清掉。</p>
+     */
+    private volatile boolean suppressPausedSong;
+    /** 上一次看到的连接等级是不是 FULL，用来识别「刚刚进入 FULL」 */
+    private boolean wasFull;
+
+    /**
      * 软键测试模式：往第 2、3、4、5、6 格塞测试软键，用来探测车机真实能显示几个。
      *
      * 0 = 关闭，只发第 1 个播放/暂停软键
@@ -462,6 +472,24 @@ public class StateRenderer {
     /** 连接状态变了，立刻尝试刷新 */
     public void onLifecycleChanged() {
         warnedNotFull = false;
+
+        /*
+         * 刚连上车机、歌却是暂停的 → 先给欢迎页。
+         *
+         * 实车场景：车一上电就自动连上，播放器还停在昨天那首的暂停态。
+         * 以前这种时候车机上直接摆出一屏歌名+歌词，看着像「它自己在放」。
+         * 现在只在「刚进入 FULL」这一刻判断，真正开始播放就立刻解除；
+         * 暂停超过 60 秒退回欢迎页的老规则（tickPosition）不受影响。
+         */
+        boolean nowFull = lifecycle != null && lifecycle.canSendRpc();
+        if (nowFull && !wasFull) {
+            suppressPausedSong = song != null && song.hasData() && !song.playing;
+            if (suppressPausedSong) {
+                Log2.i(TAG, "刚连接，歌曲是暂停态 → 先显示欢迎页");
+            }
+        }
+        wasFull = nowFull;
+
         dirty = true;
         // 车机连上/断开会影响「有没有人在看」，位置心跳要重新评估
         ensureTickers();
@@ -514,9 +542,26 @@ public class StateRenderer {
 
     public void setSong(NowPlaying np) {
         this.song = np;
-        if (np != null && np.playing) lastPlayingTrueAt = System.currentTimeMillis();
+        if (np != null && np.playing) {
+            lastPlayingTrueAt = System.currentTimeMillis();
+            clearPauseSuppression();
+        }
         ensureTickers();
         markDirty("song");
+    }
+
+    /**
+     * 歌真的开始放了 → 解除「刚连接时是暂停的」抑制，让歌曲页出现。
+     *
+     * <p>只置位期间有效：{@link #songVisible()} 会因此从 false 变 true，
+     * 必须主动重绘一次，不能等下一次事件。</p>
+     */
+    private void clearPauseSuppression() {
+        if (!suppressPausedSong) return;
+        suppressPausedSong = false;
+        Log2.i(TAG, "开始播放 → 解除欢迎页，切回歌曲页");
+        dirty = true;
+        schedule();
     }
 
     /**
@@ -599,7 +644,10 @@ public class StateRenderer {
         boolean flipped = playing != song.playing;
         song.positionMs = positionMs;
         song.playing = playing;
-        if (playing) lastPlayingTrueAt = System.currentTimeMillis();
+        if (playing) {
+            lastPlayingTrueAt = System.currentTimeMillis();
+            clearPauseSuppression();
+        }
         // 位置没怎么变就别重绘，省得白刷 Show
         if (moved || flipped) markDirty("position");
     }
@@ -683,6 +731,9 @@ public class StateRenderer {
     public void onDisconnected() {
         lastPayload = null;
         warnedNotFull = false;
+        // 下次连上要重新判断「歌是不是暂停的」，不能沿用上一轮的结论
+        suppressPausedSong = false;
+        wasFull = false;
         dirty = true;
     }
 
@@ -690,12 +741,22 @@ public class StateRenderer {
 
     public enum State { A_EMPTY, B_NAV_ONLY, C_MUSIC_ONLY, D_BOTH }
 
+    /**
+     * 歌曲页该不该出现。
+     *
+     * <p>除了「有数据」，还要躲开「刚连上车机但歌是暂停的」那段抑制期
+     * （{@link #suppressPausedSong}）—— 那种时候给欢迎页。</p>
+     */
+    private boolean songVisible() {
+        return song != null && song.hasData() && !suppressPausedSong;
+    }
+
     public State currentState() {
         // ★ 用 isFresh 而不是 hasData：
         //   高德闪退/导航结束但没发结束信号时，数据会变成"过期"，
         //   此时必须当作没有导航，否则车机会卡在最后一条指令上。
         boolean hasNav = nav != null && nav.isFresh();
-        boolean hasSong = song != null && song.hasData();
+        boolean hasSong = songVisible();
         if (hasNav && hasSong) return State.D_BOTH;
         if (hasNav) return State.B_NAV_ONLY;
         if (hasSong) return State.C_MUSIC_ONLY;
@@ -1015,7 +1076,7 @@ public class StateRenderer {
         Navigation n = nav;
         in.etaText = (n != null && n.hasData()) ? n.etaClockNow() : null;
 
-        in.songPresent = song != null && song.hasData();
+        in.songPresent = songVisible();
         if (in.songPresent) {
             /*
              * playing 抖动保护（2026-11-29）。

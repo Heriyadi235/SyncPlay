@@ -88,7 +88,7 @@ public class NotificationCatcher extends NotificationListenerService {
 
     private MediaSessionManager sessionMgr;
     private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
-    private MediaController boundController;
+    private volatile MediaController boundController;
     private MediaController.Callback controllerCallback;
     /** 「暂无活跃媒体会话」只报一次，别每轮都刷 */
     private boolean warnedNoSession = false;
@@ -157,6 +157,21 @@ public class NotificationCatcher extends NotificationListenerService {
 
     /** 最近一首歌的名字，用于日志 */
     public static String getLastTitle() { return lastTitle; }
+
+    /**
+     * 当前绑定的媒体控制器（可能为 null）。
+     *
+     * <p>★ 为什么要把这个交给外部：车机软键的播放/暂停<b>不能再走
+     * {@code dispatchMediaKeyEvent}</b> —— 系统是把媒体键投给「media button session」的，
+     * 而该会话只在某个播放器<b>以 PLAYING 状态被系统记录过</b>之后才存在。暂停态下
+     * 它是 {@code null}，按键被直接丢弃（2026-11-30 实车取证：{@code Media button
+     * session is null} → 按键无效）。直接调 {@link MediaController.TransportControls}
+     * 不经过那条路由，暂停态也能把歌放起来。</p>
+     */
+    public static MediaController getBoundController() {
+        NotificationCatcher c = instance;
+        return c == null ? null : c.boundController;
+    }
 
     /** 通知权限是否已授予 */
     public static boolean isEnabled(Context ctx) {
