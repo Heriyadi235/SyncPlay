@@ -30,6 +30,7 @@ import com.xigaigai.syncglance.media.NeteaseControl;
 import com.xigaigai.syncglance.model.Navigation;
 import com.xigaigai.syncglance.model.NowPlaying;
 import com.xigaigai.syncglance.nav.AmapLinkClient;
+import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
 /**
@@ -121,29 +122,35 @@ public class MainActivity extends AppCompatActivity {
     /**
      * 铺背景图，给毛玻璃卡片做底。
      *
-     * <h3>现在用的是内置占位图</h3>
-     * {@code R.drawable.bg_default} 是一张随包发布的背景图，<b>零权限、必然可用</b>。
-     * 这是当前的选择。
+     * <h3>两个来源，优先级明确</h3>
+     * <ol>
+     *   <li><b>用户在设置里选的自定义图</b>（{@link BackgroundStore}，私有目录副本）</li>
+     *   <li>都没有 → 内置的 {@code R.drawable.bg_default}</li>
+     * </ol>
+     * 加载失败时 ImageView 保持空，露出根布局的深色渐变 —— 永远不会白屏。
      *
-     * <h3>为什么不用系统壁纸了</h3>
+     * <h3>为什么不用系统壁纸</h3>
      * 试过 {@link WallpaperManager#getDrawable()}，实机日志报
      * {@code Permission android.permission.READ_EXTERNAL_STORAGE denied} ——
-     * 这个接口<b>并不像想象中那样零权限</b>，在 Android 13+ 上还要打交道
-     * 已废弃的存储权限模型，不可靠。所以退回到内置图。
-     *
-     * <p>将来若要支持「用手机壁纸」，正确做法是在设置页让用户手动选一张图
-     * （走 Photo Picker，不需要权限），而不是这里偷偷读系统壁纸。</p>
+     * 这个接口<b>并不零权限</b>，在 Android 13+ 上还要打交道已废弃的存储模型。
+     * 所以改成「用户在设置页从相册选一张」（Photo Picker，零权限）。
      *
      * <h3>模糊</h3>
      * Android 12+ 用 {@code RenderEffect} 做真模糊 —— 毛玻璃卡片是半透明白，
-     * 直接叠在清晰照片上会糊成一片、文字读不清，必须先模糊再压暗。
-     * 低版本没有这个 API，靠 {@code bg_wallpaper_scrim} 那层遮罩硬压。
+     * 直接叠在清晰照片上会糊成一片、文字读不清。低版本靠
+     * {@code bg_wallpaper_scrim} 那层遮罩硬压。
      */
     private void applyBackground() {
         ImageView bg = findViewById(R.id.ivWallpaper);
         if (bg == null) return;
         try {
-            bg.setImageResource(R.drawable.bg_default);
+            android.graphics.Bitmap custom = BackgroundStore.load(this);
+            if (custom != null) {
+                bg.setImageBitmap(custom);
+                Log2.i(TAG, "使用自定义背景");
+            } else {
+                bg.setImageResource(R.drawable.bg_default);
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 bg.setRenderEffect(RenderEffect.createBlurEffect(
                         28f, 28f, Shader.TileMode.CLAMP));

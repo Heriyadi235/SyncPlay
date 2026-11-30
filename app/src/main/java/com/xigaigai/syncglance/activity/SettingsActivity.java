@@ -8,6 +8,9 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -19,6 +22,7 @@ import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.service.KeyMap;
 import com.xigaigai.syncglance.service.SdlService;
+import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
 /**
@@ -43,6 +47,9 @@ public class SettingsActivity extends AppCompatActivity {
 
     private Button softBtn;
 
+    /** 选背景图的 Photo Picker 启动器（必须在 onCreate 之前注册） */
+    private ActivityResultLauncher<PickVisualMediaRequest> pickBackgroundLauncher;
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -50,6 +57,54 @@ public class SettingsActivity extends AppCompatActivity {
 
         softBtn = findViewById(R.id.btnSoftButton);
         updateSoftButtonLabel(currentSoftKeyCount());
+
+        // ==================== 外观 ====================
+
+        /*
+         * 更换背景图 —— 走 Photo Picker（ActivityResultContracts.PickVisualMedia）。
+         *
+         * ★ 为什么用它：**不需要任何权限**。系统弹自己的选择器，
+         *   用户选哪张我们只拿到那一张的临时读权限，读完立刻转存到私有目录
+         *   （见 BackgroundStore），之后再也不碰原图。
+         *
+         * ★ 以前试过 WallpaperManager.getDrawable() 读系统壁纸，
+         *   实机报 READ_EXTERNAL_STORAGE denied —— 那条路走不通。
+         */
+        pickBackgroundLauncher = registerForActivityResult(
+                new ActivityResultContracts.PickVisualMedia(),
+                uri -> {
+                    if (uri == null) {
+                        Log2.i(TAG, "用户取消选择背景图");
+                        return;
+                    }
+                    if (BackgroundStore.importFrom(this, uri)) {
+                        toast("背景已更新，返回主界面查看");
+                    } else {
+                        toast("这个图片无法使用，换一张试试");
+                    }
+                });
+
+        findViewById(R.id.btnPickBackground).setOnClickListener(v -> {
+            try {
+                pickBackgroundLauncher.launch(
+                        new PickVisualMediaRequest.Builder()
+                                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                                .build());
+            } catch (Exception e) {
+                Log2.w(TAG, "打开图片选择器失败: " + e.getMessage());
+                toast("无法打开图片选择器");
+            }
+        });
+
+        findViewById(R.id.btnResetBackground).setOnClickListener(v -> {
+            if (!BackgroundStore.hasCustom(this)) {
+                Log2.i(TAG, "恢复默认背景：当前本来就没有自定义背景");
+                toast("当前用的就是默认背景");
+                return;
+            }
+            BackgroundStore.clear(this);
+            toast("已恢复默认背景");
+        });
 
         // ==================== 连接与权限 ====================
 
