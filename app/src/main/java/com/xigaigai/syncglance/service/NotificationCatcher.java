@@ -96,6 +96,19 @@ public class NotificationCatcher extends NotificationListenerService {
     private String lastSessionError;
 
     /**
+     * 播放位置插值的上限（毫秒）。
+     *
+     * <p>位置快照要按「距上次更新过了多久」往前推，但前提是那个时间戳<b>可信</b>。
+     * 切歌瞬间 {@code onMetadataChanged} 先到、{@code PlaybackState} 还是上一首的旧快照，
+     * 此时时间戳可能是几十秒前的，直接相加会算出荒谬的位置（实车抓到「十分十二寸」
+     * 刚开始就显示 1:32）。超过这个值就当作时间戳陈旧，不插值、只用原始 position。</p>
+     *
+     * <p>取值依据：正常轮询间隔 900ms（{@code StateRenderer.POSITION_POLL_MS}），
+     * 2 秒已经足够宽松，不会误伤正常推进。</p>
+     */
+    private static final long MAX_INTERP_MS = 2_000;
+
+    /**
      * 主动刷新一次播放状态。
      *
      * 通知只在内容变化时才会发，播放中的歌曲位置不会每秒推送，
@@ -382,19 +395,103 @@ public class NotificationCatcher extends NotificationListenerService {
 
             PlaybackState ps = c.getPlaybackState();
             if (ps != null) {
-                // 位置是「某一时刻的快照」，正在播放时要按流逝时间插值
-                long base = ps.getPosition();
+                /*
+                 * 位置是「某一时刻的快照」，正在播放时要按流逝时间插值。
+                 *
+                 * ★ 但这里有两个必须挡住的情况（2026-11-30 实车日志抓到）：
+                 *
+                 *   切歌瞬间，onMetadataChanged 先到（歌名已换成新歌），
+                 *   而 PlaybackState 还是**上一首的旧快照** ——
+                 *   getPosition() / getLastPositionUpdateTime() 都还没刷新。
+                 *   于是 since = 现在 - 很旧的时间戳 = 一个很大的值，
+                 *   插值后算出荒谬的位置。
+                 *
+                 *   实车证据（十分十二寸 刚开始放就显示 1:32）：
+                 *     21:22:29.655  媒体(session): 十分十二寸 [播放] 586s
+                 *     21:22:29.809  [Render] 时钟 → 播放时间 01:32 / 总长 09:46
+                 *   1:32 既不是新歌位置(应为 0)，也不是上一首"霞光"(2:37)的位置。
+                 *
+                 *   两道闸：
+                 *     ① 插值上限 MAX_INTERP_MS —— 正常轮询间隔是 900ms，
+                 *        时间戳超过 2 秒就很可能是陈旧的，不能信
+                 *     ② 位置不得超过总时长 —— 兜住任何算飞的数
+                 */
+                long base = Math.max(0, ps.getPosition());
                 long since = android.os.SystemClock.elapsedRealtime()
                         - ps.getLastPositionUpdateTime();
-                if (ps.getState() == PlaybackState.STATE_PLAYING && since > 0) base += since;
-                np.positionMs = Math.max(0, base);
+                if (ps.getState() == PlaybackState.STATE_PLAYING
+                        && since > 0 && since < MAX_INTERP_MS) {
+                    base += since;
+                }
+                long dur = np.durationMs;
+                if (dur > 0 && base > dur) base = dur;
+                np.positionMs = base;
                 np.playing = ps.getState() == PlaybackState.STATE_PLAYING;
             }
-            return np.hasData() ? np : null;
+            if (!np.hasData()) return null;
+            suppressStalePositionOnSwitch(np);
+            return np;
         } catch (Exception e) {
             return null;
         }
     }
+
+    /** 上一次采样看到的歌（title + mediaId），用于判定「换歌了」 */
+    private String lastSeenSongKey;
+    /** 判定换歌后，还要再忽略位置的采样次数 */
+    private int stalePositionSkipLeft = 0;
+
+    /**
+     * 换歌瞬间的 position 不可信，强制归零（2026-11-30 实车日志抓到）。
+     *
+     * <h3>现象</h3>
+     * 切到新歌时，车机时钟从一个**残留值**起表。实车证据：
+     * <pre>
+     *   21:44:05  ラブ・ストーリー [播放]  → 时钟 00:00   ✅
+     *   21:44:21  プラスティック・ラヴ [播放] → 时钟 00:15   ❌ 新歌应为 0
+     * </pre>
+     * 这个 15 秒正是上一首歌「ラブ・ストーリー」播过的时长 ——
+     * 说明切歌瞬间 {@code PlaybackState} 里装的还是**上一首的 position**，
+     * 而 {@code MediaMetadata} 已经是新歌（{@code onMetadataChanged} 先到）。
+     *
+     * <p>靠 {@link #MAX_INTERP_MS} 那道闸挡不住它：那挡的是「时间戳陈旧」，
+     * 这里 position 本身就是旧值、时间戳却是新的。</p>
+     *
+     * <h3>做法</h3>
+     * 用「歌名 + mediaId」识别换歌。发现换歌后：
+     * <ol>
+     *   <li>本次采样位置归 0</li>
+     *   <li>再忽略 {@link #STALE_SKIP_SAMPLES} 次采样的位置（等网易云把
+     *       PlaybackState 真正切到新歌）</li>
+     * </ol>
+     * 之后恢复正常，位置由心跳接管 —— 用户拖到中间也能正确读到。
+     *
+     * <p>⚠️ 代价：点「上一曲」回到一首**记住过位置**的歌时，开头会短暂显示 00:00，
+     * 约 2 秒后心跳读到真实位置再纠正。可接受（总比显示错误值强）。</p>
+     */
+    private void suppressStalePositionOnSwitch(NowPlaying np) {
+        String key = (np.title == null ? "" : np.title) + "\u0001"
+                + (np.mediaId == null ? "" : np.mediaId);
+
+        if (lastSeenSongKey == null) {
+            lastSeenSongKey = key;          // 首次采样，没有「上一次」可比
+            return;
+        }
+        if (!key.equals(lastSeenSongKey)) {
+            lastSeenSongKey = key;
+            stalePositionSkipLeft = STALE_SKIP_SAMPLES;
+            Log2.i(TAG, "检测到换歌 → 忽略 " + STALE_SKIP_SAMPLES
+                    + " 次位置采样（切歌瞬间的 PlaybackState 还是上一首的）: "
+                    + (np.title == null ? "?" : np.title));
+        }
+        if (stalePositionSkipLeft > 0) {
+            stalePositionSkipLeft--;
+            np.positionMs = 0;
+        }
+    }
+
+    /** 换歌后忽略位置采样的次数（每次采样约 900ms，2 次 ≈ 1.8 秒） */
+    private static final int STALE_SKIP_SAMPLES = 2;
 
     /** 把状态推给上层（缓存 + 日志降噪 + 回调） */
     private void emit(MediaController c, String source, Bundle notifExtras) {

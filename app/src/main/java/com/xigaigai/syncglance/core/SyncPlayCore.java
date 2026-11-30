@@ -350,7 +350,49 @@ public final class SyncPlayCore {
      */
     public void pushClockForce() {
         Log2.i(TAG, "强制重推时钟（回到 FULL / 重连）");
+        refreshPositionBeforeClock();
         pushClock(true);
+    }
+
+    /**
+     * 推时钟之前先把播放位置拉到最新（2026-11-30）。
+     *
+     * <h3>为什么必须做</h3>
+     * 位置心跳（{@code StateRenderer.positionTicker}）只在「有人在看」时跑 ——
+     * 也就是车机连着或预览页开着。没连车机的那段时间里它<b>根本不跑</b>，
+     * 于是 {@code song.positionMs} 会停在最后一次采样上，可能是几分钟前。
+     *
+     * 一进 FULL 就 {@code pushClockForce()} 的话，推给车机的就是这个陈旧值。
+     * 实车日志：
+     * <pre>
+     *   21:54:04.794  OnHMIStatus: LIMITED → FULL
+     *   21:54:04.856  时钟 → 播放时间 02:39            ← 推的是陈旧值
+     *   21:54:05.705  心跳: 当前=159s | 拉取=193s      ← 真值 3:13，差 34 秒
+     * </pre>
+     * 900ms 后心跳才发现并纠正，但车机上已经先显示了一个错的读数。
+     *
+     * <p>所以这里同步拉一次，让第一帧就用真值。拉不到（会话没就绪）就什么都不做，
+     * 保持原行为，反正心跳随后会纠正。</p>
+     */
+    private void refreshPositionBeforeClock() {
+        try {
+            com.xigaigai.syncglance.service.NotificationCatcher nc =
+                    com.xigaigai.syncglance.service.NotificationCatcher.getInstance();
+            if (nc == null) return;
+            NowPlaying latest = nc.pollNowPlaying();
+            if (latest == null || latest.title == null) return;
+            NowPlaying cur = renderer.getSong();
+            if (cur == null || cur.title == null) return;
+            // 只在「同一首歌」时才刷位置：换歌由 setSong 整首替换负责
+            if (!latest.title.equals(cur.title)) return;
+            long delta = latest.positionMs - cur.positionMs;
+            if (Math.abs(delta) < 400) return;       // 差异太小，不值得动
+            Log2.i(TAG, "推时钟前刷新位置: " + (cur.positionMs / 1000) + "s → "
+                    + (latest.positionMs / 1000) + "s（差 " + (delta / 1000) + " 秒）");
+            renderer.updatePlaybackPosition(latest.positionMs, latest.playing);
+        } catch (Exception e) {
+            Log2.w(TAG, "推时钟前刷新位置失败: " + e.getMessage());
+        }
     }
 
     /**

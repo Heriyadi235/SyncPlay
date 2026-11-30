@@ -63,6 +63,14 @@ public final class ClockPlanner {
         public long songDurationMs;
         public String songTitle = "";
         public String songArtist = "";
+        /**
+         * 拖动世代号（每次位置跳变 +1）。
+         *
+         * <p>★ 必须混进指纹，否则「同一首歌内拖进度条」会被指纹去重拦掉：
+         * 歌名/歌手/总长都没变 → 指纹相同 → 判定"时钟没变化" → 不重发指令
+         * → 车机时钟停在旧读数上（2026-11-30 实车证实）。</p>
+         */
+        public long songSeekEpoch;
         /** 是否给正计时带 endTime（= 歌曲总时长）。默认关，实车验证后再开 */
         public boolean songEndTimeEnabled;
 
@@ -169,9 +177,15 @@ public final class ClockPlanner {
                         && in.songDurationMs - 1000 > pos) {
                     end = ClockRpc.fromMillis(in.songDurationMs);
                 }
+                /*
+                 * 指纹故意**不含位置**：否则每秒都会变，等于每秒发一条时钟指令。
+                 * 但「同一首歌内拖动」必须能突破去重，所以掺进拖动世代号
+                 * （见 Input.songSeekEpoch 的注释）。
+                 */
                 String fp = "song|play|" + in.songTitle + "|" + in.songArtist
                         + "|end=" + (end == null ? "-"
-                                : end.getHours() + ":" + end.getMinutes() + ":" + end.getSeconds());
+                                : end.getHours() + ":" + end.getMinutes() + ":" + end.getSeconds())
+                        + "|seek=" + in.songSeekEpoch;
                 return new Plan(Source.SONG, one(ClockRpc.countUp(ph, pm, ps, end)),
                         // 歌曲预览从「这次采样时刻」起表：位置心跳每 900ms 采样一次，
                         // 用 now 做 anchor 才能让预览跟着真实播放位置走。

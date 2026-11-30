@@ -540,7 +540,52 @@ public class StateRenderer {
         markDirty("navClear");
     }
 
+    /**
+     * 整首替换歌曲（换歌 / 通知推送 / 连接建立时补数据都走这里）。
+     *
+     * <h3>★ 2026-11-30：这里也要做位置跳变检测</h3>
+     * 拖进度条时网易云会推 {@code [暂停]} → {@code [播放]} 两条通知，
+     * 走的是 {@code emit() → musicListener → 本方法}，是<b>整首替换</b>，
+     * 不经过 {@link #updatePlaybackPosition}。于是：
+     * <pre>
+     *   21:50:33  心跳: 当前=17s  | 拉取=18s
+     *   21:50:36  媒体: [暂停] → [播放]        ← 拖动
+     *   21:50:37  心跳: 当前=112s | 拉取=113s  ← 位置已变，但没有「位置跳变」日志
+     * </pre>
+     * 位置悄悄被改成 112 秒，时钟指纹却没变（歌名/总长都没变）→ 不重推 → 车机不动。
+     * 所以同一首歌换了位置时，这里也要推进世代。
+     */
     public void setSong(NowPlaying np) {
+        // 同一首歌、位置大幅跳变 → 视为拖动，推进世代让时钟重推
+        if (np != null && this.song != null
+                && this.song.title != null && this.song.title.equals(np.title)
+                && Math.abs(np.positionMs - this.song.positionMs) >= SEEK_JUMP_MS) {
+            seekEpoch++;
+            Log2.i(TAG, "setSong 检测到位置跳变 " + ((np.positionMs - this.song.positionMs) / 1000)
+                    + " 秒 → 重推时钟（世代 " + seekEpoch + "）");
+        }
+
+        /*
+         * ★ 2026-11-30：播放/暂停翻转必须立刻重推时钟。
+         *
+         *   实车 bug：按暂停后车机时钟**继续走表**。
+         *   日志：22:00:03.800 收到 [暂停]，之后没有任何 SetMediaClockTimer。
+         *
+         *   原因是三重叠加：
+         *     ① 时钟指纹靠 in.songPlaying 区分 play/pause，而它有 3 秒宽限
+         *        （PLAYING_GRACE_MS，防切歌瞬间误判暂停）→ 暂停后 3 秒内指纹还是 play
+         *     ② 3 秒后宽限过期，但没有任何事件触发重算 ——
+         *        positionTicker 在 !song.playing 时直接 return，压根不跑
+         *     ③ 于是时钟永远停在「播放中」，车机继续走表
+         *
+         *   修法：翻转瞬间把宽限清零（暂停无需宽限保护），并主动重算一次。
+         */
+        boolean playingFlipped = np != null && this.song != null
+                && np.playing != this.song.playing;
+        if (playingFlipped && !np.playing) {
+            lastPlayingTrueAt = 0;      // 立刻让 3 秒宽限失效
+        }
+
         this.song = np;
         if (np != null && np.playing) {
             lastPlayingTrueAt = System.currentTimeMillis();
@@ -548,6 +593,13 @@ public class StateRenderer {
         }
         ensureTickers();
         markDirty("song");
+
+        if (playingFlipped) {
+            Log2.i(TAG, "播放状态翻转 → " + (np.playing ? "播放" : "暂停") + "，强制重推时钟");
+            if (clockNeedsRefresh != null) {
+                try { clockNeedsRefresh.run(); } catch (Exception ignored) { }
+            }
+        }
     }
 
     /**
@@ -637,20 +689,63 @@ public class StateRenderer {
      * 历史 bug：这个方法以前只在 LogActivity 的预览刷新里被调用，
      * 结果就是不打开预览页时 song.positionMs 永远停在最后一次通知的值上，
      * 歌词根本不滚动 —— 一打开预览页才「突然」跟上。
+     *
+     * <h3>★ 2026-11-30：跳变检测（修「拖进度条车机时钟不动」）</h3>
+     * 位置跳变（用户拖动进度条）必须触发重绘，否则车机时钟会停在旧读数上。
+     * 原来的判据是 {@code |新 - 旧| >= 400ms}，看起来够用，但漏在了时钟指纹那一层 ——
+     * 见 {@link #seekEpoch}。
      */
     public void updatePlaybackPosition(long positionMs, boolean playing) {
         if (song == null) return;
         boolean moved = Math.abs(positionMs - song.positionMs) >= 400;
         boolean flipped = playing != song.playing;
+
+        /*
+         * 跳变检测：正常播放时心跳每 900ms 前进约 1 秒；
+         * 一次前进超过 3 秒必然是拖动（或系统纠正）。
+         *
+         * ★ 为什么用「前进量」而不是绝对差：
+         *   拖动可能往前也可能往后，两者都算跳变，所以取绝对值。
+         *   但阈值要大于正常推进量，否则每次心跳都会误判。
+         */
+        long delta = positionMs - song.positionMs;
+        boolean jumped = Math.abs(delta) >= SEEK_JUMP_MS;
+
         song.positionMs = positionMs;
         song.playing = playing;
         if (playing) {
             lastPlayingTrueAt = System.currentTimeMillis();
             clearPauseSuppression();
         }
+
+        if (jumped) {
+            // 跳变进一个「世代」，时钟指纹带它 → 指纹变化 → 必然重推
+            seekEpoch++;
+            Log2.i(TAG, "位置跳变 " + (delta / 1000) + " 秒 → 重推时钟（世代 " + seekEpoch + "）");
+        }
+
         // 位置没怎么变就别重绘，省得白刷 Show
         if (moved || flipped) markDirty("position");
     }
+
+    /**
+     * 拖动世代号：每次位置跳变 +1。
+     *
+     * <h3>为什么需要它</h3>
+     * 时钟指令有指纹去重（{@code ClockPlanner.Plan.fingerprint}），
+     * 播放态的指纹是 {@code "song|play|<歌名>|<歌手>|end=<总长>"} ——
+     * <b>不含播放位置</b>。这是有意的：否则每秒都要发一条 SetMediaClockTimer。
+     *
+     * 但它带来一个漏洞：<b>同一首歌内拖动进度条</b>时，歌名/歌手/总长都没变，
+     * 指纹相同 → 判定"时钟没变化" → 不重发指令 → 车机时钟停在旧读数上。
+     * 实车日志证实：心跳里位置从 26s 跳到 157s，却一条 SetMediaClockTimer 都没发。
+     *
+     * 所以拖一次给指纹掺一个新值，强制重推一次。
+     */
+    private volatile long seekEpoch = 0;
+
+    /** 位置跳变阈值：正常心跳每 900ms 前进约 1 秒，超过 3 秒必定是拖动 */
+    private static final long SEEK_JUMP_MS = 3_000;
 
     public void setLyrics(List<Lrc.Line> lines) {
         this.lyrics = lines;
@@ -691,25 +786,37 @@ public class StateRenderer {
             return;
         }
 
+        /*
+         * ★ 暂停态也要拉数据（2026-11-30 改）。
+         *
+         *   以前这里是 `if (!song.playing) { 计时; return; }` —— 暂停后心跳彻底停摆，
+         *   后果不只是「暂停超时」：
+         *     · 暂停状态下拖进度条，位置根本读不到（屏幕和车机都不动）
+         *     · 在手机上点「继续播放」，也要等 setSong 通知才恢复
+         *   现在改成：暂停时照样拉位置，只是顺便计「暂停了多久」，超时才退歌曲页。
+         */
         if (!song.playing) {
-            // 暂停中：只计时，不拉位置
             if (pausedSince == 0) pausedSince = System.currentTimeMillis();
             if (System.currentTimeMillis() - pausedSince >= LONG_PAUSE_MS) {
                 Log2.i(TAG, "暂停超过 " + (LONG_PAUSE_MS / 1000) + " 秒，退出歌曲界面");
                 pausedSince = 0;
                 clearSong();
+                return;
             }
-            return;
+        } else {
+            pausedSince = 0;
         }
-        pausedSince = 0;
 
         com.xigaigai.syncglance.service.NotificationCatcher nc =
                 com.xigaigai.syncglance.service.NotificationCatcher.getInstance();
         if (nc == null) return;
         com.xigaigai.syncglance.model.NowPlaying latest = nc.pollNowPlaying();
+
         if (latest != null && latest.title != null && latest.title.equals(song.title)) {
             // 不在这里打日志：这是 900ms 一次的心跳，记下来纯噪音。
             // 真要确认位置在推进，看 Show 里歌词的变化即可。
+            // （2026-11-30 排查切歌/拖动问题时曾临时加过心跳日志，已清理；
+            //   保留的都是事件驱动的：换歌、位置跳变、播放状态翻转。）
             updatePlaybackPosition(latest.positionMs, latest.playing);
         }
     }
@@ -1111,6 +1218,8 @@ public class StateRenderer {
             in.songDurationMs = song.durationMs;
             in.songTitle = nz(song.title);
             in.songArtist = nz(song.artist);
+            // 拖动世代：混进指纹，让「同一首歌内拖动」也能触发重推（见 seekEpoch 注释）
+            in.songSeekEpoch = seekEpoch;
         }
         in.songEndTimeEnabled = songEndTimeEnabled;
         in.nowMs = nowMs;
