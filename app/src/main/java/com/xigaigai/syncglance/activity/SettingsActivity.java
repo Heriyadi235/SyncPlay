@@ -9,7 +9,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -47,8 +46,8 @@ public class SettingsActivity extends AppCompatActivity {
 
     private Button softBtn;
 
-    /** 选背景图的 Photo Picker 启动器（必须在 onCreate 之前注册） */
-    private ActivityResultLauncher<PickVisualMediaRequest> pickBackgroundLauncher;
+    /** 选背景图的文件选择器（SAF）启动器（必须在 onCreate 之前注册） */
+    private ActivityResultLauncher<String[]> pickBackgroundLauncher;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -61,17 +60,25 @@ public class SettingsActivity extends AppCompatActivity {
         // ==================== 外观 ====================
 
         /*
-         * 更换背景图 —— 走 Photo Picker（ActivityResultContracts.PickVisualMedia）。
+         * 更换背景图 —— 走系统文件选择器 SAF（ActivityResultContracts.OpenDocument）。
          *
-         * ★ 为什么用它：**不需要任何权限**。系统弹自己的选择器，
-         *   用户选哪张我们只拿到那一张的临时读权限，读完立刻转存到私有目录
-         *   （见 BackgroundStore），之后再也不碰原图。
+         * <h3>★ 为什么不用 Photo Picker</h3>
+         * 一开始用的是 {@code PickVisualMedia}（Photo Picker），实测发现它
+         * <b>只显示它认为是"用户相册"的内容</b>：B 站保存的
+         * {@code Pictures/Bilibili/bili_poster-*.png}、酷安的
+         * {@code Pictures/CoolMarket/<哈希>.jpeg} 全都看不见 ——
+         * 明明文件在、也没 .nomedia、媒体库也正常（17186 张）。
+         * Photo Picker 把这些当成"App 缓存目录"过滤掉了。
          *
-         * ★ 以前试过 WallpaperManager.getDrawable() 读系统壁纸，
-         *   实机报 READ_EXTERNAL_STORAGE denied —— 那条路走不通。
+         * SAF 则是真正的文件浏览器，能翻任意目录，用户选哪个就授权哪个。
+         *
+         * <h3>依然零权限</h3>
+         * SAF 走的是存储访问框架：用户选中一个文件，系统就把那一个 URI
+         * 临时授权给本应用，<b>不需要 READ_EXTERNAL_STORAGE / READ_MEDIA_IMAGES</b>。
+         * 读完立刻转存到私有目录（见 BackgroundStore），之后再也不碰原文件。
          */
         pickBackgroundLauncher = registerForActivityResult(
-                new ActivityResultContracts.PickVisualMedia(),
+                new ActivityResultContracts.OpenDocument(),
                 uri -> {
                     if (uri == null) {
                         Log2.i(TAG, "用户取消选择背景图");
@@ -80,19 +87,17 @@ public class SettingsActivity extends AppCompatActivity {
                     if (BackgroundStore.importFrom(this, uri)) {
                         toast("背景已更新，返回主界面查看");
                     } else {
-                        toast("这个图片无法使用，换一张试试");
+                        toast("这个文件不是图片，或无法解析");
                     }
                 });
 
         findViewById(R.id.btnPickBackground).setOnClickListener(v -> {
             try {
-                pickBackgroundLauncher.launch(
-                        new PickVisualMediaRequest.Builder()
-                                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                                .build());
+                // "image/*" 让系统文件选择器只列图片（含 png/jpg/webp 等）
+                pickBackgroundLauncher.launch(new String[]{"image/*"});
             } catch (Exception e) {
-                Log2.w(TAG, "打开图片选择器失败: " + e.getMessage());
-                toast("无法打开图片选择器");
+                Log2.w(TAG, "打开文件选择器失败: " + e.getMessage());
+                toast("无法打开文件选择器");
             }
         });
 
