@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  背景图上的深色遮罩。
+
+  为什么必须有：
+    毛玻璃卡片是半透明白，叠在**照片**上会糊成一片，白字根本读不清。
+    这层遮罩负责把背景压暗，卡片和文字才有对比度。
+
+  实测调整（2026-11-29）：
+    第一版 55% 太透 —— 浅色壁纸（白背景插画）上白字发灰、卡片标题几乎看不见。
+    现在加深到 72% 起步、底部到 88%，保证任何壁纸上文字都清晰。
+
+  取舍：壁纸会更暗，但这是毛玻璃界面的必然代价 ——
+  可读性优先于"壁纸好看"。若想看清壁纸，可以把这几档调回 55%~75%。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:startColor="#B80A0E1A"
+        android:centerColor="#C40A0E1A"
+        android:endColor="#E00A0E1A"
+        android:type="linear" />
+</shape>

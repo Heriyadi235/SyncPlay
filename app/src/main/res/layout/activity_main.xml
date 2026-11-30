@@ -23,6 +23,25 @@
     android:background="@drawable/bg_gradient"
     android:fitsSystemWindows="true">
 
+    <!--
+      背景三层（从下往上）：
+        ① 深色渐变   —— 根布局的 background，壁纸读不到时的兜底
+        ② 壁纸图     —— 代码里用 WallpaperManager 填进来（零权限）
+        ③ 深色遮罩   —— 压暗壁纸，否则半透明卡片上的白字看不清
+    -->
+    <ImageView
+        android:id="@+id/ivWallpaper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_wallpaper_scrim" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -93,54 +112,81 @@
             </LinearLayout>
 
             <!-- ==================== ② 媒体卡 ==================== -->
-            <LinearLayout
+            <!--
+              媒体卡 —— 用 FrameLayout 包一层，才能把播放键钉在卡片**内部**右下角。
+
+              ⚠️ 之前把 ImageButton 直接放在 LinearLayout 里、用负 marginTop 顶上来，
+                 结果它跑到了卡片外面（视觉上像悬浮的补丁）。必须在同一个容器里
+                 用 layout_gravity="bottom|end" 才对。
+            -->
+            <FrameLayout
                 android:id="@+id/cardMedia"
                 style="@style/GlassCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/GlassCardLabel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="正在播放" />
-
-                <TextView
-                    android:id="@+id/tvSongTitle"
-                    style="@style/GlassCardValue"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="未在播放" />
+                    android:orientation="vertical"
+                    android:paddingEnd="64dp">
 
-                <TextView
-                    android:id="@+id/tvSongArtist"
-                    style="@style/GlassCardSub"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="" />
+                    <TextView
+                        style="@style/GlassCardLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="正在播放" />
 
-                <TextView
-                    android:id="@+id/tvLyricLine"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:text=""
-                    android:textSize="14sp"
-                    android:textStyle="italic"
-                    android:textColor="@color/text_tertiary" />
-            </LinearLayout>
+                    <TextView
+                        android:id="@+id/tvSongTitle"
+                        style="@style/GlassCardValue"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="未在播放" />
+
+                    <TextView
+                        android:id="@+id/tvSongArtist"
+                        style="@style/GlassCardSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="" />
+
+                    <TextView
+                        android:id="@+id/tvLyricLine"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text=""
+                        android:textSize="14sp"
+                        android:textStyle="italic"
+                        android:textColor="@color/text_tertiary" />
+                </LinearLayout>
+
+                <!-- 播放键：卡片内部右下角 -->
+                <ImageButton
+                    android:id="@+id/btnPlayPause"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_gravity="bottom|end"
+                    android:background="@drawable/circle_play_button"
+                    android:src="@drawable/ic_play"
+                    android:scaleType="centerInside"
+                    android:padding="14dp"
+                    android:contentDescription="播放 / 暂停"
+                    android:elevation="2dp" />
+            </FrameLayout>
 
             <!-- ==================== ③ 导航 + 计时（并排） ==================== -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
                 android:orientation="horizontal"
                 android:baselineAligned="false">
 

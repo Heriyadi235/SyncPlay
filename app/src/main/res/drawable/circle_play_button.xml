@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  播放按钮的圆形底。
+
+  用半透明白 + 描边，浮在媒体卡右下角时既显眼又不抢戏
+  （纯实色会像贴了块补丁，破坏毛玻璃的整体感）。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#40FFFFFF" />
+    <stroke
+        android:width="1dp"
+        android:color="#33FFFFFF" />
+</shape>

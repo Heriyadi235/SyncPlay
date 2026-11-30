@@ -1,16 +1,21 @@
 package com.xigaigai.syncglance.activity;
 
 import android.Manifest;
+import android.app.WallpaperManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -65,9 +70,10 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvNavDetail;
     private TextView tvTimerValue;
     private TextView tvTimerHint;
-    private LinearLayout cardMedia;
+    private android.widget.FrameLayout cardMedia;
     private LinearLayout cardNav;
     private LinearLayout cardTimer;
+    private android.widget.ImageButton btnPlayPause;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -76,6 +82,7 @@ public class MainActivity extends AppCompatActivity {
         Log2.init(this);
 
         bindViews();
+        applyBackground();
         wireActions();
         requestRuntimePermissions();
 
@@ -108,6 +115,42 @@ public class MainActivity extends AppCompatActivity {
         cardMedia   = findViewById(R.id.cardMedia);
         cardNav     = findViewById(R.id.cardNav);
         cardTimer   = findViewById(R.id.cardTimer);
+        btnPlayPause= findViewById(R.id.btnPlayPause);
+    }
+
+    /**
+     * 铺背景图，给毛玻璃卡片做底。
+     *
+     * <h3>现在用的是内置占位图</h3>
+     * {@code R.drawable.bg_default} 是一张随包发布的背景图，<b>零权限、必然可用</b>。
+     * 这是当前的选择。
+     *
+     * <h3>为什么不用系统壁纸了</h3>
+     * 试过 {@link WallpaperManager#getDrawable()}，实机日志报
+     * {@code Permission android.permission.READ_EXTERNAL_STORAGE denied} ——
+     * 这个接口<b>并不像想象中那样零权限</b>，在 Android 13+ 上还要打交道
+     * 已废弃的存储权限模型，不可靠。所以退回到内置图。
+     *
+     * <p>将来若要支持「用手机壁纸」，正确做法是在设置页让用户手动选一张图
+     * （走 Photo Picker，不需要权限），而不是这里偷偷读系统壁纸。</p>
+     *
+     * <h3>模糊</h3>
+     * Android 12+ 用 {@code RenderEffect} 做真模糊 —— 毛玻璃卡片是半透明白，
+     * 直接叠在清晰照片上会糊成一片、文字读不清，必须先模糊再压暗。
+     * 低版本没有这个 API，靠 {@code bg_wallpaper_scrim} 那层遮罩硬压。
+     */
+    private void applyBackground() {
+        ImageView bg = findViewById(R.id.ivWallpaper);
+        if (bg == null) return;
+        try {
+            bg.setImageResource(R.drawable.bg_default);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                bg.setRenderEffect(RenderEffect.createBlurEffect(
+                        28f, 28f, Shader.TileMode.CLAMP));
+            }
+        } catch (Exception e) {
+            Log2.w(TAG, "背景图加载失败，使用深色渐变兜底: " + e.getMessage());
+        }
     }
 
     private void wireActions() {
@@ -115,10 +158,16 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
 
-        // ---- 媒体卡：点一下切换播放暂停 ----
+        // ---- 媒体卡：点卡片任意处也能切播放暂停 ----
         cardMedia.setOnClickListener(v -> {
             NeteaseControl.toggle(this);
             toast("切换播放状态");
+        });
+
+        // ---- 媒体卡右下角的圆形播放键（与点卡片等效）----
+        btnPlayPause.setOnClickListener(v -> {
+            NeteaseControl.toggle(this);
+            refreshMediaCard();
         });
 
         // ---- 计时卡：点一下 = 正计时 / 暂停 / 清零 三态循环 ----
@@ -205,11 +254,15 @@ public class MainActivity extends AppCompatActivity {
             tvSongTitle.setText("未在播放");
             tvSongArtist.setText("在网易云里播放后这里会显示");
             tvLyricLine.setText("");
+            // 没歌时按钮显示「播放」，点了会去唤起网易云
+            btnPlayPause.setImageResource(R.drawable.ic_play);
             return;
         }
         tvSongTitle.setText(emptyToDash(np.title));
         tvSongArtist.setText(emptyToDash(np.artist));
         tvLyricLine.setText(np.playing ? "正在播放" : "已暂停");
+        // ★ 正在播 → 显示「暂停」图标；否则显示「播放」图标
+        btnPlayPause.setImageResource(np.playing ? R.drawable.ic_pause : R.drawable.ic_play);
     }
 
     /** ③ 导航卡 */

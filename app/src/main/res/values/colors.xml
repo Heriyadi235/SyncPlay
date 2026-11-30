@@ -17,17 +17,27 @@
     <color name="bg_gradient_mid">#FF141B2D</color>
     <color name="bg_gradient_bottom">#FF0A0E1A</color>
 
-    <!-- 卡片：半透明白（10%）。叠在深色背景上就是磨砂玻璃的感觉 -->
-    <color name="card_bg">#1AFFFFFF</color>
-    <!-- 卡片高亮态（比如正在播放的那张） -->
-    <color name="card_bg_active">#26FFFFFF</color>
-    <!-- 卡片描边：极淡的一圈，让边缘"立"起来 -->
-    <color name="card_stroke">#1FFFFFFF</color>
+    <!--
+      卡片：半透明白。
 
-    <!-- 文字三档 -->
+      实测调整（2026-11-29）：第一版 10% 叠在照片上完全看不出是卡片，
+      文字也糊。现在提到 22% —— 有玻璃感，又能压住背景细节。
+    -->
+    <color name="card_bg">#38FFFFFF</color>
+    <!-- 卡片高亮态（比如正在播放的那张） -->
+    <color name="card_bg_active">#4DFFFFFF</color>
+    <!-- 卡片描边：极淡的一圈，让边缘"立"起来 -->
+    <color name="card_stroke">#33FFFFFF</color>
+
+    <!--
+      文字三档。
+
+      ⚠️ 次级/三级文字在第一版里太暗（#9CA3AF / #6B7280），
+         叠在照片背景上完全看不清（实机截图验证）。现在整体提亮。
+    -->
     <color name="text_primary">#FFFFFFFF</color>
-    <color name="text_secondary">#FF9CA3AF</color>
-    <color name="text_tertiary">#FF6B7280</color>
+    <color name="text_secondary">#FFD1D5DB</color>
+    <color name="text_tertiary">#FFB0B8C4</color>
 
     <!-- 状态色 -->
     <color name="status_ok">#FF4ADE80</color>      <!-- 已连接 -->
