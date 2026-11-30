@@ -1009,6 +1009,23 @@ public class StateRenderer {
         // ★ 第 3 行右侧：计时器「指令」，不是算好的读数
         f.clock = currentClockInstruction();
 
+        /*
+         * ★ 发往车机前的最后一道清洗（2026-11-30 实车）。
+         *
+         *   车机字库没有「全角空格 U+3000」这类空白字符，原样发过去那一格会渲染异常。
+         *   日文歌词里几乎每句都有它（「冬を愛する人は　心広き人」中间的停顿），
+         *   而 Romaji 规则 R1 是「标点原样保留」、trim() 又只吃 ASCII 空白，
+         *   于是它一路穿到了 Show 里。
+         *
+         *   ⚠ 放在这里（而不是各个取文本的地方）：本方法产出的 frame 同时喂给
+         *     实车发送和屏幕预览，清洗放在出口才能保证两边完全一致。
+         */
+        f.f1 = com.xigaigai.syncglance.util.CarText.normalize(f.f1);
+        f.f2 = com.xigaigai.syncglance.util.CarText.normalize(f.f2);
+        f.f3 = com.xigaigai.syncglance.util.CarText.normalize(f.f3);
+        f.f4 = com.xigaigai.syncglance.util.CarText.normalize(f.f4);
+        f.mediaTrack = com.xigaigai.syncglance.util.CarText.normalize(f.mediaTrack);
+
         // ★ 底栏软键（第 1 格播放/暂停，第 3 格计时，其余是测试键）
         java.util.List<String> keys = getSoftKeyTexts();
         f.softKeys = keys.toArray(new String[0]);
