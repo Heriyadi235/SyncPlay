@@ -170,8 +170,12 @@ public class MainActivity extends AppCompatActivity {
             refreshMediaCard();
         });
 
-        // ---- 计时卡：点一下 = 正计时 / 暂停 / 清零 三态循环 ----
+        // ---- 计时卡：短按 = 正计时/暂停/清零 三态循环；长按 = 设置倒计时 ----
         cardTimer.setOnClickListener(v -> cycleTimer());
+        cardTimer.setOnLongClickListener(v -> {
+            showCountdownDialog();
+            return true;      // ★ 消费掉，避免长按后再触发短按的循环
+        });
 
         // ---- 导航卡：点一下 = 打开高德（已连接就只跳转）----
         cardNav.setOnClickListener(v -> launchAmapAndConnect());
@@ -310,7 +314,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (!r.isTimerActive()) {
             tvTimerValue.setText("—");
-            tvTimerHint.setText("点击开始正计时");
+            tvTimerHint.setText("点击正计时 · 长按倒计时");
             return;
         }
         tvTimerValue.setText(r.timerDisplayText());
@@ -326,13 +330,16 @@ public class MainActivity extends AppCompatActivity {
     // ---------------- 计时器 ----------------
 
     /**
-     * 计时卡的三态循环（和车机底栏「计时」键的逻辑一致，但这里是本地驱动）。
+     * 计时卡的三态循环 —— 由<b>短按</b>触发（车机底栏「计时」键的逻辑也一样）。
      *
      * <pre>
      *   未激活 --点--> 正计时开始
      *   走秒中 --点--> 暂停（定格）
      *   暂停中 --点--> 清零
      * </pre>
+     *
+     * <p>倒计时不走这里 —— 它的时长要用户选，由<b>长按</b>调
+     * {@link #showCountdownDialog()}。</p>
      */
     private void cycleTimer() {
         com.xigaigai.syncglance.display.StateRenderer r = SyncPlayCore.get().renderer();
@@ -357,6 +364,78 @@ public class MainActivity extends AppCompatActivity {
          *   SdlService 现在是「断开就 stopSelf」（官方语义），平时根本不存在。
          */
         SyncPlayCore.get().doTimer(h, m, s, mode);
+    }
+
+    /**
+     * 倒计时时长选择：时 / 分 / 秒 三个滚轮。由<b>长按计时卡</b>触发。
+     *
+     * <p>⚠️ 2026-11-29 修复：主界面重做成卡片时，这个方法连同原来的「倒计时」
+     * 按钮一起被删掉了，导致<b>倒计时完全没有入口</b>。现在接回长按。</p>
+     *
+     * <p>2026-11-27 台架实测车机时钟格<b>小时位只有一个字符</b>：
+     * {@code 9:59:59} SUCCESS、{@code 10:05:00} 直接 ABORTED。
+     * 所以小时给 <b>0~9</b>，分 / 秒 0~59，最大时长 {@code 9:59:59}。
+     * 这里限住之后，用户不可能设出会被车机拒收的值。</p>
+     */
+    private void showCountdownDialog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        root.setGravity(android.view.Gravity.CENTER);
+        int pad = (int) (14 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+
+        android.widget.NumberPicker hourPicker = new android.widget.NumberPicker(this);
+        android.widget.NumberPicker minPicker = new android.widget.NumberPicker(this);
+        android.widget.NumberPicker secPicker = new android.widget.NumberPicker(this);
+        for (android.widget.NumberPicker p : new android.widget.NumberPicker[]{hourPicker, minPicker, secPicker}) {
+            p.setMinValue(0);
+            p.setMaxValue(59);
+            p.setFormatter(v -> String.format(java.util.Locale.US, "%02d", v));
+            // 三个滚轮平分宽度，窄屏也放得下
+            p.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        // ★ 只有小时位是单字符：车机 10:00:00 起会被 ABORTED，所以压到 0~9
+        hourPicker.setMaxValue(com.xigaigai.syncglance.display.ClockRpc.HOURS_MAX);
+        hourPicker.setValue(0);
+        minPicker.setValue(5);
+        secPicker.setValue(0);
+
+        root.addView(hourPicker);
+        root.addView(pickerLabel(" 时 "));
+        root.addView(minPicker);
+        root.addView(pickerLabel(" 分 "));
+        root.addView(secPicker);
+        root.addView(pickerLabel(" 秒 "));
+
+        new AlertDialog.Builder(this)
+                .setTitle("倒计时时长")
+                .setView(root)
+                .setPositiveButton("开始", (d, w) -> {
+                    int h = hourPicker.getValue();
+                    int m = minPicker.getValue();
+                    int s = secPicker.getValue();
+                    if (h == 0 && m == 0 && s == 0) { toast("时长不能为 0"); return; }
+                    timer(h, m, s, "COUNTDOWN");
+                    toast("倒计时 " + fmtHMS(h, m, s));
+                    refreshTimerCard();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private TextView pickerLabel(String text) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(16);
+        v.setTextColor(ContextCompat.getColor(this, R.color.text_primary));
+        return v;
+    }
+
+    /** 时长显示：有小时才画小时段（与车机时钟格一致） */
+    private static String fmtHMS(int h, int m, int s) {
+        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
     }
 
     // ---------------- 导航 ----------------
