@@ -93,6 +93,8 @@ public final class SyncPlayCore {
 
             Context app = ctx.getApplicationContext();
             Log2.init(app);
+            // 空闲界面第 2~4 行的自定义文本（StateRenderer 在 A_EMPTY 时读）
+            com.xigaigai.syncglance.util.IdleTextStore.init(app);
 
             lyricManager = new LyricManager(new File(app.getCacheDir(), "lyrics"));
 

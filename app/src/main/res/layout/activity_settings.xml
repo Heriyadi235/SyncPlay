@@ -57,6 +57,63 @@
             android:layout_height="wrap_content"
             android:text="恢复默认背景" />
 
+        <!-- ========== 空闲界面 ========== -->
+        <TextView
+            style="@style/SettingsSection"
+            android:text="空闲界面"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:text="第 1 行固定显示问候语（早上好 / 下午好 …）。下面三行可以自定义，留空就是真的空。每行最多 7 个汉字。"
+            android:textSize="12sp"
+            android:textColor="@color/text_tertiary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="10dp" />
+
+        <EditText
+            android:id="@+id/etIdle2"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:hint="第 2 行（默认：西改改）"
+            android:importantForAutofill="no" />
+
+        <EditText
+            android:id="@+id/etIdle3"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:hint="第 3 行（留空不显示）"
+            android:importantForAutofill="no" />
+
+        <EditText
+            android:id="@+id/etIdle4"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:hint="第 4 行（留空不显示）"
+            android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/btnSaveIdle"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="保存空闲界面" />
+
+        <Button
+            android:id="@+id/btnResetIdle"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="恢复默认文字" />
+
         <!-- ========== 连接与权限 ========== -->
         <TextView
             style="@style/SettingsSection"
@@ -124,6 +181,24 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="通信日志与屏幕预览" />
+
+        <!-- ========== 关于 ========== -->
+        <TextView
+            style="@style/SettingsSection"
+            android:text="关于"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <!--
+          和车机那边一样做成「菜单」形式：点进去是逐行字段列表，
+          而不是一口气弹一大段文本。
+        -->
+        <Button
+            android:id="@+id/btnAbout"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="关于 SyncPlay" />
 
         <TextView
             android:text="这些功能只影响手机端，不改变车机显示。"

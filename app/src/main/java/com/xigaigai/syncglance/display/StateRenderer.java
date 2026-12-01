@@ -988,13 +988,20 @@ public class StateRenderer {
         f.title = f.connected ? "SyncPlay" : "SyncPlay (未连接)";
 
         switch (st) {
-            case A_EMPTY:
+            case A_EMPTY: {
+                /*
+                 * 第 1 行固定是时段问候语，第 2~4 行由用户在设置里自定义
+                 * （见 IdleTextStore）。留空就真的空，不回落默认值 ——
+                 * 只有「从没设置过」时第 2 行才是「西改改」。
+                 */
                 f.f1 = greeting();
-                f.f2 = "西改改";
-                f.f3 = "";
-                f.f4 = "";
+                String[] idle = com.xigaigai.syncglance.util.IdleTextStore.lines();
+                f.f2 = idle[0];
+                f.f3 = idle[1];
+                f.f4 = idle[2];
                 f.mediaTrack = "";
                 break;
+            }
 
             case B_NAV_ONLY:
                 // 第 1 屏：转向+距离 / 路名

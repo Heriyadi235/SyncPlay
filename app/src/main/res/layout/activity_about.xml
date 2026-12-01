@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  关于页 —— 和车机那边的「关于」子菜单结构一致：一列逐行字段，
+  点哪一行就展开那一行的详情，而不是一口气弹一整段文本。
+
+  入口：设置页 → 关于 SyncPlay
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/settings_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:text="关于"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:text="SyncPlay —— 把手机变成 SYNC 1.1 的信息面板"
+            android:textSize="13sp"
+            android:textColor="@color/text_secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style/SettingsSection"
+            android:text="信息"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <Button
+            android:id="@+id/btnAboutVersion"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="版本" />
+
+        <Button
+            android:id="@+id/btnAboutAuthor"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="作者" />
+
+        <Button
+            android:id="@+id/btnAboutSource"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="开源地址" />
+
+        <Button
+            android:id="@+id/btnAboutLicense"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="开源协议" />
+
+        <TextView
+            android:text="本程序以 GNU GPL v3.0 发布，不提供任何担保。完整条款见仓库 LICENSE 文件或 https://www.gnu.org/licenses/"
+            android:textSize="12sp"
+            android:textColor="@color/text_tertiary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="24dp" />
+
+    </LinearLayout>
+</ScrollView>

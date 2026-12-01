@@ -920,6 +920,7 @@ public class SdlService extends Service {
         doAddSubMenu(CommandRouter.MENU_MUSIC, "音乐");
         doAddSubMenu(CommandRouter.MENU_NAV, "导航");
         doAddSubMenu(CommandRouter.MENU_TIMER, "计时");
+        doAddSubMenu(CommandRouter.MENU_ABOUT, "关于");
 
         doAddCommand(CommandRouter.CMD_PREV, "上一首", "上一首", CommandRouter.MENU_MUSIC);
         doAddCommand(CommandRouter.CMD_NEXT, "下一首", "下一首", CommandRouter.MENU_MUSIC);
@@ -936,7 +937,26 @@ public class SdlService extends Service {
         doAddCommand(CommandRouter.CMD_TIMER_RESUME, "继续", "计时继续", CommandRouter.MENU_TIMER);
         doAddCommand(CommandRouter.CMD_TIMER_CLEAR, "清零", "计时清零", CommandRouter.MENU_TIMER);
 
-        Log2.i(TAG, "菜单 3 父 + 12 子");
+        /*
+         * 关于：每个子项就是一行字段，点开用 Alert 显示详情。
+         *
+         * 菜单名直接写完整值（版本号、作者、协议），不手工折行 ——
+         * 车机自己会按可用宽度处理（2026-11-30 决定）。
+         * 版本号从 PackageManager 读，改 gradle 里的 versionName 就同步变了。
+         */
+        String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
+        doAddCommand(CommandRouter.CMD_ABOUT_VERSION,
+                "版本 " + ver, "版本", CommandRouter.MENU_ABOUT);
+        doAddCommand(CommandRouter.CMD_ABOUT_AUTHOR,
+                "作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
+                "作者", CommandRouter.MENU_ABOUT);
+        doAddCommand(CommandRouter.CMD_ABOUT_SOURCE,
+                "开源地址", "开源地址", CommandRouter.MENU_ABOUT);
+        doAddCommand(CommandRouter.CMD_ABOUT_LICENSE,
+                "开源协议 " + com.xigaigai.syncglance.util.AppInfo.LICENSE,
+                "开源协议", CommandRouter.MENU_ABOUT);
+
+        Log2.i(TAG, "菜单 4 父 + 16 子");
     }
 
     /**
@@ -1011,6 +1031,50 @@ public class SdlService extends Service {
         s.setCorrelationID(nextCorr());
         sendRpc(s);
     }
+
+    /**
+     * Alert —— 车机上弹一条信息（关于菜单 / 彩蛋用）。
+     *
+     * <p>车机 Alert 只有三行文本（{@code alertText1..3}，每行 width=40 是协议上限，
+     * 屏幕实际容量见 AGENTS.md 6.2），所以参数是变长数组，多的行忽略。</p>
+     *
+     * <p>{@code ttsChunks} 有就带上：不带 TTS 又不播提示音的 Alert，
+     * 部分车机会直接拒掉。</p>
+     *
+     * <p>⚠️ Alert 只在 <b>LIMITED / FULL</b> 可用（见 docs/车机权限报文.txt）。
+     * 菜单项被点时一定是 FULL，所以这里不做等级判断；真被拒会在响应里看到。</p>
+     *
+     * @param ttsText 语音朗读的文本（可与显示内容不同），传 null/空则不带 TTS
+     * @param lines   显示的行，最多 3 行
+     */
+    public void doAlert(String ttsText, String... lines) {
+        Alert a = new Alert();
+        if (lines != null) {
+            if (lines.length > 0 && lines[0] != null) a.setAlertText1(lines[0]);
+            if (lines.length > 1 && lines[1] != null) a.setAlertText2(lines[1]);
+            if (lines.length > 2 && lines[2] != null) a.setAlertText3(lines[2]);
+        }
+        if (ttsText != null && !ttsText.isEmpty()) {
+            TTSChunk chunk = new TTSChunk();
+            chunk.setType(SpeechCapabilities.TEXT);
+            chunk.setText(ttsText);
+            Vector<TTSChunk> v = new Vector<>();
+            v.add(chunk);
+            a.setTtsChunks(v);
+        }
+        a.setDuration(ALERT_DURATION_MS);
+        a.setPlayTone(false);
+        a.setCorrelationID(nextCorr());
+        sendRpc(a);
+    }
+
+    /**
+     * Alert 停留时长。
+     *
+     * <p>4 秒：够看完两三行短信息，又不至于让「连点版本三次」那个彩蛋
+     * 等太久（Alert 是模态的，不自动关就点不了下一次）。</p>
+     */
+    private static final int ALERT_DURATION_MS = 4000;
 
     // ---------------- 数据入口 ----------------
 

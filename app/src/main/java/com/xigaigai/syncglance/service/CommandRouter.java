@@ -21,6 +21,7 @@ public final class CommandRouter {
     public static final int MENU_MUSIC = 901;
     public static final int MENU_NAV = 902;
     public static final int MENU_TIMER = 903;
+    public static final int MENU_ABOUT = 904;
 
     // ---- 音乐 ----
     public static final int CMD_PREV = 1001;
@@ -53,6 +54,12 @@ public final class CommandRouter {
     public static final int CMD_TIMER_PAUSE = 3003;
     public static final int CMD_TIMER_RESUME = 3004;
     public static final int CMD_TIMER_CLEAR = 3005;
+
+    // ---- 关于 ----
+    public static final int CMD_ABOUT_VERSION = 4001;
+    public static final int CMD_ABOUT_AUTHOR = 4002;
+    public static final int CMD_ABOUT_SOURCE = 4003;
+    public static final int CMD_ABOUT_LICENSE = 4004;
 
     private CommandRouter() { }
 
@@ -112,9 +119,71 @@ public final class CommandRouter {
                 com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
                 break;
 
+            // ---- 关于 ----
+            case CMD_ABOUT_VERSION:
+                showVersion(svc);
+                break;
+            case CMD_ABOUT_AUTHOR:
+                Log2.i(TAG, "关于：作者");
+                svc.doAlert("作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
+                        "作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
+                        "以 " + com.xigaigai.syncglance.util.AppInfo.LICENSE + " 开源");
+                break;
+            case CMD_ABOUT_SOURCE:
+                Log2.i(TAG, "关于：开源地址");
+                svc.doAlert("开源地址",
+                        "开源地址",
+                        com.xigaigai.syncglance.util.AppInfo.SOURCE);
+                break;
+            case CMD_ABOUT_LICENSE:
+                Log2.i(TAG, "关于：开源协议");
+                svc.doAlert("开源协议",
+                        "开源协议 " + com.xigaigai.syncglance.util.AppInfo.LICENSE,
+                        "可自由使用、修改、再分发",
+                        "分发时须同样以 GPL 开源");
+                break;
+
             default:
                 Log2.w(TAG, "未知 cmdID=" + cmdId);
         }
+    }
+
+    // ---------------- 关于：版本号彩蛋 ----------------
+
+    /**
+     * 彩蛋：连续点「版本」三次。
+     *
+     * <h3>窗口为什么是 10 秒而不是 1.5 秒</h3>
+     * Alert 是<b>模态</b>的：弹出来期间车机停在 Alert 上，用户点不了菜单，
+     * 必须等它自动消失（{@code doAlert} 里 duration=4000ms）或按掉。
+     * 所以"连点三次版本"实际要花 8~10 秒 —— 窗口按秒算才点得着。
+     *
+     * <p>两次点击间隔超过 {@link #EGG_WINDOW_MS} 就重新计数，
+     * 正常点开看版本号不会误触发。</p>
+     */
+    private static final long EGG_WINDOW_MS = 10_000;
+    private static int versionTapCount = 0;
+    private static long lastVersionTapAt = 0;
+
+    private static void showVersion(SdlService svc) {
+        long now = System.currentTimeMillis();
+        if (now - lastVersionTapAt > EGG_WINDOW_MS) versionTapCount = 0;
+        lastVersionTapAt = now;
+
+        String ver = com.xigaigai.syncglance.util.AppInfo.versionName(svc);
+        int code = com.xigaigai.syncglance.util.AppInfo.versionCode(svc);
+
+        if (++versionTapCount >= 3) {
+            versionTapCount = 0;
+            Log2.i(TAG, "关于：版本号连点三次，彩蛋触发");
+            svc.doAlert("喵喵喵？", "喵喵喵？");
+            return;
+        }
+
+        Log2.i(TAG, "关于：版本（第 " + versionTapCount + " 次点击）");
+        svc.doAlert("版本 " + ver,
+                com.xigaigai.syncglance.util.AppInfo.APP_NAME + " " + ver,
+                "构建号 " + code);
     }
 
     /**

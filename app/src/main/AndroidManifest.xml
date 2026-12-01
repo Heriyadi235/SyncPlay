@@ -87,6 +87,13 @@
             android:parentActivityName=".activity.MainActivity" />
 
         <activity
+            android:name=".activity.AboutActivity"
+            android:exported="false"
+            android:label="关于"
+            android:theme="@style/Theme.SyncGlance.Glass"
+            android:parentActivityName=".activity.MainActivity" />
+
+        <activity
             android:name=".activity.LogActivity"
             android:exported="true"
             android:label="信息"
