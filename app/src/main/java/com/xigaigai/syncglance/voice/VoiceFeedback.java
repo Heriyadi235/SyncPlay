@@ -11,9 +11,10 @@ import java.util.Random;
  * <h3>两个开关（用户 2026-11-30 定，放在设置页）</h3>
  * <ul>
  *   <li>{@link #isSpeakEnabled()} 语音复述 —— 操作完用 TTS 说一句确认</li>
- *   <li>{@link #isAlertEnabled()} 屏幕提示 —— 用 Alert 把命令名显示在车机上</li>
+ *   <li>{@link #isAlertEnabled()} 文字反馈 —— 用 Alert 把命令名显示在车机上</li>
  * </ul>
  * 两个开关<b>互相独立</b>，可以只开一个、都开、都关。
+ * 默认：语音复述开、文字反馈关（车机上多弹一个窗通常是噪音）。
  *
  * <h3>为什么复述要随机前缀</h3>
  * 每次都是同一句「好的，下一首」会很机械。从池子里随机取一个前缀，
@@ -57,10 +58,10 @@ public final class VoiceFeedback {
         if (p != null) p.edit().putBoolean(KEY_SPEAK, on).apply();
     }
 
-    /** 屏幕提示（Alert）是否开启（默认开） */
+    /** 文字反馈（用 Alert 把命令名弹到车机上）是否开启（<b>默认关</b>） */
     public static boolean isAlertEnabled() {
         SharedPreferences p = sp;
-        return p == null || p.getBoolean(KEY_ALERT, true);
+        return p != null && p.getBoolean(KEY_ALERT, false);
     }
 
     public static void setAlertEnabled(boolean on) {

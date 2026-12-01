@@ -75,18 +75,26 @@ public final class CommandRouter {
 
     private CommandRouter() { }
 
-    /** 处理菜单命令 */
-    public static void handle(SdlService svc, int cmdId) {
+    /**
+     * 处理菜单命令 / 语音命令。
+     *
+     * @param source 触发来源。{@code VR} = 语音说的，{@code MENU} = 菜单点的。
+     *               用于决定要不要给反馈（按键操作突然说话很突兀），
+     *               以及倒计时选择用哪种交互模式。
+     */
+    public static void handle(SdlService svc, int cmdId, com.smartdevicelink.proxy.rpc.enums.TriggerSource source) {
+        // 只有语音触发才给反馈（复述 + 屏幕提示）
+        boolean voice = source == com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_VR;
         switch (cmdId) {
             case CMD_PREV:
                 Log2.i(TAG, "音乐：上一首");
                 com.xigaigai.syncglance.media.NeteaseControl.previous(svc);
-                feedback(svc, "上一首");
+                if (voice) feedback(svc, "上一首");
                 break;
             case CMD_NEXT:
                 Log2.i(TAG, "音乐：下一首");
                 com.xigaigai.syncglance.media.NeteaseControl.next(svc);
-                feedback(svc, "下一首");
+                if (voice) feedback(svc, "下一首");
                 break;
             case CMD_PLAY_PAUSE:
                 Log2.i(TAG, "音乐：播放暂停");
@@ -97,56 +105,58 @@ public final class CommandRouter {
                 boolean wasPlaying = com.xigaigai.syncglance.service.NotificationCatcher
                         .isCurrentlyPlaying();
                 com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
-                feedback(svc, wasPlaying ? "已暂停" : "开始播放");
+                if (voice) feedback(svc, wasPlaying ? "已暂停" : "开始播放");
                 break;
             case CMD_SHOW_LYRIC:
                 Log2.i(TAG, "音乐：显示歌词");
                 // ★ 必须重新 load：「隐藏歌词」把 renderer 的歌词置空了，
                 //   只 markDirty 的话永远显示「无歌词信息」。
                 svc.reloadLyrics();
-                feedback(svc, "显示歌词");
+                if (voice) feedback(svc, "显示歌词");
                 break;
             case CMD_HIDE_LYRIC:
                 Log2.i(TAG, "音乐：隐藏歌词");
                 svc.getRenderer().setLyrics(null);
-                feedback(svc, "隐藏歌词");
+                if (voice) feedback(svc, "隐藏歌词");
                 break;
 
             case CMD_NAV_ON:
                 // 导航优先：开（混合模式下导航占第 1 屏）
                 svc.getRenderer().setNavPriority(true);
-                feedback(svc, "优先显示导航");
+                if (voice) feedback(svc, "优先显示导航");
                 break;
             case CMD_NAV_OFF:
                 // 导航优先：关（歌曲占第 1 屏，导航退到第 2 屏）
                 svc.getRenderer().setNavPriority(false);
-                feedback(svc, "优先显示歌曲");
+                if (voice) feedback(svc, "优先显示歌曲");
                 break;
 
             case CMD_TIMER_UP:
                 svc.doTimer(0, 0, 0, "COUNTUP");
-                feedback(svc, "开始正计时");
+                if (voice) feedback(svc, "开始正计时");
                 break;
             case CMD_TIMER_DOWN:
                 /*
-                 * ★ 倒计时不再固定 5 分钟（用户 2026-11-30 要求）：
-                 *   弹出 ChoiceSet 让用户选时长，选完由
-                 *   {@link #handleCountdownChoice} 接手。
+                 * ★ 倒计时不固定 5 分钟：弹出 ChoiceSet 让用户选时长。
+                 *
+                 *   交互模式按来源决定：
+                 *     语音说「倒计时」  → BOTH（可以先说也可以直接按）
+                 *     菜单点「开始倒计时」→ MANUAL_ONLY（他本来就在按，别等他说话）
                  */
-                Log2.i(TAG, "计时：弹出倒计时时长选择");
-                svc.doPerformCountdownInteraction();
+                Log2.i(TAG, "计时：弹出倒计时时长选择（来源=" + source + "）");
+                svc.doPerformCountdownInteraction(voice);
                 break;
             case CMD_TIMER_PAUSE:
                 svc.doTimer(0, 0, 0, "PAUSE");
-                feedback(svc, "计时暂停");
+                if (voice) feedback(svc, "计时暂停");
                 break;
             case CMD_TIMER_RESUME:
                 svc.doTimer(0, 0, 0, "RESUME");
-                feedback(svc, "计时继续");
+                if (voice) feedback(svc, "计时继续");
                 break;
             case CMD_TIMER_CLEAR:
                 svc.doTimer(0, 0, 0, "CLEAR");
-                feedback(svc, "已清零");
+                if (voice) feedback(svc, "已清零");
                 break;
 
             case CMD_SOFT_PLAY_PAUSE:
@@ -209,12 +219,15 @@ public final class CommandRouter {
     /**
      * 倒计时时长选择的结果。
      *
-     * <p>由 {@link SdlService#doPerformCountdownInteraction()} 的响应监听器调用。</p>
+     * <p>由 {@link SdlService#doPerformCountdownInteraction(boolean)} 的响应监听器调用。</p>
      *
-     * @param choiceId 用户选中的 choiceID；<b>null 表示没选</b>
-     *                 （超时 / 按 PTT 打断 / 来电等，见文档 §6.21.3）
+     * @param choiceId   用户选中的 choiceID；<b>null 表示没选</b>
+     *                   （超时 / 按 PTT 打断 / 来电等，见文档 §6.21.3）
+     * @param selectedBy 用户<b>怎么选的</b>（{@code TS_VR} 说话 / {@code TS_MENU} 按键）。
+     *                   只有语音选的才给反馈 —— 按键选的时候突然出声很突兀。
      */
-    public static void handleCountdownChoice(SdlService svc, Integer choiceId) {
+    public static void handleCountdownChoice(SdlService svc, Integer choiceId,
+                                             com.smartdevicelink.proxy.rpc.enums.TriggerSource selectedBy) {
         com.xigaigai.syncglance.voice.CountdownChoices.Slot slot =
                 com.xigaigai.syncglance.voice.CountdownChoices.byChoiceId(choiceId);
         if (slot == null) {
@@ -230,7 +243,13 @@ public final class CommandRouter {
 
         Log2.i(TAG, "倒计时：选定 " + slot.label + "（" + sec + " 秒）");
         svc.doTimer(h, m, s, "COUNTDOWN");
-        feedback(svc, "倒计时 " + slot.speakLabel);
+
+        // 只有"用嘴选"的才复述/弹提示
+        if (selectedBy == com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_VR) {
+            feedback(svc, "倒计时 " + slot.speakLabel);
+        } else {
+            Log2.i(TAG, "倒计时：按键选择，不反馈");
+        }
     }
 
     /**
@@ -250,7 +269,9 @@ public final class CommandRouter {
         Log2.i(TAG, "软键按压 id=" + id);
         switch (id) {
             case SOFT_BTN_PLAY_PAUSE:
-                handle(svc, CMD_SOFT_PLAY_PAUSE);
+                // 软键是"按"的，不是语音 —— 传 MENU 表示不给反馈
+                handle(svc, CMD_SOFT_PLAY_PAUSE,
+                        com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_MENU);
                 break;
             case SOFT_BTN_NAV:
                 /*
@@ -377,6 +398,7 @@ public final class CommandRouter {
         lastHandledAt = now;
 
         Log2.i(TAG, "按键 " + btn + " → cmdID=" + cmd);
-        handle(svc, cmd);
+        // 物理键是"按"的，不是语音 —— 传 MENU 表示不给反馈
+        handle(svc, cmd, com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_MENU);
     }
 }

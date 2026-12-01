@@ -1044,10 +1044,29 @@ public class SdlService extends Service {
      *   <li><b>helpPrompt 必须在这里单独传</b>，SetGlobalProperties 那个不算数</li>
      * </ul>
      *
-     * <p>用 {@code VR_ONLY}：本车机没有触摸屏，也没有列表显示能力，
-     * 只能靠语音选。</p>
+     * <p><b>交互模式按触发来源决定</b>（2026-11-30）。</p>
+     *
+     * <p>文档 §9.7.1 的三种模式：</p>
+     * <ul>
+     *   <li>{@code VR_ONLY} —— <i>"occur only through TTS and VR"</i>，
+     *       <b>按键选择在协议层就被禁掉</b>。最初配的是这个，结果按上下键没反应，
+     *       一度以为是车机不支持列表。</li>
+     *   <li>{@code MANUAL_ONLY} —— 靠显示呈现、用
+     *       {@code SEEKRIGHT/SEEKLEFT/TUNEUP/TUNEDOWN} 翻选、{@code OK} 确认。</li>
+     *   <li>{@code BOTH} —— 两者都行。</li>
+     * </ul>
+     *
+     * <p>{@code OnCommand.triggerSource} 能区分命令来自语音还是菜单：
+     * 语音来 → {@code BOTH}（可以先说也可以直接按）；
+     * 菜单来 → {@code MANUAL_ONLY}（用户本来就在按，不该再等他说话）。</p>
+     *
+     * <p>⚠️ 本车机实测 <b>{@code TUNEUP} / {@code TUNEDOWN} 不支持</b>
+     * （返回 {@code UNSUPPORTED_RESOURCE}，见 AGENTS.md §6.3），
+     * 翻选只能靠 {@code SEEKRIGHT} / {@code SEEKLEFT}。</p>
+     *
+     * @param fromVoice true = 语音触发（用 BOTH）；false = 菜单触发（用 MANUAL_ONLY）
      */
-    public void doPerformCountdownInteraction() {
+    public void doPerformCountdownInteraction(boolean fromVoice) {
         if (lifecycle == null || !lifecycle.canSendRpc()) {
             Log2.w(TAG, "倒计时选择：当前不是 FULL，跳过");
             return;
@@ -1061,7 +1080,7 @@ public class SdlService extends Service {
         prompt.add(tts("请选择倒计时时长"));
         rpc.setInitialPrompt(prompt);
 
-        rpc.setInteractionMode(InteractionMode.VR_ONLY);
+        rpc.setInteractionMode(fromVoice ? InteractionMode.BOTH : InteractionMode.MANUAL_ONLY);
 
         java.util.Vector<Integer> ids = new java.util.Vector<>();
         ids.add(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
@@ -1106,9 +1125,20 @@ public class SdlService extends Service {
                     return;
                 }
                 Integer choiceId = r.getChoiceID();
-                Log2.i(TAG, "倒计时选择 ← choiceID=" + choiceId
-                        + " 来源=" + r.getTriggerSource());
-                CommandRouter.handleCountdownChoice(SdlService.this, choiceId);
+                /*
+                 * ★ 用响应里的 triggerSource 决定要不要反馈，而不是"发起方式"。
+                 *
+                 *   它表示**用户是怎么选时长的**（MENU 按键 / VR 说话），
+                 *   比"命令从哪来"更贴近当下的意图：
+                 *     语音说「倒计时」+ 按键选时长 → 这会儿他在按，别出声
+                 *     语音说「倒计时」+ 语音说时长 → 全程语音，该复述
+                 *
+                 *   实车证据（2026-11-30）：菜单点「开始倒计时」再按键选时长，
+                 *   却照样 Speak + Alert，就是因为这里原来没判来源。
+                 */
+                TriggerSource selectedBy = r.getTriggerSource();
+                Log2.i(TAG, "倒计时选择 ← choiceID=" + choiceId + " 选择方式=" + selectedBy);
+                CommandRouter.handleCountdownChoice(SdlService.this, choiceId, selectedBy);
             }
         });
 
@@ -1572,11 +1602,24 @@ public class SdlService extends Service {
 
     // ---------------- 通知回调（5.x 按 FunctionID 注册，替代 4.x 的巨型监听接口）----------------
 
-    /** 菜单项被点（不走 OnButtonPress） */
+    /** 菜单项 / 语音命令触发（不走 OnButtonPress） */
     private void onCommand(OnCommand n) {
         Log2.rawMsg("←", n);
-        Log2.i(TAG, "OnCommand cmdID=" + n.getCmdID());
-        CommandRouter.handle(this, n.getCmdID());
+        /*
+         * ★ triggerSource 能区分这条命令是「语音说的」还是「菜单点的」。
+         *
+         *   文档 1.6.0 的 OnCommand 没有这个字段，但本车机实发的报文里有
+         *   （2026-11-30 实测：{"name":"OnCommand","parameters":
+         *    {"triggerSource":"MENU","cmdID":1002}}），SDL 5.8.0 的
+         *   OnCommand.getTriggerSource() 也有。
+         *
+         *   用途：
+         *     · 反馈只在语音触发时给（按键操作突然说话/弹窗很突兀）
+         *     · 倒计时选择模式：语音来 → BOTH，菜单来 → MANUAL_ONLY
+         */
+        TriggerSource src = n.getTriggerSource();
+        Log2.i(TAG, "OnCommand cmdID=" + n.getCmdID() + " 来源=" + src);
+        CommandRouter.handle(this, n.getCmdID(), src);
     }
 
     /** 物理键 + 软键回调 */

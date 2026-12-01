@@ -595,12 +595,36 @@ public class StateRenderer {
         markDirty("song");
 
         if (playingFlipped) {
-            Log2.i(TAG, "播放状态翻转 → " + (np.playing ? "播放" : "暂停") + "，强制重推时钟");
+            /*
+             * ★ 防抖 200ms 再推（2026-11-30）。
+             *
+             *   网易云在「软键切换播放状态」和「拖进度条」时，会连着推几次
+             *   [播放] / [暂停] / [播放]，每次翻转都强制重推的话，一次按键
+             *   会产生 2~3 组时钟指令（实车：21:52:14 那次 #7/#8/#10 三组）。
+             *
+             *   延迟 200ms 让抖动先结束，只按最终稳定态推一次。
+             *   200ms 远小于人眼能感知的延迟，也远小于 PLAYING_GRACE_MS(3s)。
+             */
+            main.removeCallbacks(pendingFlipRefresh);
+            main.postDelayed(pendingFlipRefresh, FLIP_DEBOUNCE_MS);
+            Log2.i(TAG, "播放状态翻转 → " + (np.playing ? "播放" : "暂停")
+                    + "，待防抖后重推时钟");
+        }
+    }
+
+    /** 播放状态翻转后的待推时钟（可被后续翻转取消重排） */
+    private final Runnable pendingFlipRefresh = new Runnable() {
+        @Override
+        public void run() {
+            Log2.i(TAG, "播放状态翻转（防抖后）→ 重推时钟");
             if (clockNeedsRefresh != null) {
                 try { clockNeedsRefresh.run(); } catch (Exception ignored) { }
             }
         }
-    }
+    };
+
+    /** 播放状态翻转的防抖窗口 */
+    private static final long FLIP_DEBOUNCE_MS = 200;
 
     /**
      * 歌真的开始放了 → 解除「刚连接时是暂停的」抑制，让歌曲页出现。

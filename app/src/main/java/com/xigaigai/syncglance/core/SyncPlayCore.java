@@ -171,8 +171,15 @@ public final class SyncPlayCore {
         com.smartdevicelink.proxy.rpc.Alert a = new com.smartdevicelink.proxy.rpc.Alert();
         a.setAlertText1("倒计时结束");
         a.setDuration(5000);        // 文档 §6.9：3000~10000ms，省略默认 5000
-        // playTone 保持默认 true —— 用户明确要 Alert 自带的提示音
-        Log2.i(TAG, "倒计时到期 → Alert「倒计时结束」");
+        /*
+         * playTone = true（显式设置，不靠默认值）。
+         *
+         * 两种 Alert 的提示音要求不同：
+         *   倒计时到期   → 要提示音（开车时眼睛未必在屏上，得"叮"一声）
+         *   语音命令反馈 → 不要提示音（见 SdlService.doAlert，那里是 false）
+         */
+        a.setPlayTone(true);
+        Log2.i(TAG, "倒计时到期 → Alert「倒计时结束」（带提示音）");
         s.send(a);
     }
 

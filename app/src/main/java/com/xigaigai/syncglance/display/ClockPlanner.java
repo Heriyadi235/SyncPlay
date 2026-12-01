@@ -137,10 +137,12 @@ public final class ClockPlanner {
             /*
              * 定格指令的 issuedAtMs 传 0：PAUSE 的读数只由 h/m/s 决定，与时间无关。
              * 传 now 会让 StateRenderer 的 reuseClock 每秒都判定"变了"而重建对象。
+             *
+             * 指纹同理用 h:m:s（显示值），不用毫秒 —— 理由见上面歌曲暂停那段。
              */
             return new Plan(Source.TIMER, pair(ClockRpc.freezeDuration(vh, vm, vs)),
                     ClockInstruction.of(ClockInstruction.Mode.PAUSE, vh, vm, vs, 0),
-                    "timer|pause|" + v, "计时器暂停定格 " + fmt(vh, vm, vs));
+                    "timer|pause|" + vh + ":" + vm + ":" + vs, "计时器暂停定格 " + fmt(vh, vm, vs));
         }
 
         // ② 导航 ETA：借 mm:ss 位显示「几点到」
@@ -194,8 +196,17 @@ public final class ClockPlanner {
                         "播放时间 " + fmt(ph, pm, ps) + (end == null ? "" : " / 总长 " + fmt(
                                 end.getHours(), end.getMinutes(), end.getSeconds())));
             }
-            // 暂停：定格在最后已知位置（车机不会自己停）
-            String fp = "song|pause|" + pos + "|" + in.songTitle;
+            /*
+             * 暂停：定格在最后已知位置（车机不会自己停）
+             *
+             * ★ 指纹必须用<b>实际会显示的 h:m:s</b>，不能用毫秒原始值 pos。
+             *   实车 bug（2026-11-30）：原文是 "song|pause|" + pos，
+             *   而 pos 是毫秒 —— 两次决策落在 57010 和 57090 时算出来的显示值
+             *   都是 00:57，但指纹不同 → 去重失效 → 同一组两步法发了两遍：
+             *     21:52:29.219  COUNTUP(57s) / 21:52:29.661  PAUSE
+             *     21:52:29.753  COUNTUP(57s) / 21:52:29.863  PAUSE   ← 多余
+             */
+            String fp = "song|pause|" + ph + ":" + pm + ":" + ps + "|" + in.songTitle;
             return new Plan(Source.SONG, pair(ClockRpc.freezeDuration(ph, pm, ps)),
                     ClockInstruction.of(ClockInstruction.Mode.PAUSE, ph, pm, ps, 0),
                     fp, "播放暂停定格 " + fmt(ph, pm, ps));

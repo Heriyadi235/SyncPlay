@@ -470,6 +470,53 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 > O1 那种大范围重构要慎重：当前代码虽然臃肿，但都在实车上跑通了，
 > 重构的收益要明确大于回归风险才值得做。
 
+### O0 · 统一的车机渲染控制队列（最想做的那个）
+
+**现状**：往车机发的东西分成好几条独立的路，谁也不管谁：
+
+| 发送物 | 现在的出口 | 有没有顺序/优先级控制 |
+|---|---|---|
+| `Show` | `StateRenderer.doShow()` 直接 `sender.send()` | 只有 payload 去重 |
+| `SetMediaClockTimer` | `ClockDispatcher`（单 in-flight 串行队列） | ✅ 有 |
+| `Alert` | `SyncPlayCore.onTimerExpired()` / `SdlService.doAlert()` 直接发 | ❌ 没有 |
+| `Speak` | `SdlService.doSpeak()` 直接发 | ❌ 没有 |
+| `PerformInteraction` | `SdlService` 直接发 | ❌ 没有 |
+
+**已知会互相打架的现象**（2026-11-30 实车）：
+
+1. **到期 Alert 被 Show 盖掉**：
+   ```
+   22:03:15.055  → Show #13（欢迎页，因为「暂停超 60 秒」清空了歌曲）
+   22:03:15.536  → Alert #14「倒计时结束」
+   22:03:21.173  ← Alert SUCCESS（5 秒后）
+   ```
+   两者相隔 0.5 秒，车机上先刷屏再弹窗，用户不一定看得到那条 Alert。
+
+2. **暂停 60 秒退出歌曲界面**与**倒计时到期**可能同帧发生，互相干扰
+   （上例就是：`22:03:15.024` 暂停超时 → `22:03:15.529` 倒计时到期）。
+
+3. `Alert` / `Speak` / `PerformInteraction` 之间文档有明确的**互斥规则**
+   （§6.9 / §6.14 / §6.21：Alert 打断 Speak 和 PerformInteraction；
+   Speak 打断 Speak；PerformInteraction 打断 Speak），现在全靠在业务代码里自觉。
+
+**想法**：做一个统一的 `HmiDispatcher`，像 `ClockDispatcher` 那样：
+
+- **单一发放入口**：所有 `Show` / `Alert` / `Speak` / `SetMediaClockTimer` 都从这里走
+- **优先级**：`Alert`（必须让用户看到）> `Show` > 时钟 > `Speak`
+- **互斥**：遵守文档里 Alert / Speak / PerformInteraction 的打断规则
+- **合并**：`Show` 排队期间又有新 `Show` → 覆盖旧的（内容类"最新即真理"）；
+  `Alert` 不合并（每一条都要弹）
+- **关键约束**：`Alert` 弹出期间（5 秒）不要让 `Show` 把它盖掉 ——
+  可以等 Alert 响应回来再发下一帧 `Show`
+
+**收益**：到期提醒不再被刷屏吃掉；暂停超时与倒计时的冲突自动解决；
+业务代码不用再各自操心顺序。
+
+**风险**：这是动所有下发路径的大重构，必须**实车逐项回归**
+（四状态显示、时钟、软键高亮、语音反馈、倒计时全流程）。
+
+---
+
 ### O1 · 两个巨型文件该拆了
 
 | 文件 | 行数 | 问题 |
