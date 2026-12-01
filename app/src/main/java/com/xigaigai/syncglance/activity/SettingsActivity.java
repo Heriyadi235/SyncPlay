@@ -3,10 +3,8 @@ package com.xigaigai.syncglance.activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.text.InputFilter;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -24,7 +22,6 @@ import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.service.KeyMap;
 import com.xigaigai.syncglance.service.SdlService;
 import com.xigaigai.syncglance.util.BackgroundStore;
-import com.xigaigai.syncglance.util.IdleTextStore;
 import com.xigaigai.syncglance.util.Log2;
 
 /**
@@ -48,11 +45,6 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String TAG = "Settings";
 
     private Button softBtn;
-
-    /** 空闲界面第 2 / 3 / 4 行（第 1 行是问候语，不可编辑） */
-    private EditText etIdle2;
-    private EditText etIdle3;
-    private EditText etIdle4;
 
     /** 选背景图的文件选择器（SAF）启动器（必须在 onCreate 之前注册） */
     private ActivityResultLauncher<String[]> pickBackgroundLauncher;
@@ -121,22 +113,14 @@ public class SettingsActivity extends AppCompatActivity {
 
         // ==================== 空闲界面 ====================
 
-        etIdle2 = findViewById(R.id.etIdle2);
-        etIdle3 = findViewById(R.id.etIdle3);
-        etIdle4 = findViewById(R.id.etIdle4);
-        applyIdleInputLimit(etIdle2);
-        applyIdleInputLimit(etIdle3);
-        applyIdleInputLimit(etIdle4);
-        loadIdleLines();
-
-        findViewById(R.id.btnSaveIdle).setOnClickListener(v -> saveIdleLines());
-
-        findViewById(R.id.btnResetIdle).setOnClickListener(v -> {
-            IdleTextStore.reset();
-            loadIdleLines();
-            refreshIdleOnCar();
-            toast("已恢复默认文字");
-        });
+        /*
+         * 编辑搬进了独立页 IdleTextActivity。
+         *
+         * 这一页放的是「出问题才用」的维护/调试功能，而空闲界面文字是日常会改的东西，
+         * 混在一起找起来费劲（用户 2026-11-30 要求拆开）。
+         */
+        findViewById(R.id.btnEditIdle).setOnClickListener(v ->
+                startActivity(new Intent(this, IdleTextActivity.class)));
 
         // ==================== 连接与权限 ====================
 
@@ -218,90 +202,6 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         updateSoftButtonLabel(currentSoftKeyCount());
-        // 从别处回到这一页时，输入框要反映最新存储（比如恢复默认之后）
-        loadIdleLines();
-    }
-
-    // ---------------- 空闲界面 ----------------
-
-    /** 一行最多 14 个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
-    private static final int IDLE_LINE_HALF_WIDTH = 14;
-
-    private void loadIdleLines() {
-        String[] lines = IdleTextStore.lines();
-        if (etIdle2 != null) etIdle2.setText(lines[0]);
-        if (etIdle3 != null) etIdle3.setText(lines[1]);
-        if (etIdle4 != null) etIdle4.setText(lines[2]);
-    }
-
-    private void saveIdleLines() {
-        IdleTextStore.save(new String[]{
-                textOf(etIdle2), textOf(etIdle3), textOf(etIdle4)
-        });
-        refreshIdleOnCar();
-        Log2.i(TAG, "空闲界面已保存");
-        toast("已保存，车机空闲界面会立即刷新");
-    }
-
-    private static String textOf(EditText et) {
-        return et == null || et.getText() == null ? "" : et.getText().toString();
-    }
-
-    /**
-     * 让车机立刻重画一遍。
-     *
-     * <p>只在空闲（没有歌、没有导航）时看得出来变化 —— 有歌/导航时这一帧本来就是别人的。
-     * 但 markDirty 本身无害，所以不做状态判断。</p>
-     */
-    private void refreshIdleOnCar() {
-        StateRenderer r = SyncPlayCore.get().renderer();
-        if (r != null) r.markDirty("idleText");
-    }
-
-    /** 给输入框挂上「按半角宽度」的长度限制 */
-    private static void applyIdleInputLimit(EditText et) {
-        if (et == null) return;
-        et.setFilters(new InputFilter[]{widthFilter(IDLE_LINE_HALF_WIDTH)});
-    }
-
-    /**
-     * 按半角宽度限制输入的过滤器。
-     *
-     * <p>为什么不用 {@code android:maxLength}：那个数的是<b>字符数</b>，
-     * 7 个汉字和 7 个字母占的屏幕宽度差一倍 —— 汉字那行会被车机截掉一半。</p>
-     *
-     * <p>半角判定沿用全项目的口径：ASCII 记 1，其余（汉字/假名/全角标点）记 2。</p>
-     */
-    private static InputFilter widthFilter(final int maxHalfWidth) {
-        return (source, start, end, dest, dstart, dend) -> {
-            if (source == null) return null;
-
-            int used = halfWidth(dest.subSequence(0, Math.min(dstart, dest.length())).toString())
-                    + halfWidth(dest.subSequence(Math.min(dend, dest.length()), dest.length()).toString());
-            int room = maxHalfWidth - used;
-            if (room <= 0) return "";
-
-            StringBuilder sb = new StringBuilder();
-            int w = 0;
-            for (int i = start; i < end; i++) {
-                char c = source.charAt(i);
-                int cw = halfWidthOf(c);
-                if (w + cw > room) break;
-                sb.append(c);
-                w += cw;
-            }
-            return sb.toString();
-        };
-    }
-
-    private static int halfWidth(String s) {
-        int w = 0;
-        for (int i = 0; i < s.length(); i++) w += halfWidthOf(s.charAt(i));
-        return w;
-    }
-
-    private static int halfWidthOf(char c) {
-        return c < 0x80 ? 1 : 2;
     }
 
     private static int currentSoftKeyCount() {

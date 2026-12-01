@@ -106,4 +106,13 @@
         <item name="android:inputType">text</item>
     </style>
 
+    <!-- 关于页的一行「字段名 + 值」 -->
+    <style name="AboutLine">
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+
 </resources>

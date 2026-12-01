@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  关于页 —— 和车机那边的「关于」子菜单结构一致：一列逐行字段，
-  点哪一行就展开那一行的详情，而不是一口气弹一整段文本。
+  关于页 —— 纯展示，不弹窗、没有彩蛋（用户 2026-11-30 要求）。
+  信息本身就摆在这一屏上，一眼看完。
 
   入口：设置页 → 关于 SyncPlay
 -->
@@ -27,11 +27,12 @@
             android:paddingBottom="4dp" />
 
         <TextView
-            android:text="SyncPlay —— 把手机变成 SYNC 1.1 的信息面板"
+            android:text="SyncPlay —— 把手机变成 SYNC 1.1 车机信息面板的 AppLink 应用"
             android:textSize="13sp"
             android:textColor="@color/text_secondary"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:paddingBottom="8dp" />
 
         <TextView
             style="@style/SettingsSection"
@@ -39,39 +40,41 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <Button
-            android:id="@+id/btnAboutVersion"
-            style="@style/PillButton"
+        <!-- 每一行 = 字段名 + 值，纯文本，不可点、不弹窗 -->
+        <TextView
+            android:id="@+id/tvAboutVersion"
+            style="@style/AboutLine"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
             android:text="版本" />
 
-        <Button
-            android:id="@+id/btnAboutAuthor"
-            style="@style/PillButton"
+        <TextView
+            android:id="@+id/tvAboutAuthor"
+            style="@style/AboutLine"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
             android:text="作者" />
 
-        <Button
-            android:id="@+id/btnAboutSource"
-            style="@style/PillButton"
+        <!--
+          开源地址用 autoLink：能点开浏览器是系统行为，不弹我们自己的对话框。
+        -->
+        <TextView
+            android:id="@+id/tvAboutSource"
+            style="@style/AboutLine"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
+            android:autoLink="web"
             android:text="开源地址" />
 
-        <Button
-            android:id="@+id/btnAboutLicense"
-            style="@style/PillButton"
+        <TextView
+            android:id="@+id/tvAboutLicense"
+            style="@style/AboutLine"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="开源协议" />
 
         <TextView
-            android:text="本程序以 GNU GPL v3.0 发布，不提供任何担保。完整条款见仓库 LICENSE 文件或 https://www.gnu.org/licenses/"
+            android:text="本程序以 GNU GPL v3.0 发布，不提供任何担保。\n完整条款见仓库 LICENSE 文件或 www.gnu.org/licenses"
             android:textSize="12sp"
             android:textColor="@color/text_tertiary"
             android:layout_width="match_parent"

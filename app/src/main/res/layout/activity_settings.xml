@@ -64,55 +64,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
-        <TextView
-            android:text="第 1 行固定显示问候语（早上好 / 下午好 …）。下面三行可以自定义，留空就是真的空。每行最多 7 个汉字。"
-            android:textSize="12sp"
-            android:textColor="@color/text_tertiary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="10dp" />
-
-        <EditText
-            android:id="@+id/etIdle2"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:hint="第 2 行（默认：西改改）"
-            android:importantForAutofill="no" />
-
-        <EditText
-            android:id="@+id/etIdle3"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:hint="第 3 行（留空不显示）"
-            android:importantForAutofill="no" />
-
-        <EditText
-            android:id="@+id/etIdle4"
-            style="@style/SettingsInput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:hint="第 4 行（留空不显示）"
-            android:importantForAutofill="no" />
-
+        <!--
+          编辑界面独立成一页（IdleTextActivity）：那是日常会改的内容，
+          和这一页的「维护 / 调试」不是一类东西。
+        -->
         <Button
-            android:id="@+id/btnSaveIdle"
+            android:id="@+id/btnEditIdle"
             style="@style/PillButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="保存空闲界面" />
-
-        <Button
-            android:id="@+id/btnResetIdle"
-            style="@style/PillButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="恢复默认文字" />
+            android:text="编辑空闲界面文字" />
 
         <!-- ========== 连接与权限 ========== -->
         <TextView

@@ -120,27 +120,18 @@ public final class CommandRouter {
                 break;
 
             // ---- 关于 ----
+            /*
+             * 车机菜单项自己就把信息显示全了（版本号 / 作者 / 地址 / 协议都在菜单名里），
+             * 点上去<b>不发任何 RPC</b> —— Alert 只留给版本号那个彩蛋
+             * （用户 2026-11-30 明确要求，避免每点一次都弹窗）。
+             */
             case CMD_ABOUT_VERSION:
-                showVersion(svc);
+                onVersionTapped(svc);
                 break;
             case CMD_ABOUT_AUTHOR:
-                Log2.i(TAG, "关于：作者");
-                svc.doAlert("作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
-                        "作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
-                        "以 " + com.xigaigai.syncglance.util.AppInfo.LICENSE + " 开源");
-                break;
             case CMD_ABOUT_SOURCE:
-                Log2.i(TAG, "关于：开源地址");
-                svc.doAlert("开源地址",
-                        "开源地址",
-                        com.xigaigai.syncglance.util.AppInfo.SOURCE);
-                break;
             case CMD_ABOUT_LICENSE:
-                Log2.i(TAG, "关于：开源协议");
-                svc.doAlert("开源协议",
-                        "开源协议 " + com.xigaigai.syncglance.util.AppInfo.LICENSE,
-                        "可自由使用、修改、再分发",
-                        "分发时须同样以 GPL 开源");
+                Log2.i(TAG, "关于：菜单项点击（仅展示，不发 RPC）cmdID=" + cmdId);
                 break;
 
             default:
@@ -151,39 +142,33 @@ public final class CommandRouter {
     // ---------------- 关于：版本号彩蛋 ----------------
 
     /**
-     * 彩蛋：连续点「版本」三次。
+     * 彩蛋：连续点「版本」三次，弹 {@code 喵喵喵？}。
      *
-     * <h3>窗口为什么是 10 秒而不是 1.5 秒</h3>
-     * Alert 是<b>模态</b>的：弹出来期间车机停在 Alert 上，用户点不了菜单，
-     * 必须等它自动消失（{@code doAlert} 里 duration=4000ms）或按掉。
-     * 所以"连点三次版本"实际要花 8~10 秒 —— 窗口按秒算才点得着。
+     * <h3>为什么窗口是 10 秒</h3>
+     * 车机的菜单是「点一下收一下」的，用户要回到菜单再点第二次；
+     * 而且第三次弹出的 Alert 自己是模态的（4 秒自动关）。
+     * 按秒算才点得着，按 1.5 秒算实际点不到三次。
      *
-     * <p>两次点击间隔超过 {@link #EGG_WINDOW_MS} 就重新计数，
-     * 正常点开看版本号不会误触发。</p>
+     * <p>普通点一次什么都不发生（菜单项本身已经展示了版本号），
+     * 所以不会因为"点开看看"而误报。</p>
      */
     private static final long EGG_WINDOW_MS = 10_000;
     private static int versionTapCount = 0;
     private static long lastVersionTapAt = 0;
 
-    private static void showVersion(SdlService svc) {
+    private static void onVersionTapped(SdlService svc) {
         long now = System.currentTimeMillis();
         if (now - lastVersionTapAt > EGG_WINDOW_MS) versionTapCount = 0;
         lastVersionTapAt = now;
 
-        String ver = com.xigaigai.syncglance.util.AppInfo.versionName(svc);
-        int code = com.xigaigai.syncglance.util.AppInfo.versionCode(svc);
+        versionTapCount++;
+        Log2.i(TAG, "关于：版本项第 " + versionTapCount + " 次点击");
 
-        if (++versionTapCount >= 3) {
+        if (versionTapCount >= 3) {
             versionTapCount = 0;
-            Log2.i(TAG, "关于：版本号连点三次，彩蛋触发");
+            Log2.i(TAG, "关于：彩蛋触发");
             svc.doAlert("喵喵喵？", "喵喵喵？");
-            return;
         }
-
-        Log2.i(TAG, "关于：版本（第 " + versionTapCount + " 次点击）");
-        svc.doAlert("版本 " + ver,
-                com.xigaigai.syncglance.util.AppInfo.APP_NAME + " " + ver,
-                "构建号 " + code);
     }
 
     /**

@@ -938,11 +938,8 @@ public class SdlService extends Service {
         doAddCommand(CommandRouter.CMD_TIMER_CLEAR, "清零", "计时清零", CommandRouter.MENU_TIMER);
 
         /*
-         * 关于：每个子项就是一行字段，点开用 Alert 显示详情。
-         *
-         * 菜单名直接写完整值（版本号、作者、协议），不手工折行 ——
-         * 车机自己会按可用宽度处理（2026-11-30 决定）。
-         * 版本号从 PackageManager 读，改 gradle 里的 versionName 就同步变了。
+         * 关于：每个子项就是一行字段，信息全写在菜单名里，点它不发任何 RPC
+         * （Alert 只留给版本号彩蛋）。菜单名不手工折行 —— 车机自己会处理宽度。
          */
         String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
         doAddCommand(CommandRouter.CMD_ABOUT_VERSION,
@@ -951,7 +948,7 @@ public class SdlService extends Service {
                 "作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
                 "作者", CommandRouter.MENU_ABOUT);
         doAddCommand(CommandRouter.CMD_ABOUT_SOURCE,
-                "开源地址", "开源地址", CommandRouter.MENU_ABOUT);
+                com.xigaigai.syncglance.util.AppInfo.SOURCE, "开源地址", CommandRouter.MENU_ABOUT);
         doAddCommand(CommandRouter.CMD_ABOUT_LICENSE,
                 "开源协议 " + com.xigaigai.syncglance.util.AppInfo.LICENSE,
                 "开源协议", CommandRouter.MENU_ABOUT);

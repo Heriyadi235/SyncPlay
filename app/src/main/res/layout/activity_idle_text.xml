@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  空闲界面编辑页 —— 从设置页的「编辑空闲界面」进入。
+
+  第 1 行是时段问候语，固定不可改；这里管第 2~4 行。
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/settings_bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:text="空闲界面"
+            android:textSize="26sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:text="车机没有歌曲、没有导航时显示这一屏。"
+            android:textSize="13sp"
+            android:textColor="@color/text_secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            style="@style/SettingsSection"
+            android:text="内容"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:text="第 1 行固定显示问候语（早上好 / 下午好 …），下面三行可以自定义。留空就是真的空。每行最多 7 个汉字。"
+            android:textSize="12sp"
+            android:textColor="@color/text_tertiary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="12dp" />
+
+        <EditText
+            android:id="@+id/etIdle2"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:hint="第 2 行（默认：西改改）"
+            android:importantForAutofill="no" />
+
+        <EditText
+            android:id="@+id/etIdle3"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:hint="第 3 行（留空不显示）"
+            android:importantForAutofill="no" />
+
+        <EditText
+            android:id="@+id/etIdle4"
+            style="@style/SettingsInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:hint="第 4 行（留空不显示）"
+            android:importantForAutofill="no" />
+
+        <Button
+            android:id="@+id/btnSaveIdle"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="保存" />
+
+        <Button
+            android:id="@+id/btnResetIdle"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="恢复默认文字" />
+
+    </LinearLayout>
+</ScrollView>
