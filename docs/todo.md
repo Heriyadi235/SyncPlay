@@ -275,9 +275,22 @@ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 | 项 | 结果 |
 |---|---|
 | 少一处应用层偏离 | ✅ 回到官方位置（官方 Application 里没有任何 SDL 代码） |
-| 每次进程启动都可能新开一个 listener socket | ✅ 现在只剩「打开 App」这一条路径会触发 |
+| 每个进程少一半探测机会 | ✅ 以前 Application + MainActivity 各触发一次，现在只剩 MainActivity |
 | 进程被广播拉起（界面没开）时不再主动补探测 | ⚠ 可接受的代价：那条场景的主力一直是 `ACL_CONNECTED → 库唤醒 Router`，探测只是补充 |
 | **装完 app 后首次查找仍会失败** | ❌ **没解决** —— 装完流程必然 `am start` 打开 `MainActivity`，那里照样会探测、照样抢跑 |
+
+**台架实测（2026-12-01 21:25，装机后首轮）**：结果与预期完全一致 —— 仍会失败，但这次点了
+**3 次**才对上，因为期间进程被重启了 3 回（`32355` → `32505` → `356`），每个进程开一个 listener：
+
+```
+进程 32355 → listener scn=12
+进程 32505 → listener scn=13   车机连 13 → Lost connection ❌
+进程   356 → listener scn=15   车机连 15 → Lost connection ❌
+Router 的  scn=16              车机连 16 → SDL Enabled ✅
+```
+
+> 由此得到一条比之前更准的经验：**「点几次」取决于当时积压了几个 listener socket，
+> 也就是期间进程重启了几回** —— 不是固定的「两次」。
 
 > **结论：A3（原 §13.6 的 D 方案）只减偏离、不治病。**
 > 真要治，只有两条路：**改操作习惯**（重启蓝牙 / 点两次查找，零偏离）或
