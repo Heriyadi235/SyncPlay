@@ -4,41 +4,33 @@ import android.app.Application;
 import android.os.Build;
 
 import com.xigaigai.syncglance.core.SyncPlayCore;
-import com.xigaigai.syncglance.receiver.SdlReceiver;
 import com.xigaigai.syncglance.util.Log2;
 
 /**
  * 应用入口。
  *
- * <h3>两件事</h3>
- * <ol>
- *   <li>把 {@link SyncPlayCore} 尽早初始化 —— 这样即使 SDL 服务还没起来
- *       （甚至因为没连车机而退出），数据采集与车机屏幕预览也能独立工作。
- *       这是把预览器从连接层解耦的前提。</li>
- *   <li><b>官方推荐的「补连接」</b>：启动时主动问一句「现在有没有已连接的
- *       RouterService」。场景是「上车时应用没起来 → 车机连不上放弃 →
- *       用户后来才打开应用」，这一问能让 Router 重新挂起来监听 RFCOMM，
- *       把错过的连接补上。</li>
- * </ol>
+ * <h3>只做一件事：尽早初始化 {@link SyncPlayCore}</h3>
+ * 这样即使 SDL 服务还没起来（甚至因为没连车机而退出），
+ * 数据采集与车机屏幕预览也能独立工作 —— 这是把预览器从连接层解耦的前提。
  *
- * <h3>为什么补连接放在这里而不是 SdlService 里</h3>
- * 之前挂在 {@code SdlService.onStartCommand()} 里，靠一个实例字段标记
- * 「只做一次」。但服务现在是「断开就 stopSelf、靠广播重新拉起」，
- * 每次重建都是新实例 → 标记重置 → 实际语义变成「每个实例一次」，
- * 和注释写的「每个进程一次」不符。
+ * <h3>⚠ 这里不调任何 SDL API（2026-12-01 起）</h3>
+ * 官方 hello_sdl 的 Application 里一行 SDL 代码都没有，补连接
+ * （{@code queryForConnectedService}）只放在 {@code MainActivity.onCreate}。
  *
- * 官方推荐的位置本来就是**应用启动时**，所以挪到 Application 里，
- * 用进程级的 {@code static} 保证每个进程真的只做一次。
+ * <p>我们曾经在这里也调一次（想让「应用因广播被拉起、界面没开」时也能补连接），
+ * 但那个调用在「蓝牙已连接、Router 进程还没起来」时会触发库的
+ * {@code SdlDeviceListener} 在主进程开临时 RFCOMM socket，抢走车机的第一次连接 ——
+ * 表现为重装 app 后车机上第一次「查找应用程序」必定失败。
+ * 机制与取证见 {@code docs/连接可靠性排查.md} 第 13 节。</p>
  *
- * <h3>⚠ 必须限定主进程</h3>
+ * <h3>为什么仍然要在这里判主进程</h3>
  * {@code SdlRouterService} 跑在独立进程
  * （{@code com.smartdevicelink.router}），它<b>也会</b>触发本 Application 的
- * {@code onCreate}。在那个进程里调 {@code queryForConnectedService}
- * 等于「Router 问自己有没有连上」，没有意义还可能干扰时序。
- * 所以这里用进程名过滤，只在主进程做补连接。
+ * {@code onCreate}。{@link SyncPlayCore} 只该在主进程初始化一次，
+ * 所以在 Router 进程里直接 return。
  *
- * 将来把预览器抽成独立库时，宿主 App 只要在自己的 Application 里调一次
- * {@code SyncPlayCore.get().init(this)} 即可。
+ * <p>将来把预览器抽成独立库时，宿主 App 只要在自己的 Application 里调一次
+ * {@code SyncPlayCore.get().init(this)} 即可。</p>
  */
 public class SyncGlanceApp extends Application {
 
@@ -134,22 +126,29 @@ public class SyncGlanceApp extends Application {
         // 语音反馈开关（SharedPreferences）—— 车机侧处理命令时要读
         com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
 
-        Log2.i(TAG, "应用启动，补一次「现在有没有已连接的车机」探测");
-        if (SdlReceiver.pokeIfBluetoothConnected(this)) return;
-
         /*
-         * ★ 首次安装后的第一次启动会失败（实测：第二次启动就成功）。
+         * ⚠ 这里**不再**调 queryForConnectedService（2026-12-01 移除，回到官方位置）。
          *
-         *   Application.onCreate 跑得极早，此时蓝牙权限 / 库内部初始化可能还没就绪，
-         *   queryForConnectedService 会抛异常（message 往往为空）。
-         *   所以失败时延迟 2 秒再补一次 —— 那时进程已经完全起来了。
+         *   官方 hello_sdl 只在 MainActivity.onCreate 里调它，
+         *   Application 里一行 SDL 代码都没有。我们曾经在这里也调，
+         *   为的是「应用因广播被拉起、界面没开」时补一次探测 —— 但它有副作用：
          *
-         *   仍然失败也没关系：ACL_CONNECTED 广播那条主链路会兜住。
+         *   蓝牙已经连着、而 Router 进程还没起来时，
+         *     queryForConnectedService → ServiceFinder 找不到 Router
+         *     → requestTransportStatus 判定 isRouterServiceRunning=false
+         *     → fallback 到 wakeUpRouterService（无设备信息）
+         *     → SdlDeviceListener 在主进程开一个临时 RFCOMM server socket，
+         *       与 Router 抢同一条 SDP record（同一个 SDL UUID，且注册得更新）
+         *     → 车机连上它 75ms 后被断开（探测完成即关闭）
+         *     → 车机判定失败，而且不会自己重连
+         *
+         *   典型表现：蓝牙一直连着时重装 app，车机上第一次「查找应用程序」必定失败，
+         *   再点一次才能连上。完整取证见 docs/连接可靠性排查.md 第 13 节。
+         *
+         *   代价：应用被广播拉起（界面没开）时不再主动探测。
+         *   但那条场景的主力一直是「ACL_CONNECTED → 库唤醒 Router」这条官方链路，
+         *   探测只是补充；用户打开 App 时 MainActivity.onCreate 仍会探测一次。
          */
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            Log2.i(TAG, "补连接首次失败，2 秒后重试一次");
-            SdlReceiver.pokeIfBluetoothConnected(this);
-        }, 2000);
     }
 
     /*

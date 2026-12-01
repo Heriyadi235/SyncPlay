@@ -864,8 +864,8 @@ Ford 自家 `Sync Destinations` 也是留空。
 
 > ⚠ **早期版本的本节表格是错的**：曾把「`ACL_CONNECTED` → `queryForConnectedService` 探测」
 > 写成 `BootReceiver` 的行为。那条 2026-11-21 就删了（就是上面那个闪退）。
-> 现在探测只发生在 `SyncGlanceApp.onCreate` 和 `MainActivity.onCreate` ——
-> 那里是 Application / Activity 的 context，调同一个 API 才安全。
+> 现在探测**只在 `MainActivity.onCreate`**（2026-12-01 起；`SyncGlanceApp.onCreate` 的那次
+> 已删除，原因是它会触发 `SdlDeviceListener` 抢跑，见 `连接可靠性排查.md` 第 13 节）。
 
 > 真正的服务启动入口只有一个：`SdlReceiver.onSdlEnabled`（车机已连通 Router 之后）。
 > 完整证据见 [连接可靠性排查.md](连接可靠性排查.md) §11.1 / §11.5。
@@ -980,12 +980,12 @@ Connection closed                               ← 连过又断（几乎看不�
 主动问「现在有没有已连接的 RouterService」。用于「上车时 App 没起来 →
 车机连不上就放弃 → 用户后来才打开 App」的场景。
 
-- 位置：`SyncGlanceApp.onCreate()`（Application 级，任何进程启动都会跑）
-- **必须只在主进程执行**：`SdlRouterService` 跑在独立进程，那个进程里
-  「Router 问自己连上了吗」没有意义，还会干扰时序
-- **首次安装后的第一次启动会失败**（实测：第二次就成功）—— `Application.onCreate`
-  跑得极早，蓝牙权限/库内部初始化还没就绪，异常 message 往往为空。
-  所以失败时延迟 2 秒重试一次；仍失败也无妨，`ACL_CONNECTED` 主链路会兜住
+- 位置：**`MainActivity.onCreate()`**（2026-12-01 起，与官方示例一致）
+- 曾经也放在 `SyncGlanceApp.onCreate()` —— 已删除，因为蓝牙已连接而 Router 还没起来时，
+  该调用会触发库的 `SdlDeviceListener` 在主进程开临时 RFCOMM socket，抢走车机的第一次连接
+  （机制见 `连接可靠性排查.md` 第 13 节）
+- **首次安装后的第一次启动会失败**（实测：第二次就成功）—— 早期问题，随 `Application` 里那次
+  删除已不在这条路径上；若在 Activity 里仍遇到，`ACL_CONNECTED` 主链路会兜住
 - 车机端还得重新做一次 SDP 查询才知道记录回来了，这一步不受应用控制
 
 > 历史：这段逻辑原先挂在 `SdlService.onStartCommand()` 里，用一个**实例字段**

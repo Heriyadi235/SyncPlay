@@ -1598,10 +1598,14 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
    | `USB_ACCESSORY_ATTACHED` | USB 传输（本车用不到） |
 
 3. **`queryForConnectedService()`** —— 官方给的「应用后启动」补连接手段。
-   现在**只挂在 `SyncGlanceApp.onCreate`**（每个进程一次，失败 2 秒后重试）和
-   `MainActivity.onCreate`。
+   现在**只在 `MainActivity.onCreate` 调一次**（2026-12-01 起，与官方示例位置一致）。
    上车时应用不在 → 车机放弃 → 用户后来才打开应用，这一问能让 RouterService
    重新挂起来。官方也注明：**车机端还得重新做一次 SDP 查询**才感知得到，这一步不受应用控制。
+
+   > 曾经在 `SyncGlanceApp.onCreate` 里也调一次（想覆盖「应用因广播被拉起、界面没开」的场景），
+   > 2026-12-01 已删除：蓝牙已连接而 Router 还没起来时，这个调用会让库的 `SdlDeviceListener`
+   > 在主进程开临时 RFCOMM socket 抢走车机的第一次连接。见
+   > [连接可靠性排查.md](连接可靠性排查.md) 第 13 节。
 
    > ⚠ **不要放回 `BootReceiver` 里**（曾经放过）。广播的 context 是
    > `ReceiverRestrictedContext`，库会拿它 `bindService` → `ReceiverCallNotAllowedException`

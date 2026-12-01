@@ -229,7 +229,7 @@ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 
 | 风险 | 说明 |
 |---|---|
-| **又一次应用层偏离官方** | `onSdlEnabled` 刚在 2026-11-29 逐句对齐官方示例，这里等于再开一个口子。以后对照官方文档时，这条需要额外说明 |
+| **接管了 RouterService 的「启动权」** | 本方案最重的偏离点：官方示例里 RouterService **完全由库负责启动**（`SdlBroadcastReceiver.onReceive → wakeUpRouterService`，或 `queryForConnectedService` 的 fallback），**应用层从不直接 `startService` 它**。这里等于把「什么时候叫醒 Router」从库手里拿了过来 —— 比「多调一次探测 API」重得多。辩护理由：`ROUTER_SERVICE_ACTION` / `FOREGROUND_EXTRA` 都是库的 **public 常量**，`SdlRouterService.onStartCommand` 有专门分支处理 `FOREGROUND_EXTRA`（`enterForeground` + `resetForegroundTimeOut`），属于「库有意支持的外部唤醒」，不是 hack；Router 已在跑时这次启动也是幂等的 |
 | `BootReceiver` 里的 context 类型 | 虽然 `startService` 合法，但库的 `SdlRouterService.onCreate` 内部会不会用到受限 API（`bindService` / `registerReceiver`）**未逐行确认**，要实测 |
 | 被系统拦的降级路径 | 若抛 `ForegroundServiceStartNotAllowedException`，必须 catch 并降级为「不预热」，否则可能影响后续官方链路 |
 | 多一条通知闪现 | `FOREGROUND_EXTRA=true` 会让 Router 进前台（那条 849 通知），冷启动时会短暂出现 |
@@ -257,6 +257,36 @@ if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
 
 > 想做的时候，把上面的代码加进 `BootReceiver` 的 `ACL_CONNECTED` 分支（白名单判断之后、
 > `dumpKnownDevices` 附近），然后按「验证方法」跑一轮冷启动即可。
+
+---
+
+#### A3 · 把「补连接探测」收回官方位置（只留在 `MainActivity`）—— ✅ 已完成（2026-12-01）
+
+**做了什么**：删掉 `SyncGlanceApp.onCreate` 里的 `queryForConnectedService`（连同失败后 2 秒的
+重试那次），只在 `MainActivity.onCreate` 保留一次 —— 与官方示例 `hello_sdl_android` 的位置一致。
+同时删掉因此不再使用的 `SdlReceiver` import 与相关注释。
+
+**为什么**：那个调用在「蓝牙已连接、Router 进程还没起来」时会触发库的 `SdlDeviceListener`
+在主进程开一个临时 RFCOMM server socket，与 Router 抢同一条 SDP record，抢走车机的第一次连接。
+机制、日志与五种方案对比见 [连接可靠性排查.md](连接可靠性排查.md) 第 13 节。
+
+**它解决了什么 / 没解决什么**：
+
+| 项 | 结果 |
+|---|---|
+| 少一处应用层偏离 | ✅ 回到官方位置（官方 Application 里没有任何 SDL 代码） |
+| 每次进程启动都可能新开一个 listener socket | ✅ 现在只剩「打开 App」这一条路径会触发 |
+| 进程被广播拉起（界面没开）时不再主动补探测 | ⚠ 可接受的代价：那条场景的主力一直是 `ACL_CONNECTED → 库唤醒 Router`，探测只是补充 |
+| **装完 app 后首次查找仍会失败** | ❌ **没解决** —— 装完流程必然 `am start` 打开 `MainActivity`，那里照样会探测、照样抢跑 |
+
+> **结论：A3（原 §13.6 的 D 方案）只减偏离、不治病。**
+> 真要治，只有两条路：**改操作习惯**（重启蓝牙 / 点两次查找，零偏离）或
+> **先唤醒 Router 再探测**（原 §13.6 的 B 方案）。
+
+**B 与 A2 的关系**：两者用的是同一段
+`startForegroundService(SdlRouterService + FOREGROUND_EXTRA)` 代码，只是触发时机不同
+—— A2 在 `ACL_CONNECTED` 时，B 在 app 启动时。哪天决定在应用层动手，
+**A2 和 B 一起做，偏离只记一笔**，不必记两笔。
 
 ---
 

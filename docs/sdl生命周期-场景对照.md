@@ -343,7 +343,7 @@ FULL + 数据变化 → flush() → Show(含 softButtons) → 车机画出来
 |---|---|---|---|
 | 1 | `BootReceiver` | 记日志 + 白名单，**什么都不做** | `[Boot] 收到: ...ACL_CONNECTED` |
 | 2 | 库的 `SdlReceiver.onReceive` | `wakeUpRouterService()` → `ServiceFinder` → `startRouterService()`（异步 ~110ms） | `[Router] RouterService 上线` |
-| 3 | `SyncGlanceApp.onCreate`（进程被拉起时） | `queryForConnectedService`（Application context） | `[Boot] 应用启动，补一次…探测` |
+| 3 | ~~`SyncGlanceApp.onCreate`~~ → **已删除**（2026-12-01） | 原为 `queryForConnectedService` 补探测；它会触发 `SdlDeviceListener` 抢跑（见 [连接可靠性排查.md](连接可靠性排查.md) 第 13 节） | 现在只在打开 App 时由 `MainActivity` 探测 |
 | 4 | 库 + 车机 | SDP → RFCOMM → 连上 Router | — |
 | 5 | 库 | 回调 `onSdlEnabled` | `[SdlReceiver] ★ onSdlEnabled` |
 | 6 | `SdlReceiver` | 按官方示例启动：API 31+ 发 Router 递来的 PendingIntent，< 31 才 `startForegroundService` | `[SdlReceiver] SDL Enabled` → `服务启动来源: SdlReceiver（官方启动路径）` |
@@ -506,8 +506,12 @@ Router 与宿主应用**互不拖垮**，所以"App 崩了车机还显示 connec
 
 ### 4.8 应用安装 / 升级
 
-`MY_PACKAGE_REPLACED` → `BootReceiver` 只记日志 → 进程被拉起 → `SyncGlanceApp.onCreate` 探测。
+`MY_PACKAGE_REPLACED` → `BootReceiver` 只记日志 → 进程被拉起。
 **官方无此 receiver**（我们自加，无害）。
+
+> 2026-12-01 起，`SyncGlanceApp.onCreate` **不再**做 `queryForConnectedService` 探测
+> （它会触发 `SdlDeviceListener` 抢跑，见 [连接可靠性排查.md](连接可靠性排查.md) 第 13 节），
+> 所以安装/升级后需要**打开一次 App** 才会探测。
 
 ⚠ debug 包**安装后第一次** `queryForConnectedService` 会抛 `RuntimeException`
 （`IntegrationValidator` 报 `✕ ... SDL Receiver properly`）—— **这是误报**，
@@ -583,7 +587,7 @@ if (sender == null || lifecycle == null || !lifecycle.canSendRpc()) return;   //
 
 | # | 偏离 | 为什么 | 实车证据 |
 |---|---|---|---|
-| 1 | `queryForConnectedService` 在 **`SyncGlanceApp.onCreate`** 也调 | 应用可能因广播被拉起、界面没开，需补探测 | 🟢 多次成功 |
+| 1 | ~~`queryForConnectedService` 在 **`SyncGlanceApp.onCreate`** 也调~~ | **已撤回**（2026-12-01）：回到官方位置，只在 `MainActivity.onCreate` 调。原因是它会让 `SdlDeviceListener` 抢走车机的第一次连接（[连接可靠性排查.md](连接可靠性排查.md) 第 13 节） | ✅ |
 | 2 | 保留 `BootReceiver`（官方没有） | 记录启动来源 + 蓝牙白名单 | 🟢 |
 | 3 | ~~`onSdlEnabled` 不用 PendingIntent、只 `startSelf`~~ | **已撤回**（2026-11-29）：`onSdlEnabled` 现在逐句照抄官方示例，不是偏离了 | ✅ 见注② |
 | 4 | `RouterAlive` 跨进程广播（`ROUTER_ALIVE/DEAD`） | 5.8 没有 `isRouterServiceRunning()` | 🟢 通知正文依赖它 |
