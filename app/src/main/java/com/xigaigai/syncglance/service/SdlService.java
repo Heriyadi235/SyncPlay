@@ -640,6 +640,22 @@ public class SdlService extends Service {
             builder.setShortAppName(SHORT_APP_NAME);
             builder.setAppTypes(appTypes);                       // → isMediaApplication = true
             builder.setLanguage(Language.ZH_CN);                  // 硬写中文
+
+            /*
+             * ★ 应用级语音名（RegisterAppInterface.vrSynonyms，2026-11-30）
+             *
+             *   用户说这个名字就能唤起/选中本应用。车机是**本地语法**识别，
+             *   多词短语的发音规则不完全可控，所以这里只放一个值，
+             *   并且**中间带空格**（"sync play" 而不是 "SyncPlay"）——
+             *   连写成一个词时车机可能按音节念成 /sɪŋkpleɪ/，用户很难对上。
+             *
+             *   文档 §6.12.2：数组 1~100 个元素，每个 ≤ 40 字符；
+             *   不得与其他已注册应用的同义词重复（大小写不敏感）。
+             */
+            java.util.Vector<String> vrNames = new java.util.Vector<>();
+            vrNames.add("sync play");
+            builder.setVrSynonyms(vrNames);
+
             builder.setRPCNotificationListeners(listeners);       // 注册前预挂，避免漏掉早期通知
 
             /*
@@ -882,8 +898,60 @@ public class SdlService extends Service {
         sendRpc(c);
     }
 
-    /** AddCommand */
-    public void doAddCommand(int cmdId, String menuName, String vrCommand, Integer parentId) {
+    /**
+     * 构造一个 TTSChunk。
+     *
+     * <p>★ 5.8.0 里<b>没有</b> {@code TTSChunkFactory}（那是旧 SyncProxy 时代的工具类），
+     * 必须手工 {@code new} 并显式 setType —— 缺 {@code type} 会被车机判
+     * {@code INVALID_DATA: A mandatory label in the json message is missing: .type}
+     * （官方文档 FAQ 4.2.2.12 专门提到过这个坑）。</p>
+     */
+    private static TTSChunk tts(String text) {
+        TTSChunk c = new TTSChunk();
+        c.setType(SpeechCapabilities.TEXT);
+        c.setText(text);
+        return c;
+    }
+
+    /**
+     * 设置帮助提示词与超时提示词（{@code SetGlobalProperties}）。
+     *
+     * <h3>为什么必须在 AddCommand 之前调用</h3>
+     * 官方文档 <b>要求 5.1.6</b>：
+     * <i>"Your application shall send a SetGlobalProperties to establish an advanced
+     * help prompt before sending any voice commands."</i>
+     *
+     * <p>不设的话，车机会用默认值 —— 把每条命令的<b>第一个</b> vrCommand 念一遍，
+     * 长列表又慢又难听。</p>
+     *
+     * <p>⚠️ 这个 helpPrompt <b>不被 PerformInteraction 使用</b>：
+     * 文档 §6.21.2 明确写了 PerformInteraction 有自己的 helpPrompt 字段。
+     * 倒计时那个选择列表要单独传（见 {@link #doPerformCountdownInteraction()}）。</p>
+     */
+    public void doSetGlobalProperties() {
+        SetGlobalProperties c = new SetGlobalProperties();
+        java.util.Vector<TTSChunk> help = new java.util.Vector<>();
+        help.add(tts("你可以说：下一首、播放、暂停、显示歌词、倒计时、优先显示导航"));
+        c.setHelpPrompt(help);
+
+        java.util.Vector<TTSChunk> timeout = new java.util.Vector<>();
+        timeout.add(tts("没听清，请再说一次"));
+        c.setTimeoutPrompt(timeout);
+
+        c.setCorrelationID(nextCorr());
+        sendRpc(c);
+        Log2.i(TAG, "SetGlobalProperties（帮助提示词）");
+    }
+
+    /**
+     * 加一条菜单命令。
+     *
+     * @param cmdId    命令 ID
+     * @param menuName 菜单显示名
+     * @param parentId 父菜单 ID（null = 顶级）
+     * @param vrCommands 语音说法（<b>至少一个</b>，中英可混合）
+     */
+    public void doAddCommand(int cmdId, String menuName, Integer parentId, String... vrCommands) {
         AddCommand c = new AddCommand();
         c.setCmdID(cmdId);
 
@@ -892,10 +960,35 @@ public class SdlService extends Service {
         if (parentId != null) mp.setParentID(parentId);
         c.setMenuParams(mp);
 
-        Vector<String> vr = new Vector<>();
-        vr.add(vrCommand != null ? vrCommand : menuName);   // vrCommands 不能是空串
-        c.setVrCommands(vr);
+        // 文档 §6.5：vrCommands 数组必须至少包含一个非空元素
+        java.util.Vector<String> vr = new java.util.Vector<>();
+        if (vrCommands != null) {
+            for (String s : vrCommands) {
+                if (s != null && !s.trim().isEmpty()) vr.add(s.trim());
+            }
+        }
+        if (vr.isEmpty()) vr.add(menuName);
 
+        c.setVrCommands(vr);
+        c.setCorrelationID(nextCorr());
+        sendRpc(c);
+    }
+
+    /**
+     * 只加菜单项、<b>不注册语音</b>（「关于」那几项用）。
+     *
+     * <p>文档 §6.5：{@code vrCommands} 是可选参数（"Optional only if menuParams is provided"），
+     * 且「没有 vrCommands 的命令语音不可达、没有 menuParams 的命令菜单不可达」——
+     * 版本号这类纯展示项本来就不该被语音唤起。</p>
+     */
+    public void doAddCommandMenuOnly(int cmdId, String menuName, Integer parentId) {
+        AddCommand c = new AddCommand();
+        c.setCmdID(cmdId);
+        MenuParams mp = new MenuParams();
+        mp.setMenuName(menuName);
+        if (parentId != null) mp.setParentID(parentId);
+        c.setMenuParams(mp);
+        // 故意不设 vrCommands
         c.setCorrelationID(nextCorr());
         sendRpc(c);
     }
@@ -909,33 +1002,157 @@ public class SdlService extends Service {
         sendRpc(c);
     }
 
+    // ---------------- 倒计时的时长选择（ChoiceSet + PerformInteraction）----------------
+
     /**
-     * 连上车机后自动建菜单：3 个父菜单 + 12 个子项。
-     * 子项必须带 parentID，否则会挂成顶级项（AppLinkPro 实测过的坑）。
+     * 创建倒计时选项集（连接建立时建一次，之后复用）。
+     *
+     * <p>文档 §4.1.3.1 建议：列表已知时在初始化阶段建好并复用，
+     * 不要每次用之前现建现删（立刻删刚用过的 ChoiceSet 会有异常行为）。</p>
+     *
+     * <p>文档 §6.10：{@code choices} 数组 1~100 个元素；每个 Choice 必须有
+     * {@code choiceID} 和 {@code menuName}，{@code vrCommands} 可选。</p>
+     */
+    public void doCreateCountdownChoiceSet() {
+        java.util.Vector<Choice> choices = new java.util.Vector<>();
+        for (com.xigaigai.syncglance.voice.CountdownChoices.Slot s
+                : com.xigaigai.syncglance.voice.CountdownChoices.SLOTS) {
+            Choice ch = new Choice();
+            ch.setChoiceID(s.choiceId);
+            ch.setMenuName(s.label);
+            java.util.Vector<String> vr = new java.util.Vector<>(s.vr);
+            ch.setVrCommands(vr);
+            choices.add(ch);
+        }
+
+        CreateInteractionChoiceSet rpc = new CreateInteractionChoiceSet();
+        rpc.setInteractionChoiceSetID(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
+        rpc.setChoiceSet(choices);
+        rpc.setCorrelationID(nextCorr());
+        sendRpc(rpc);
+        Log2.i(TAG, "CreateInteractionChoiceSet（倒计时 " + choices.size() + " 档）");
+    }
+
+    /**
+     * 弹出倒计时时长选择（{@code PerformInteraction}）。
+     *
+     * <h3>约束（官方文档 §6.21）</h3>
+     * <ul>
+     *   <li><b>仅 HMI FULL 可用</b> —— 非 FULL 会被 REJECTED，调用前要检查</li>
+     *   <li>需要 {@code SystemContext=MAIN}；VR/MENU 进行中排队等待</li>
+     *   <li>{@code timeout} 范围 5000~100000ms</li>
+     *   <li><b>helpPrompt 必须在这里单独传</b>，SetGlobalProperties 那个不算数</li>
+     * </ul>
+     *
+     * <p>用 {@code VR_ONLY}：本车机没有触摸屏，也没有列表显示能力，
+     * 只能靠语音选。</p>
+     */
+    public void doPerformCountdownInteraction() {
+        if (lifecycle == null || !lifecycle.canSendRpc()) {
+            Log2.w(TAG, "倒计时选择：当前不是 FULL，跳过");
+            return;
+        }
+
+        PerformInteraction rpc = new PerformInteraction();
+        // 显示在第 1 行（会被「正在聆听」之类的提示覆盖，仅作占位）
+        rpc.setInitialText("选择倒计时");
+
+        java.util.Vector<TTSChunk> prompt = new java.util.Vector<>();
+        prompt.add(tts("请选择倒计时时长"));
+        rpc.setInitialPrompt(prompt);
+
+        rpc.setInteractionMode(InteractionMode.VR_ONLY);
+
+        java.util.Vector<Integer> ids = new java.util.Vector<>();
+        ids.add(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
+        rpc.setInteractionChoiceSetIDList(ids);
+
+        java.util.Vector<TTSChunk> help = new java.util.Vector<>();
+        help.add(tts("可选：" + com.xigaigai.syncglance.voice.CountdownChoices.allLabelsSpoken()));
+        rpc.setHelpPrompt(help);
+
+        java.util.Vector<TTSChunk> timeout = new java.util.Vector<>();
+        timeout.add(tts("没听清，请再说一次"));
+        rpc.setTimeoutPrompt(timeout);
+
+        rpc.setTimeout(10000);
+
+        final int corr = nextCorr();
+        rpc.setCorrelationID(corr);
+
+        /*
+         * ★ PerformInteraction 的响应用独立的监听器接：它是唯一一个
+         *   "响应里带着用户选择结果"的 RPC（choiceID / triggerSource）。
+         *
+         *   注意通用路径（sendRpc）挂的那种监听器只记日志，
+         *   不会把 choiceID 交给业务层，所以这里必须单独挂。
+         *
+         *   文档 §6.21.3：交互结束的四种情形 —— 用户选了、超时、
+         *   用户按 PTT/Menu 打断、系统事件（来电等）。
+         *   只有"用户选了"才带 choiceID；其余情况 choiceID 为 null。
+         */
+        rpc.setOnRPCResponseListener(new OnRPCResponseListener() {
+            @Override
+            public void onResponse(int correlationId, RPCResponse response) {
+                if (response == null) return;
+                Log2.rawMsg("←", response);
+
+                if (!(response instanceof PerformInteractionResponse)) {
+                    return;
+                }
+                PerformInteractionResponse r = (PerformInteractionResponse) response;
+                if (!r.getSuccess()) {
+                    Log2.w(TAG, "倒计时选择结束（无选择）: " + r.getResultCode());
+                    return;
+                }
+                Integer choiceId = r.getChoiceID();
+                Log2.i(TAG, "倒计时选择 ← choiceID=" + choiceId
+                        + " 来源=" + r.getTriggerSource());
+                CommandRouter.handleCountdownChoice(SdlService.this, choiceId);
+            }
+        });
+
+        sdlManager.sendRPC(rpc);
+        Log2.i(TAG, "PerformInteraction（倒计时时长）corr=" + corr);
+    }
+
+    /**
+     * 连上车机后自动建菜单 + 语音命令 + 倒计时选择集。
+     *
+     * <h3>顺序按官方文档 §4.1.4 的推荐</h3>
+     * <pre>
+     *   1. SetGlobalProperties   ← 帮助提示词（要求 5.1.6：必须在任何语音命令之前）
+     *   2. AddSubMenu            ← 父菜单先建，子项才有地方挂
+     *   3. AddCommand            ← 语音命令（顺序见 VoiceCommandTable，常用的在前）
+     *   4. CreateInteractionChoiceSet  ← 倒计时的时长选择集
+     * </pre>
+     *
+     * <p>子项必须带 parentID，否则会挂成顶级项（AppLinkPro 实测过的坑）。</p>
      */
     public void buildMenus() {
         if (menusBuilt) return;
         menusBuilt = true;
 
+        // ---- ① 帮助提示词（必须在语音命令之前）----
+        doSetGlobalProperties();
+
+        // ---- ② 父菜单 ----
         doAddSubMenu(CommandRouter.MENU_MUSIC, "音乐");
         doAddSubMenu(CommandRouter.MENU_NAV, "导航");
         doAddSubMenu(CommandRouter.MENU_TIMER, "计时");
         doAddSubMenu(CommandRouter.MENU_ABOUT, "关于");
 
-        doAddCommand(CommandRouter.CMD_PREV, "上一首", "上一首", CommandRouter.MENU_MUSIC);
-        doAddCommand(CommandRouter.CMD_NEXT, "下一首", "下一首", CommandRouter.MENU_MUSIC);
-        doAddCommand(CommandRouter.CMD_PLAY_PAUSE, "播放暂停", "播放暂停", CommandRouter.MENU_MUSIC);
-        doAddCommand(CommandRouter.CMD_SHOW_LYRIC, "显示歌词", "显示歌词", CommandRouter.MENU_MUSIC);
-        doAddCommand(CommandRouter.CMD_HIDE_LYRIC, "隐藏歌词", "隐藏歌词", CommandRouter.MENU_MUSIC);
-
-        doAddCommand(CommandRouter.CMD_NAV_ON, "开启导航模式", "开启导航", CommandRouter.MENU_NAV);
-        doAddCommand(CommandRouter.CMD_NAV_OFF, "关闭导航模式", "关闭导航", CommandRouter.MENU_NAV);
-
-        doAddCommand(CommandRouter.CMD_TIMER_UP, "开始正计时", "开始正计时", CommandRouter.MENU_TIMER);
-        doAddCommand(CommandRouter.CMD_TIMER_DOWN, "开始倒计时", "开始倒计时", CommandRouter.MENU_TIMER);
-        doAddCommand(CommandRouter.CMD_TIMER_PAUSE, "暂停", "计时暂停", CommandRouter.MENU_TIMER);
-        doAddCommand(CommandRouter.CMD_TIMER_RESUME, "继续", "计时继续", CommandRouter.MENU_TIMER);
-        doAddCommand(CommandRouter.CMD_TIMER_CLEAR, "清零", "计时清零", CommandRouter.MENU_TIMER);
+        // ---- ③ 语音命令：全部来自 VoiceCommandTable（单一数据源）----
+        java.util.List<String> dup = com.xigaigai.syncglance.voice.VoiceCommandTable.findDuplicates();
+        for (String d : dup) {
+            // 说法重复会让后注册的那条被车机判 DUPLICATE_NAME，实车上只表现为"没反应"
+            Log2.w(TAG, "⚠ 语音说法重复（会被车机拒绝）: " + d);
+        }
+        for (com.xigaigai.syncglance.voice.VoiceCommandTable.Cmd cmd
+                : com.xigaigai.syncglance.voice.VoiceCommandTable.ALL) {
+            doAddCommand(cmd.cmdId, cmd.menuName, cmd.parentMenuId,
+                    cmd.vr.toArray(new String[0]));
+        }
 
         /*
          * 关于：字段名单独一项，值按「每行 7 汉字 = 14 半角」折成若干项。
@@ -944,6 +1161,7 @@ public class SdlService extends Service {
          *   cmdID 从 CMD_ABOUT_BASE 起<b>顺序分配</b>，保证每项各不相同 ——
          *   共用同一个 cmdID 会让车机菜单注册失败（用户 2026-11-30 实测）。
          * ★ 点这些项不发任何 RPC（纯展示），处理在 CommandRouter 的 isAboutItem 分支。
+         * ★ 这些项<b>不注册语音</b>（见 addAboutField 里的注释）。
          */
         String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
         int code = com.xigaigai.syncglance.util.AppInfo.versionCode(this);
@@ -955,7 +1173,14 @@ public class SdlService extends Service {
         nextId = addAboutField(nextId, "开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
 
         int aboutItems = nextId - CommandRouter.CMD_ABOUT_BASE - 1;
-        Log2.i(TAG, "菜单 4 父 + " + (12 + aboutItems) + " 子（关于 " + aboutItems + " 项）");
+
+        // ---- ④ 倒计时的时长选择集 ----
+        doCreateCountdownChoiceSet();
+
+        int cmdCount = com.xigaigai.syncglance.voice.VoiceCommandTable.ALL.size();
+        Log2.i(TAG, "菜单 4 父 + " + (cmdCount + aboutItems) + " 子"
+                + "（语音命令 " + cmdCount + "，关于 " + aboutItems + " 项，"
+                + "重复说法 " + dup.size() + "）");
     }
 
     /**
@@ -966,9 +1191,12 @@ public class SdlService extends Service {
      */
     private int addAboutField(int startId, String label, String value) {
         int id = startId;
-        doAddCommand(id++, label, label, CommandRouter.MENU_ABOUT);
+        // ★ 不注册语音：版本号/作者/地址/协议这些纯展示项，
+        //   注册成语音命令只会白占说法、还容易跟别的东西撞车。
+        //   文档 §6.5：没有 vrCommands 的命令语音不可达，菜单仍可点。
+        doAddCommandMenuOnly(id++, label, CommandRouter.MENU_ABOUT);
         for (String line : wrapForMenu(value)) {
-            doAddCommand(id++, line, line, CommandRouter.MENU_ABOUT);
+            doAddCommandMenuOnly(id++, line, CommandRouter.MENU_ABOUT);
         }
         return id;
     }
@@ -1076,14 +1304,43 @@ public class SdlService extends Service {
     /** Speak */
     public void doSpeak(String text) {
         Speak s = new Speak();
-        TTSChunk chunk = new TTSChunk();
-        chunk.setType(SpeechCapabilities.TEXT);
-        chunk.setText(text);
-        Vector<TTSChunk> v = new Vector<>();
-        v.add(chunk);
-        s.setTtsChunks(v);
+        s.setTtsChunks(chunks(text));
         s.setCorrelationID(nextCorr());
         sendRpc(s);
+    }
+
+    /**
+     * Alert：只在车机上显示一行文字，<b>不说话</b>。
+     *
+     * <p>用于「屏幕提示」开关 —— 识别结果以文字形式闪一下，
+     * 不打断正在播放的音乐（{@link #doSpeak} 会打断）。</p>
+     *
+     * <p>约束（文档 §6.9）：</p>
+     * <ul>
+     *   <li>{@code alertText1/2} 和 {@code ttsChunks} 三者<b>至少要有一个</b>；
+     *       这里只给 alertText1</li>
+     *   <li>{@code duration} 范围 3000~10000ms，省略默认 5000</li>
+     *   <li>仅 FULL 可用；同一时刻只能有一个 Alert，第二个会被拒</li>
+     *   <li>{@code playTone} 默认 true —— 这里关掉，避免多一声提示音</li>
+     * </ul>
+     *
+     * @param text 要显示的文字（长度受 RegisterAppInterface 响应的能力表约束）
+     */
+    public void doAlert(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        Alert a = new Alert();
+        a.setAlertText1(text.trim());
+        a.setDuration(3000);
+        a.setPlayTone(false);        // 只显示，不出提示音
+        a.setCorrelationID(nextCorr());
+        sendRpc(a);
+    }
+
+    /** 构造一段 TTS 文本（多行会合成一条，逗号处自然停顿） */
+    private static java.util.Vector<TTSChunk> chunks(String text) {
+        java.util.Vector<TTSChunk> v = new java.util.Vector<>();
+        v.add(tts(text));
+        return v;
     }
 
     // ---------------- 数据入口 ----------------

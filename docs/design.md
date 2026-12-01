@@ -640,6 +640,113 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 - 车机 `softButtonCapabilities` 只声明 1 项，**能画几个待实车验证**
   （主界面「软键测试」按钮可循环发 1~6 个来探测）
 
+### 4.2.1 语音交互
+
+**依据**：`AppLink Android Developers Guide 1.6.0`（Ford 官方），2026-11-30 落地。
+
+#### 应用级语音名（`RegisterAppInterface.vrSynonyms`）
+
+只有一个值 **`sync play`**，**中间带空格**。
+
+> 为什么带空格：车机是本地语法识别，连写成 `SyncPlay` 会被当成一个词，
+> 用户按音节念很难对上。拆成两个词 `sync` + `play` 更符合语音引擎的切分习惯。
+
+#### 帮助提示词（硬性要求 5.1.6）
+
+> *"Your application shall send a SetGlobalProperties to establish an advanced
+> help prompt **before** sending any voice commands."*
+
+所以 `buildMenus()` 的**第一步**必须是 `SetGlobalProperties`：
+
+```
+1. SetGlobalProperties    ← 帮助提示词「你可以说：下一首、播放、暂停…」
+2. AddSubMenu             ← 4 个父菜单
+3. AddCommand             ← 语音命令（见 VoiceCommandTable）
+4. CreateInteractionChoiceSet  ← 倒计时时长选择集
+```
+
+不设的话车机会用默认值（把每条命令的**第一个** vrCommand 念一遍），又慢又难听。
+
+#### 命令表：单一数据源
+
+全部命令集中在 `voice/VoiceCommandTable.java`，`SdlService` 只负责遍历下发。
+
+| cmdID | 菜单名 | 中文说法 | 英文说法 |
+|---|---|---|---|
+| 1002 | 下一首 | 下一首 / 下一曲 / 切歌 / 跳过 | next song / next track / skip |
+| 1003 | 播放暂停 | 播放 / 暂停 / 继续 / 播放暂停 | play / pause / resume |
+| 1001 | 上一首 | 上一首 / 上一曲 / 前一首 | previous song / last song |
+| 1004 | 显示歌词 | 显示歌词 / 看歌词 / 打开歌词 | show lyrics / lyrics |
+| 1005 | 隐藏歌词 | 隐藏歌词 / 关闭歌词 / 关歌词 | hide lyrics |
+| 2001 | 优先显示导航 | 开启导航 / 优先显示导航 / 导航优先 / 导航在前 | navigation first / show navigation |
+| 2002 | 优先显示歌曲 | 关闭导航 / 优先显示歌曲 / 歌曲优先 / 歌曲在前 | music first / show music |
+| 3001 | 开始正计时 | 正计时 / 开始正计时 / 开始计时 | count up / start counting |
+| 3002 | 开始倒计时 | 倒计时 / 开始倒计时 / 定时 | countdown / start countdown / timer |
+| 3003 | 暂停计时 | 暂停计时 / 计时暂停 | pause timer |
+| 3004 | 继续计时 | 继续计时 / 计时继续 | resume timer |
+| 3005 | 清零 | 清零 / 计时清零 / 停止计时 | clear timer / stop timer |
+
+**三条铁律**：
+
+1. **「暂停」只给音乐用**（用户 2026-11-30 明确）。计时器一律带「计时」二字
+2. **说法必须全局唯一** —— 重复会被车机判 `DUPLICATE_NAME`，实车上只表现为
+   「这条命令没反应」，极难排查。`VoiceCommandTable.findDuplicates()` 会在启动时自检并打日志
+3. **避开车机全局 VR 命令**（文档 §4.1.3.1）：`Phone / Navigation / Cancel / Help /
+   USB / AM / FM / Bluetooth Audio` 不能用
+
+#### 「关于」菜单项不注册语音
+
+版本号 / 作者 / 开源地址 / 协议这些是**纯展示项**，用
+`doAddCommandMenuOnly()`（只设 `menuParams`、不设 `vrCommands`）。
+
+文档 §6.5：`vrCommands` 是可选参数（"Optional only if menuParams is provided"），
+没有 vrCommands 的命令语音不可达、菜单仍可点 —— 正是想要的。
+
+#### 倒计时：ChoiceSet + PerformInteraction
+
+```
+用户说「倒计时」→ PerformInteraction(VR_ONLY)
+  → 车机念「请选择倒计时时长」
+  → 用户说「五分钟」→ PerformInteractionResponse{choiceID=3}
+  → doTimer(0, 5, 0, COUNTDOWN)
+```
+
+| choiceID | 显示 | 中文说法 | 英文 | 秒 |
+|---|---|---|---|---|
+| 1 | 30 秒 | 三十秒 / 30秒 / 半分钟 | thirty seconds | 30 |
+| 2 | 3 分钟 | 三分钟 / 3分钟 | three minutes | 180 |
+| 3 | 5 分钟 | 五分钟 / 5分钟 | five minutes | 300 |
+| 4 | 10 分钟 | 十分钟 / 10分钟 | ten minutes | 600 |
+| 5 | 15 分钟 | 十五分钟 / 15分钟 | fifteen minutes | 900 |
+| 6 | 30 分钟 | 三十分钟 / 30分钟 | thirty minutes | 1800 |
+
+**关键约束**：
+
+- `PerformInteraction` **仅 FULL 可用** → 调用前检查 `lifecycle.canSendRpc()`
+- `timeout` 范围 5000~100000ms，这里用 **10000**
+- **`helpPrompt` / `timeoutPrompt` 必须在 `PerformInteraction` 里单独传** ——
+  文档 §6.21.2 明确：`SetGlobalProperties` 里那两个**不被使用**
+- ChoiceSet 用 `choiceSetID = 7001`（与 cmdID 段 1001+/3001+/9001+ 都不撞）
+- **不用 5.x 的 `ChoiceSetManager`**：它面向触摸屏列表（分页/键盘/滚动），
+  本车机 `graphicSupported=false` 且无触摸屏，走底层 RPC 更直接
+- 超时 / 被打断时 `choiceID` 为 `null` → 什么都不做，**不能凭空起一个计时器**
+
+#### 反馈：语音复述 + 屏幕提示（两个独立开关）
+
+设置页「语音反馈」区块两个 Switch：
+
+| 开关 | 行为 |
+|---|---|
+| **语音复述** | `Speak` 播报「前缀 + 动作」，前缀从池子随机抽：`好的，` `没问题，` `收到，` `明白，` `马上，` `行了，` `可以，` |
+| **屏幕提示** | `Alert` 只显示**动作名**（如 `下一首`），**不带任何前缀**，`playTone=false` 不发声 |
+
+> ⚠️ **Alert 里显示的不是用户原话**：车机 `OnCommand` 只回 `cmdID`，
+> 不带识别文本。文档 §4.2.2.8：VR 是本地预定义语法识别，不支持文本转写。
+> 所以显示的是「我们理解成了哪个命令」。
+
+> **为什么复述要随机前缀**：每次同一句「好的，下一首」太机械。
+> 前缀和动作之间用逗号断开，TTS 停顿更自然。
+
 ### 4.3 物理按键
 
 车机声明 **15 个**按键（注意 `PLAY_PAUSE` 声明了两次）：

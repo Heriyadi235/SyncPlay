@@ -131,6 +131,8 @@ public class SyncGlanceApp extends Application {
         if (!isMainProcess()) return;
 
         SyncPlayCore.get().init(this);
+        // 语音反馈开关（SharedPreferences）—— 车机侧处理命令时要读
+        com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
 
         Log2.i(TAG, "应用启动，补一次「现在有没有已连接的车机」探测");
         if (SdlReceiver.pokeIfBluetoothConnected(this)) return;

@@ -81,49 +81,72 @@ public final class CommandRouter {
             case CMD_PREV:
                 Log2.i(TAG, "音乐：上一首");
                 com.xigaigai.syncglance.media.NeteaseControl.previous(svc);
+                feedback(svc, "上一首");
                 break;
             case CMD_NEXT:
                 Log2.i(TAG, "音乐：下一首");
                 com.xigaigai.syncglance.media.NeteaseControl.next(svc);
+                feedback(svc, "下一首");
                 break;
             case CMD_PLAY_PAUSE:
                 Log2.i(TAG, "音乐：播放暂停");
+                /*
+                 * 复述要说对方向：这时候还没切，先看当前是不是在播。
+                 * 正在播 → 这次是暂停；否则 → 这次是播放。
+                 */
+                boolean wasPlaying = com.xigaigai.syncglance.service.NotificationCatcher
+                        .isCurrentlyPlaying();
                 com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
+                feedback(svc, wasPlaying ? "已暂停" : "开始播放");
                 break;
             case CMD_SHOW_LYRIC:
                 Log2.i(TAG, "音乐：显示歌词");
                 // ★ 必须重新 load：「隐藏歌词」把 renderer 的歌词置空了，
                 //   只 markDirty 的话永远显示「无歌词信息」。
                 svc.reloadLyrics();
+                feedback(svc, "显示歌词");
                 break;
             case CMD_HIDE_LYRIC:
                 Log2.i(TAG, "音乐：隐藏歌词");
                 svc.getRenderer().setLyrics(null);
+                feedback(svc, "隐藏歌词");
                 break;
 
             case CMD_NAV_ON:
                 // 导航优先：开（混合模式下导航占第 1 屏）
                 svc.getRenderer().setNavPriority(true);
+                feedback(svc, "优先显示导航");
                 break;
             case CMD_NAV_OFF:
                 // 导航优先：关（歌曲占第 1 屏，导航退到第 2 屏）
                 svc.getRenderer().setNavPriority(false);
+                feedback(svc, "优先显示歌曲");
                 break;
 
             case CMD_TIMER_UP:
                 svc.doTimer(0, 0, 0, "COUNTUP");
+                feedback(svc, "开始正计时");
                 break;
             case CMD_TIMER_DOWN:
-                svc.doTimer(0, 5, 0, "COUNTDOWN");
+                /*
+                 * ★ 倒计时不再固定 5 分钟（用户 2026-11-30 要求）：
+                 *   弹出 ChoiceSet 让用户选时长，选完由
+                 *   {@link #handleCountdownChoice} 接手。
+                 */
+                Log2.i(TAG, "计时：弹出倒计时时长选择");
+                svc.doPerformCountdownInteraction();
                 break;
             case CMD_TIMER_PAUSE:
                 svc.doTimer(0, 0, 0, "PAUSE");
+                feedback(svc, "计时暂停");
                 break;
             case CMD_TIMER_RESUME:
                 svc.doTimer(0, 0, 0, "RESUME");
+                feedback(svc, "计时继续");
                 break;
             case CMD_TIMER_CLEAR:
                 svc.doTimer(0, 0, 0, "CLEAR");
+                feedback(svc, "已清零");
                 break;
 
             case CMD_SOFT_PLAY_PAUSE:
@@ -145,6 +168,69 @@ public final class CommandRouter {
                 }
                 Log2.w(TAG, "未知 cmdID=" + cmdId);
         }
+    }
+
+    /**
+     * 操作完成后的反馈：语音复述 + 屏幕提示，两者各自受设置页的开关控制。
+     *
+     * <h3>设计（用户 2026-11-30 定）</h3>
+     * <ul>
+     *   <li><b>语音复述</b>：随机前缀 + 动作，例如「好的，下一首」
+     *       —— 每次同一句太机械，前缀从池子里抽</li>
+     *   <li><b>屏幕提示</b>：用 {@code Alert} 把动作名显示在车机上，
+     *       <b>不带任何前缀</b>（用户明确要求不要「已识别：」这类字样）</li>
+     *   <li>两个开关<b>互相独立</b>，都在设置页</li>
+     * </ul>
+     *
+     * <h3>⚠️ 为什么 Alert 里不能显示"用户说了什么"</h3>
+     * 车机的 {@code OnCommand} 只回 {@code cmdID}，<b>不带用户原话</b>。
+     * 官方文档 §4.2.2.8 说得很直白：VR 是本地预定义语法识别，
+     * 不支持把识别文本回传给应用。所以这里显示的是「我们理解成了哪个命令」。
+     *
+     * @param action 动作描述，例如「下一首」「已暂停」「优先显示导航」
+     */
+    private static void feedback(SdlService svc, String action) {
+        if (action == null || action.isEmpty()) return;
+
+        // ① 语音复述
+        if (com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled()) {
+            String text = com.xigaigai.syncglance.voice.VoiceFeedback.confirmText(action);
+            svc.doSpeak(text);
+            Log2.i(TAG, "复述: " + text);
+        }
+
+        // ② 屏幕提示（只显示动作名，不带前缀）
+        if (com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled()) {
+            svc.doAlert(action);
+            Log2.i(TAG, "提示: " + action);
+        }
+    }
+
+    /**
+     * 倒计时时长选择的结果。
+     *
+     * <p>由 {@link SdlService#doPerformCountdownInteraction()} 的响应监听器调用。</p>
+     *
+     * @param choiceId 用户选中的 choiceID；<b>null 表示没选</b>
+     *                 （超时 / 按 PTT 打断 / 来电等，见文档 §6.21.3）
+     */
+    public static void handleCountdownChoice(SdlService svc, Integer choiceId) {
+        com.xigaigai.syncglance.voice.CountdownChoices.Slot slot =
+                com.xigaigai.syncglance.voice.CountdownChoices.byChoiceId(choiceId);
+        if (slot == null) {
+            // 超时或被中断：什么都不做，不要凭空起一个计时器
+            Log2.i(TAG, "倒计时：未选择时长（choiceID=" + choiceId + "），不做处理");
+            return;
+        }
+
+        long sec = slot.seconds;
+        int h = (int) (sec / 3600);
+        int m = (int) ((sec % 3600) / 60);
+        int s = (int) (sec % 60);
+
+        Log2.i(TAG, "倒计时：选定 " + slot.label + "（" + sec + " 秒）");
+        svc.doTimer(h, m, s, "COUNTDOWN");
+        feedback(svc, "倒计时 " + slot.speakLabel);
     }
 
     /**

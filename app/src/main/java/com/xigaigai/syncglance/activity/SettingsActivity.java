@@ -122,6 +122,31 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnEditIdle).setOnClickListener(v ->
                 startActivity(new Intent(this, IdleTextActivity.class)));
 
+        // ==================== 语音反馈 ====================
+
+        /*
+         * 两个互相独立的开关（用户 2026-11-30 定）：
+         *   语音复述 —— 命令执行后用 TTS 播报一句（「好的，下一首」）
+         *   屏幕提示 —— 用 Alert 把命令名显示在车机上（不发声，不打断音乐）
+         *
+         * 状态存在 VoiceFeedback 里（SharedPreferences），车机侧读它决定发不发。
+         */
+        com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
+
+        android.widget.Switch swSpeak = findViewById(R.id.swVoiceSpeak);
+        swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());
+        swSpeak.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setSpeakEnabled(checked);
+            Log2.i(TAG, "语音复述: " + (checked ? "开" : "关"));
+        });
+
+        android.widget.Switch swAlert = findViewById(R.id.swVoiceAlert);
+        swAlert.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled());
+        swAlert.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setAlertEnabled(checked);
+            Log2.i(TAG, "屏幕提示: " + (checked ? "开" : "关"));
+        });
+
         // ==================== 连接与权限 ====================
 
         findViewById(R.id.btnPermCheck).setOnClickListener(v -> checkAllPermissions());
