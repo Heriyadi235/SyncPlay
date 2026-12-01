@@ -882,28 +882,10 @@ public class SdlService extends Service {
         sendRpc(c);
     }
 
-    /**
-     * AddCommand。
-     *
-     * @param cmdId 命令 ID；传 <b>null</b> 表示「纯展示菜单项」——
-     *              此时发出去的 JSON 里 {@code cmdID} 是<b>空字符串</b>
-     *              （{@code "cmdID": ""}），用于测试车机对空 cmdID 的处理
-     *              （2026-11-30 用户要求）。
-     */
-    public void doAddCommand(Integer cmdId, String menuName, String vrCommand, Integer parentId) {
+    /** AddCommand */
+    public void doAddCommand(int cmdId, String menuName, String vrCommand, Integer parentId) {
         AddCommand c = new AddCommand();
-        if (cmdId != null) {
-            c.setCmdID(cmdId);
-        } else {
-            /*
-             * ★ 注意这里不是「不设字段」，而是显式塞一个空字符串。
-             *
-             *   setCmdID 的类型是 Integer，塞不进 ""，所以绕过它直接写 parameters
-             *   （序列化就是把 parameters 转 JSON）。车机收到的是非法协议数据 ——
-             *   这正是要测的行为，日志 raw 里能看到实际发出的 JSON。
-             */
-            c.setParameters(AddCommand.KEY_CMD_ID, "");
-        }
+        c.setCmdID(cmdId);
 
         MenuParams mp = new MenuParams();
         mp.setMenuName(menuName);
@@ -982,10 +964,10 @@ public class SdlService extends Service {
      * @return 一共加了几项
      */
     private int addAboutField(String label, String value) {
-        doAddCommand(null, label, label, CommandRouter.MENU_ABOUT);
+        doAddCommand(CommandRouter.CMD_ABOUT_ITEM, label, label, CommandRouter.MENU_ABOUT);
         int n = 1;
         for (String line : wrapForMenu(value)) {
-            doAddCommand(null, line, line, CommandRouter.MENU_ABOUT);
+            doAddCommand(CommandRouter.CMD_ABOUT_ITEM, line, line, CommandRouter.MENU_ABOUT);
             n++;
         }
         return n;
@@ -1103,50 +1085,6 @@ public class SdlService extends Service {
         s.setCorrelationID(nextCorr());
         sendRpc(s);
     }
-
-    /**
-     * Alert —— 车机上弹一条信息（关于菜单 / 彩蛋用）。
-     *
-     * <p>车机 Alert 只有三行文本（{@code alertText1..3}，每行 width=40 是协议上限，
-     * 屏幕实际容量见 AGENTS.md 6.2），所以参数是变长数组，多的行忽略。</p>
-     *
-     * <p>{@code ttsChunks} 有就带上：不带 TTS 又不播提示音的 Alert，
-     * 部分车机会直接拒掉。</p>
-     *
-     * <p>⚠️ Alert 只在 <b>LIMITED / FULL</b> 可用（见 docs/车机权限报文.txt）。
-     * 菜单项被点时一定是 FULL，所以这里不做等级判断；真被拒会在响应里看到。</p>
-     *
-     * @param ttsText 语音朗读的文本（可与显示内容不同），传 null/空则不带 TTS
-     * @param lines   显示的行，最多 3 行
-     */
-    public void doAlert(String ttsText, String... lines) {
-        Alert a = new Alert();
-        if (lines != null) {
-            if (lines.length > 0 && lines[0] != null) a.setAlertText1(lines[0]);
-            if (lines.length > 1 && lines[1] != null) a.setAlertText2(lines[1]);
-            if (lines.length > 2 && lines[2] != null) a.setAlertText3(lines[2]);
-        }
-        if (ttsText != null && !ttsText.isEmpty()) {
-            TTSChunk chunk = new TTSChunk();
-            chunk.setType(SpeechCapabilities.TEXT);
-            chunk.setText(ttsText);
-            Vector<TTSChunk> v = new Vector<>();
-            v.add(chunk);
-            a.setTtsChunks(v);
-        }
-        a.setDuration(ALERT_DURATION_MS);
-        a.setPlayTone(false);
-        a.setCorrelationID(nextCorr());
-        sendRpc(a);
-    }
-
-    /**
-     * Alert 停留时长。
-     *
-     * <p>4 秒：够看完两三行短信息，又不至于让「连点版本三次」那个彩蛋
-     * 等太久（Alert 是模态的，不自动关就点不了下一次）。</p>
-     */
-    private static final int ALERT_DURATION_MS = 4000;
 
     // ---------------- 数据入口 ----------------
 

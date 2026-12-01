@@ -56,10 +56,14 @@ public final class CommandRouter {
     public static final int CMD_TIMER_CLEAR = 3005;
 
     // ---- 关于 ----
-    public static final int CMD_ABOUT_VERSION = 4001;
-    public static final int CMD_ABOUT_AUTHOR = 4002;
-    public static final int CMD_ABOUT_SOURCE = 4003;
-    public static final int CMD_ABOUT_LICENSE = 4004;
+    /**
+     * 「关于」下所有展示项共用的 cmdID。
+     *
+     * <p>这些项纯展示（版本 / 作者 / 开源地址 / 开源协议），点上去不发任何 RPC。
+     * 共用一个 ID 意味着 AddCommand 会把这个 cmdID 添加多次 —— 车机不报错，
+     * 菜单项各自独立显示（2026-11-30 实测）。</p>
+     */
+    public static final int CMD_ABOUT_ITEM = 4001;
 
     private CommandRouter() { }
 
@@ -121,53 +125,20 @@ public final class CommandRouter {
 
             // ---- 关于 ----
             /*
-             * 车机菜单项自己就把信息显示全了（版本号 / 作者 / 地址 / 协议都在菜单名里），
-             * 点上去<b>不发任何 RPC</b> —— Alert 只留给版本号那个彩蛋
-             * （用户 2026-11-30 明确要求，避免每点一次都弹窗）。
+             * 「关于」下的每一项都是纯展示：信息全写在菜单名里，点上去不发任何 RPC。
+             *
+             * ★ 所有展示项共用这一个 cmdID，所以同一个 cmdID 会被 AddCommand 添加多次
+             *   （车机对此不报错，2026-11-30 实测）。点击只打一行日志。
+             *
+             * ★ 曾经在这里做过「连点版本三次弹喵喵喵？」的彩蛋，已删除：
+             *   实测点一次菜单项车机就直接退回主界面，根本连不上第二下 —— 机制上做不成。
              */
-            case CMD_ABOUT_VERSION:
-                onVersionTapped(svc);
-                break;
-            case CMD_ABOUT_AUTHOR:
-            case CMD_ABOUT_SOURCE:
-            case CMD_ABOUT_LICENSE:
-                Log2.i(TAG, "关于：菜单项点击（仅展示，不发 RPC）cmdID=" + cmdId);
+            case CMD_ABOUT_ITEM:
+                Log2.i(TAG, "关于：菜单项点击（仅展示，不发 RPC）");
                 break;
 
             default:
                 Log2.w(TAG, "未知 cmdID=" + cmdId);
-        }
-    }
-
-    // ---------------- 关于：版本号彩蛋 ----------------
-
-    /**
-     * 彩蛋：连续点「版本」三次，弹 {@code 喵喵喵？}。
-     *
-     * <h3>为什么窗口是 10 秒</h3>
-     * 车机的菜单是「点一下收一下」的，用户要回到菜单再点第二次；
-     * 而且第三次弹出的 Alert 自己是模态的（4 秒自动关）。
-     * 按秒算才点得着，按 1.5 秒算实际点不到三次。
-     *
-     * <p>普通点一次什么都不发生（菜单项本身已经展示了版本号），
-     * 所以不会因为"点开看看"而误报。</p>
-     */
-    private static final long EGG_WINDOW_MS = 10_000;
-    private static int versionTapCount = 0;
-    private static long lastVersionTapAt = 0;
-
-    private static void onVersionTapped(SdlService svc) {
-        long now = System.currentTimeMillis();
-        if (now - lastVersionTapAt > EGG_WINDOW_MS) versionTapCount = 0;
-        lastVersionTapAt = now;
-
-        versionTapCount++;
-        Log2.i(TAG, "关于：版本项第 " + versionTapCount + " 次点击");
-
-        if (versionTapCount >= 3) {
-            versionTapCount = 0;
-            Log2.i(TAG, "关于：彩蛋触发");
-            svc.doAlert("喵喵喵？", "喵喵喵？");
         }
     }
 
