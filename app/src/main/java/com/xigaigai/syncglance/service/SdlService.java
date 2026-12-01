@@ -938,39 +938,39 @@ public class SdlService extends Service {
         doAddCommand(CommandRouter.CMD_TIMER_CLEAR, "清零", "计时清零", CommandRouter.MENU_TIMER);
 
         /*
-         * 关于：字段名单独占一行，值按「每行 7 汉字 = 14 半角」手工折行，
-         * 每一项都是一条独立的菜单项。
+         * 关于：字段名单独一项，值按「每行 7 汉字 = 14 半角」折成若干项。
          *
-         * ★ cmdID 故意**不设**（null）：这些项纯展示、不需要命令。
-         *   这里同时也在测车机行为 —— 收到不带 cmdID 的 AddCommand 时它会怎么处理
-         *   （序列化后 JSON 里根本没有 cmdID 字段；如果车机要的是空字符串，
-         *   那属于非法协议数据，得另想办法伪造，见回复说明）。
+         * ★ 项数不固定：字段值长度变了，折出来的行数就变。
+         *   cmdID 从 CMD_ABOUT_BASE 起<b>顺序分配</b>，保证每项各不相同 ——
+         *   共用同一个 cmdID 会让车机菜单注册失败（用户 2026-11-30 实测）。
+         * ★ 点这些项不发任何 RPC（纯展示），处理在 CommandRouter 的 isAboutItem 分支。
          */
         String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
         int code = com.xigaigai.syncglance.util.AppInfo.versionCode(this);
 
-        int aboutItems = 0;
-        aboutItems += addAboutField("版本", ver + "（构建 " + code + "）");
-        aboutItems += addAboutField("作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
-        aboutItems += addAboutField("开源地址", com.xigaigai.syncglance.util.AppInfo.SOURCE);
-        aboutItems += addAboutField("开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
+        int nextId = CommandRouter.CMD_ABOUT_BASE + 1;
+        nextId = addAboutField(nextId, "版本", ver + "（构建 " + code + "）");
+        nextId = addAboutField(nextId, "作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
+        nextId = addAboutField(nextId, "开源地址", com.xigaigai.syncglance.util.AppInfo.SOURCE);
+        nextId = addAboutField(nextId, "开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
 
-        Log2.i(TAG, "菜单 4 父 + " + (12 + aboutItems) + " 子（其中关于 " + aboutItems + " 项无 cmdID）");
+        int aboutItems = nextId - CommandRouter.CMD_ABOUT_BASE - 1;
+        Log2.i(TAG, "菜单 4 父 + " + (12 + aboutItems) + " 子（关于 " + aboutItems + " 项）");
     }
 
     /**
      * 往「关于」父菜单里加一个字段：<b>字段名单独一项</b>，值按 7 汉字/行折成若干项。
      *
-     * @return 一共加了几项
+     * @param startId 这一组的起始 cmdID
+     * @return 下一个可用 cmdID
      */
-    private int addAboutField(String label, String value) {
-        doAddCommand(CommandRouter.CMD_ABOUT_ITEM, label, label, CommandRouter.MENU_ABOUT);
-        int n = 1;
+    private int addAboutField(int startId, String label, String value) {
+        int id = startId;
+        doAddCommand(id++, label, label, CommandRouter.MENU_ABOUT);
         for (String line : wrapForMenu(value)) {
-            doAddCommand(CommandRouter.CMD_ABOUT_ITEM, line, line, CommandRouter.MENU_ABOUT);
-            n++;
+            doAddCommand(id++, line, line, CommandRouter.MENU_ABOUT);
         }
-        return n;
+        return id;
     }
 
     /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */

@@ -56,14 +56,22 @@ public final class CommandRouter {
     public static final int CMD_TIMER_CLEAR = 3005;
 
     // ---- 关于 ----
-    /**
-     * 「关于」下所有展示项共用的 cmdID。
+    /*
+     * 「关于」的菜单项数量是算出来的：每个字段占 1 项（字段名），
+     * 值再按 7 汉字一行折成若干项 —— 所以总数随版本号/作者名/地址长度变化。
      *
-     * <p>这些项纯展示（版本 / 作者 / 开源地址 / 开源协议），点上去不发任何 RPC。
-     * 共用一个 ID 意味着 AddCommand 会把这个 cmdID 添加多次 —— 车机不报错，
-     * 菜单项各自独立显示（2026-11-30 实测）。</p>
+     * cmdID 从 BASE 往后<b>顺序分配</b>，每项各不相同（共用同一个会让车机菜单注册失败，
+     * 用户 2026-11-30 实测）。区间上限留足余量。
      */
-    public static final int CMD_ABOUT_ITEM = 4001;
+    public static final int CMD_ABOUT_BASE = 4000;
+    /** 关于最多占用多少个 cmdID（预留 60 项，实际约 10~12 项） */
+    public static final int CMD_ABOUT_MAX = 60;
+
+    /** 这个 cmdID 是不是「关于」的展示项 */
+    public static boolean isAboutItem(int cmdId) {
+        int n = cmdId - CMD_ABOUT_BASE;
+        return n > 0 && n <= CMD_ABOUT_MAX;
+    }
 
     private CommandRouter() { }
 
@@ -123,21 +131,18 @@ public final class CommandRouter {
                 com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
                 break;
 
-            // ---- 关于 ----
-            /*
-             * 「关于」下的每一项都是纯展示：信息全写在菜单名里，点上去不发任何 RPC。
-             *
-             * ★ 所有展示项共用这一个 cmdID，所以同一个 cmdID 会被 AddCommand 添加多次
-             *   （车机对此不报错，2026-11-30 实测）。点击只打一行日志。
-             *
-             * ★ 曾经在这里做过「连点版本三次弹喵喵喵？」的彩蛋，已删除：
-             *   实测点一次菜单项车机就直接退回主界面，根本连不上第二下 —— 机制上做不成。
-             */
-            case CMD_ABOUT_ITEM:
-                Log2.i(TAG, "关于：菜单项点击（仅展示，不发 RPC）");
-                break;
-
             default:
+                if (isAboutItem(cmdId)) {
+                    /*
+                     * 「关于」下的每一项都是纯展示：信息全写在菜单名里，点上去不发任何 RPC。
+                     *
+                     * ★ 曾经在这里做过「连点版本三次弹喵喵喵？」的彩蛋，已删除：
+                     *   实测点一次菜单项车机就直接退回主界面，根本连不上第二下 ——
+                     *   机制上做不成。
+                     */
+                    Log2.i(TAG, "关于：菜单项点击（仅展示，不发 RPC）cmdID=" + cmdId);
+                    break;
+                }
                 Log2.w(TAG, "未知 cmdID=" + cmdId);
         }
     }
