@@ -666,6 +666,12 @@ public class StateRenderer {
         if (nav != null && nav.hasData()) {
             main.postDelayed(staleWatchdog, STALE_CHECK_MS);
         }
+
+        // ③ 倒计时到期看门狗：倒计时正在走才跑（到期后它自己停）
+        main.removeCallbacks(timerExpiryWatchdog);
+        if (timerActive && timerRunning && timerCountdown && !expiryNotified) {
+            main.postDelayed(timerExpiryWatchdog, TIMER_EXPIRY_CHECK_MS);
+        }
     }
 
     /**
@@ -1384,6 +1390,8 @@ public class StateRenderer {
                 timerPausedAt = 0;
                 timerRunning = true;
                 timerActive = true;
+                // 新的一次计时 → 到期提醒重新武装（见 timerExpiryWatchdog）
+                expiryNotified = false;
                 break;
             case "PAUSE":
                 /*
@@ -1427,6 +1435,8 @@ public class StateRenderer {
                 timerPausedAt = 0;
                 timerRunning = false;
                 timerActive = false;         // ★ 只有清零才真正释放屏幕
+                // 清零后允许下一次到期再提醒
+                expiryNotified = false;
                 break;
         }
 
@@ -1475,6 +1485,75 @@ public class StateRenderer {
     public boolean isTimerExpired() {
         return timerActive && timerCountdown && timerElapsedSeconds() <= 0;
     }
+
+    // ---------------- 倒计时到期提醒 ----------------
+
+    /**
+     * 已经就本次倒计时报过到期了吗。
+     *
+     * <p>★ 为什么需要这个标记：{@code timerRunning} 在倒计时走完后<b>不会</b>自动变 false
+     * （代码里只有 PAUSE / CLEAR 会置 false）。而「到期不清屏」是用户 2026-11-27 的
+     * 明确要求 —— 屏幕要保留 {@code 00:00} 等手动清。于是到期后
+     * {@code timerActive && timerRunning && timerCountdown} 依然全部成立，
+     * 看门狗会反复跑到 {@code timerElapsedSeconds() <= 0} 这个分支。
+     * 没有这个标记，Alert 会每 500ms 弹一次。</p>
+     *
+     * <p>复位时机：开新倒计时（COUNTDOWN）、清零（CLEAR）。</p>
+     */
+    private volatile boolean expiryNotified = false;
+
+    /** 到期回调，由 {@code SyncPlayCore} 注入（发 Alert） */
+    private volatile Runnable timerExpiredListener;
+
+    public void setTimerExpiredListener(Runnable r) { this.timerExpiredListener = r; }
+
+    /** 到期检查间隔。倒计时精确到秒，500ms 足够在 1 秒内报到 */
+    private static final long TIMER_EXPIRY_CHECK_MS = 500;
+
+    /**
+     * 倒计时到期看门狗。
+     *
+     * <h3>启动条件</h3>
+     * 只在「计时器是倒计时 + 正在走」时启动 —— 不要求有歌、也不要求连车机，
+     * 和另外两个轮询完全独立。
+     *
+     * <h3>到期后自己停</h3>
+     * 报过一次就不再 {@code postDelayed}：
+     * 到期后读数恒为 0，再轮询也没有新信息。等用户清零或重开倒计时，
+     * {@link #ensureTickers()} 会把它重新拉起来。
+     *
+     * <p>⚠️ 结构性问题记在 {@code docs/todo.md}：三个轮询各管各的启动条件，
+     * 而 {@code timerRunning} 同时承担「在走」和「占屏」两种语义。
+     * 以后要收口成统一调度。</p>
+     */
+    private final Runnable timerExpiryWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            boolean fire = false;
+            try {
+                synchronized (StateRenderer.this) {
+                    if (expiryNotified) return;      // 已报过，不再续期
+                    if (timerActive && timerRunning && timerCountdown
+                            && timerElapsedSeconds() <= 0) {
+                        expiryNotified = true;
+                        fire = true;
+                    }
+                }
+                if (fire) {
+                    Log2.i(TAG, "倒计时到期 → 通知上层（仅一次）");
+                    Runnable l = timerExpiredListener;
+                    if (l != null) {
+                        try { l.run(); } catch (Exception ignored) { }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            // 报过一次就不再轮询 —— 到期后不会再有新信息
+            if (!expiryNotified) {
+                main.postDelayed(this, TIMER_EXPIRY_CHECK_MS);
+            }
+        }
+    };
 
     /**
      * 车机那边「时钟格已经是当前状态」的指纹（来自 {@link ClockPlanner.Plan#fingerprint}）。

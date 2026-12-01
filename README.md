@@ -144,6 +144,7 @@ app/src/main/java/com/xigaigai/syncglance/
 | [docs/design.md](docs/design.md) | **设计规格**：屏幕布局、四状态、歌词规则、数据来源、生命周期决策 |
 | [docs/development.md](docs/development.md) | **实现与踩坑**：连接坑、按键去重、ETA 时刻、缓存策略、20+ 条实测教训 |
 | [docs/todo.md](docs/todo.md) | 待办：锁屏界面（Ford 必测项）、VR Help、PRESET 绑定、权限缓存等 |
+| [docs/语音交互设计.md](docs/语音交互设计.md) | **语音**：官方依据、`vrSynonyms`、命令表与说法、倒计时 ChoiceSet、反馈开关 |
 | [docs/device-connection.md](docs/device-connection.md) | 设备型号、adb 路径、安装/调试命令、启动失败对照表 |
 | [docs/连接可靠性排查.md](docs/连接可靠性排查.md) | **连接问题必读**：秒退根因、受控重试、唤醒链路卡口、复测数据 |
 | [docs/连接恢复问题分析.md](docs/连接恢复问题分析.md) | **「上车要手动点查找应用」的根因分析**：SDP 查询窗口 vs Router 进程冷启动的 0.1~0.4 秒差距、7 轮对照实测 |

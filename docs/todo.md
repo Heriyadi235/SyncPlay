@@ -46,6 +46,51 @@
 
 ## 二、待办
 
+### A0 · 计时器与轮询的结构优化（2026-11-30 记录，未做）
+
+**现状**：`StateRenderer` 里有 **3 个彼此独立的轮询**，各管各的启动条件，
+互相不知道对方存在：
+
+| 轮询 | 间隔 | 启动条件 |
+|---|---|---|
+| `positionTicker` | 900ms | `song != null && anyoneWatching()` |
+| `staleWatchdog` | 2s | `nav.hasData()` |
+| `timerExpiryWatchdog` | 500ms | `timerActive && timerRunning && timerCountdown && !expiryNotified` |
+
+**引出的问题**：
+
+1. **`timerRunning` 同时承担两种语义**
+   - 「计时器还在走」（决定要不要轮询）
+   - 「计时器占着屏幕」（决定要不要显示）
+
+   倒计时走完后 `timerRunning` **不会自动变 false**（只有 PAUSE / CLEAR 会置 false）。
+   于是到期后 `timerActive && timerRunning && timerCountdown` 依然全部成立 ——
+   看门狗分不清「还在走」和「走完了但没清」，只能靠 `expiryNotified` 这个额外标记兜住。
+
+2. **`timerActive` 也一样**：到期不清屏是**有意设计**（用户 2026-11-27 决定），
+   所以它必须保持 true；但「占屏」和「该不该轮询」被绑在同一个字段上。
+
+3. **三个轮询各自 `postDelayed` 自己**，没有统一的生命周期管理。
+   新增一个轮询就要再想一遍"什么时候启、什么时候停"，
+   `ensureTickers()` 已经变成三个 if 的堆叠。
+
+**想法**：
+
+- **收口到一处统一调度**：一个 `Ticker` 管理器，注册「任务 + 条件 + 间隔」，
+  由它统一启停、统一在 `ensureTickers()` 里评估
+- **给计时器拆出独立状态**：例如
+  - `timerDisplayed` —— 是否占着屏幕（到期仍为 true）
+  - `timerTicking` —— 是否真的还在走（到期即 false）
+  这样「要不要显示」看前者、「要不要轮询」看后者，互不干扰
+- 「计时器是否在走」与「是否显示在屏幕上」**彻底解耦**之后，
+  到期看门狗可以在 `timerTicking` 变 false 时自然停止，不再需要 `expiryNotified` 兜底
+
+**风险**：这是纯重构，但 `timerRunning` / `timerActive` 被
+`ClockPlanner`、软键高亮、`CommandRouter.handleTimerKey` 多处读取，
+改动前要先把所有读取点列出来，确认语义再动。
+
+---
+
 ### A · 生命周期
 
 #### A1 · 按官方 Must 用 PendingIntent 启动 `SdlService` —— ✅ 已完成（2026-11-29，与官方示例逐句一致）
@@ -372,6 +417,103 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 **影响面**：车机可见（翻页点、页数）；恢复时需上车重验。
 无空格的中文歌词行为不变。
+
+---
+
+## 二·五、可优化的地方（2026-11-30 全项目回顾）
+
+> 按「收益 ÷ 风险」大致排序。**都不是 bug**，是结构/体验上的欠账。
+
+### O1 · 两个巨型文件该拆了
+
+| 文件 | 行数 | 问题 |
+|---|---|---|
+| `display/StateRenderer.java` | ~1840 | 塞了：四状态渲染、歌词分行、软键管理、时钟规划入口、**3 个轮询**、计时器状态机、`DoShow` 构造 |
+| `service/SdlService.java` | ~1770 | 塞了：生命周期、连接管理、**所有 RPC 的构造与下发**、菜单构建、通知、语音、`DoShow` 组装 |
+
+**建议**：
+- `SdlService` 里的 RPC 构造抽成 `RpcFactory`（`doAddCommand` / `doAddSubMenu` /
+  `doSetGlobalProperties` / `doCreateCountdownChoiceSet` / `doPerformInteraction` /
+  `doSpeak` / `doAlert` 全是纯构造，不依赖连接状态）
+- `StateRenderer` 里的「DoShow 组装」（软键 + 显示字段）抽成 `ShowBuilder`
+- 好处：单文件过千行之后，改一处要上下翻几百行，注释已经比代码多了
+
+**风险**：纯搬运，但 `StateRenderer` 是预览器的核心依赖，动完要把预览回归一遍。
+
+### O2 · 「关于」菜单项数会溢出预留区间
+
+`CommandRouter.CMD_ABOUT_MAX = 60`，`isAboutItem()` 用 `n > 0 && n <= 60` 判断。
+目前实际约 11 项，但**版本号/作者/地址变长会折出更多行**。
+若某天超过 60，超出的项会被当成「未知 cmdID」——不会崩，但那几项点了没反应。
+
+**建议**：把 `addAboutField` 的 `nextId` 记到一个字段里，
+`isAboutItem` 改成读这个字段（实际用掉多少就认多少）。
+
+### O3 · 语音反馈的开关状态没有「变更即生效」的提示
+
+设置页切开关只写 `SharedPreferences`，**车机侧**下一次操作才读到。
+功能上没问题（`VoiceFeedback.isSpeakEnabled()` 每次现读），
+但用户在设置页切完没有即时反馈（不会试着喊一句验证）。
+
+**建议**：切开关时在手机上 toast 一句「已关闭语音复述，下次操作生效」。
+低优先级。
+
+### O4 · 主界面状态区仍在用 `StringBuilder` 拼多行
+
+`MainActivity.refreshState()` 拼「连接 / 媒体 / 导航」三行文本。
+之前讨论过要做成 CarPlay 风格的卡片式界面（用户 2026-11-30 提过），
+现在的「导航优先」等新状态也没在手机端体现。
+
+**建议**：这是「界面现代化」的一部分，需要单独立项，不是顺手能改的。
+
+### O5 · `Log2.raw` 会无条件落盘全部 RPC 原文
+
+`Log2.raw("←auth", ...)` / `Log2.rawMsg("←", response)` 这类调用会把
+每条 RPC 的 JSON 原文都写进 `syncplay.log`。
+
+好处是排障时信息全；坏处是**日志 10MB 上限**（`Log2` 里有轮转）
+在导航 + 歌词的场景下消耗很快，把更早的关键日志冲掉。
+
+**建议**：加一个「调试详细日志」开关（默认关），
+关掉时 `raw` 只保留最近 N 次或按 FunctionID 白名单。
+
+### O6 · 缺少单元测试
+
+现在只有 `NeteaseLyricTest`（4 个串烧标题用例）。
+几块**纯逻辑、非常值得测**的地方：
+
+| 地方 | 测什么 |
+|---|---|
+| `ClockPlanner.plan()` | 四种来源的优先级、指纹生成、`songSeekEpoch` 掺入 |
+| `Lrc.paged()` / `SyncLyric.pageAt()` | 长句翻页的时长分配 |
+| `VoiceCommandTable.findDuplicates()` | 说法唯一性（这个已经写好了自检，只差断言） |
+| `SdlService.wrapForMenu()` | 14 半角折行、分隔符断点 |
+| `Romaji` / `Kana` | 假名转写边界 |
+
+这些都不依赖 Android 框架，加测试成本低、收益高（目前全靠实车回归）。
+
+### O7 · `AGENTS.md` 里记的「台架实测：hours 只到 9」
+
+`AGENTS.md` §5 和 §6.6.1 都写了「小时位只到 9，`10` 起 ABORTED」，
+但这条是在**台架**（RPC Builder）测的，不是本车机实车。
+代码里 `ClockRpc.HOURS_MAX = 9` 是按它夹的。
+
+**建议**：实车时试一次 `hours = 10` 的倒计时，确认车机到底是拒还是显示截断。
+如果实车其实能显示 `10:05:00`，就能放开到 59。
+
+### O8 · 预览器与实车的「同一套计算」只在部分环节成立
+
+`docs/design.md` 说预览「复用实车同一套计算函数」。实际：
+- 时钟 ✅ 共用 `ClockPlanner`
+- 歌词分行 ✅ 共用 `computeLyricLines`
+- **软键文案**：预览走 `getSoftKeyTexts()`，实车走 `buildFrame()` 里的同一个方法 ✅
+- **但高亮**：预览读 `frame.softKeyHighlighted`，实车 `doShow` 也是读它 ✅
+
+看起来已经统一了。**但 `ScreenFrame.stamp()` 的去重逻辑**（内容没变就不发 Show）
+只在实车路径生效，预览每次 `markDirty` 都重画 —— 两边节奏不同，
+之前踩过「预览跟得上、实车不动」的坑。
+
+**建议**：暂不动，但要在 `design.md` 里把这个差异写明白。
 
 ---
 

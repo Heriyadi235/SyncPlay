@@ -135,6 +135,9 @@ public final class SyncPlayCore {
             // （高德被关闭时系统不保证回调，只能靠这里兜住）
             renderer.setAmapProbeListener(() -> com.xigaigai.syncglance.nav.AmapLinkClient.probeAndReconnect());
 
+            // 倒计时走完 → 车机弹 Alert（用户 2026-11-30 要求）
+            renderer.setTimerExpiredListener(this::onTimerExpired);
+
             // 数据源：音乐通知 + 高德导航
             NotificationCatcher.setMusicListener(musicListener);
             AmapLinkClient.setNavListener(navListener);
@@ -142,6 +145,35 @@ public final class SyncPlayCore {
 
             Log2.i(TAG, "Core 初始化");
         }
+    }
+
+    /**
+     * 倒计时到期：在车机上弹一条 Alert。
+     *
+     * <h3>为什么用 Alert 而不是 Speak</h3>
+     * Alert 自带系统提示音（{@code playTone} 默认 true），比语音播报短促、
+     * 不打断音乐，开车时更容易被注意到（用户 2026-11-30 决定）。
+     *
+     * <h3>不受「屏幕提示」开关控制</h3>
+     * 那个开关管的是「操作确认提示」，而到期提醒是用户明确要求的独立行为，
+     * 两者性质不同（用户明确要求不受开关控制）。
+     *
+     * <h3>车机没连怎么办</h3>
+     * 什么都不做。Alert 只能用 LIMITED / FULL 发，BACKGROUND / NONE 下会被拒 ——
+     * 与其白发一条换一条警告日志，不如直接跳过。
+     */
+    private void onTimerExpired() {
+        StateRenderer.Sender s = sender;
+        if (s == null) {
+            Log2.i(TAG, "倒计时到期，但车机未连接，不弹提示");
+            return;
+        }
+        com.smartdevicelink.proxy.rpc.Alert a = new com.smartdevicelink.proxy.rpc.Alert();
+        a.setAlertText1("倒计时结束");
+        a.setDuration(5000);        // 文档 §6.9：3000~10000ms，省略默认 5000
+        // playTone 保持默认 true —— 用户明确要 Alert 自带的提示音
+        Log2.i(TAG, "倒计时到期 → Alert「倒计时结束」");
+        s.send(a);
     }
 
     // ---------------- 连接层挂钩 ----------------
