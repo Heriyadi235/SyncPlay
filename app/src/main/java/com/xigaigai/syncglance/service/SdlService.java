@@ -1196,6 +1196,7 @@ public class SdlService extends Service {
         String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
         int code = com.xigaigai.syncglance.util.AppInfo.versionCode(this);
 
+        aboutBlankSeq = 0;      // 占位序号每次重建都从头数
         int nextId = CommandRouter.CMD_ABOUT_BASE + 1;
         nextId = addAboutField(nextId, "版本", ver + "（构建 " + code + "）");
         nextId = addAboutField(nextId, "作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
@@ -1227,7 +1228,12 @@ public class SdlService extends Service {
         java.util.List<String> lines = new java.util.ArrayList<>();
         lines.add(label);
         lines.addAll(wrapForMenu(value));
-        while (lines.size() % MENU_PAGE_LINES != 0) lines.add(BLANK_MENU_LINE);
+
+        // 补齐到整页；每条的 menuName 必须唯一，否则车机会把同名项合并掉
+        while (lines.size() % MENU_PAGE_LINES != 0) {
+            aboutBlankSeq++;
+            lines.add(blankMenuLine(aboutBlankSeq));
+        }
 
         int id = startId;
         for (String line : lines) {
@@ -1248,12 +1254,21 @@ public class SdlService extends Service {
     private static final int MENU_PAGE_LINES = 4;
 
     /**
-     * 补齐用的占位菜单项。
+     * 补齐到整页用的占位串：第 n 个占位就是 <b>n 个半角空格</b>。
      *
-     * <p>原来是单个半角空格，车机上肉眼分辨不出「是空行还是菜单没刷新」，
-     * 换成四个下划线 —— 能一眼看出这一页被补齐了、下一页从哪开始（2026-12-01 用户要求试）。</p>
+     * <p>⚠️ <b>menuName 在车机上必须唯一</b>（2026-12-01 实测）：同名项只会显示一条，
+     * 之前所有占位都用同一个 `____`（或同一个空格）时，车机只认一条。</p>
+     *
+     * <p>用「空格数递增」既保证名字各不相同，视觉上又仍然是一行空白。</p>
      */
-    private static final String BLANK_MENU_LINE = "____";
+    private static String blankMenuLine(int seq) {
+        StringBuilder sb = new StringBuilder(seq);
+        for (int i = 0; i < seq; i++) sb.append(' ');
+        return sb.toString();
+    }
+
+    /** 占位项的全局序号，每次 buildMenus 从 1 重新开始 */
+    private int aboutBlankSeq = 0;
 
     /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
     private static final int MENU_LINE_HALF = 14;
