@@ -1254,25 +1254,25 @@ public class SdlService extends Service {
     private static final int MENU_PAGE_LINES = 4;
 
     /**
-     * 补齐到整页用的占位串：<b>20 个空格 + 序号</b>。
+     * 补齐到整页用的占位串：<b>{@code -} + 20 个空格 + 序号</b>。
      *
-     * <p>两个约束一起满足：</p>
-     * <ul>
-     *   <li><b>menuName 必须唯一</b> —— 同名项车机只保留一条（2026-12-01 实测）</li>
-     *   <li><b>不能是纯空白</b> —— 纯空格会被车机 trim 成空串，
-     *       直接 {@code REJECTED: Provided menu text is invalid.}
-     *       带上序号后它不是空白串，能通过校验</li>
-     * </ul>
+     * <p>这是三次实测后剩下的唯一可行形状（2026-12-01）：</p>
+     * <pre>
+     *   " "              → REJECTED Provided menu text is invalid.（纯空白）
+     *   "      …     1"  → REJECTED（以空白开头也不行）
+     *   "____"           → SUCCESS，但同名被车机合并成一条
+     * </pre>
      *
-     * <p>20 个空格本身就超过一行宽度（7 汉字 / 14 半角），
-     * 序号被挤到屏幕外看不见 —— 车机上就是一行干净的空白。</p>
+     * <p>所以必须<b>可见字符开头</b>（{@code -}）保证能过校验，
+     * 再用 20 个空格把序号推到一屏之外 —— 车机上看起来就只有一个短横线。
+     * 序号负责让 menuName 唯一，避免被去重。</p>
      */
     private static String blankMenuLine(int seq) {
         return BLANK_MENU_LINE_PREFIX + seq;
     }
 
-    /** 占位前缀：20 个空格（超过一行宽度，用来把序号藏到屏幕外） */
-    private static final String BLANK_MENU_LINE_PREFIX = " ".repeat(20);
+    /** 占位前缀：一个短横线 + 20 个空格（短横线过校验，空格把序号推出屏幕） */
+    private static final String BLANK_MENU_LINE_PREFIX = "-" + " ".repeat(20);
 
     /** 占位项的全局序号，每次 buildMenus 从 1 重新开始 */
     private int aboutBlankSeq = 0;
