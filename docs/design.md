@@ -688,7 +688,7 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 
 **三条铁律**：
 
-1. **「暂停」只给音乐用**（用户 2026-11-30 明确）。计时器一律带「计时」二字
+1. **「暂停」只给音乐用**。计时器一律带「计时」二字
 2. **说法必须全局唯一** —— 重复会被车机判 `DUPLICATE_NAME`，实车上只表现为
    「这条命令没反应」，极难排查。`VoiceCommandTable.findDuplicates()` 会在启动时自检并打日志
 3. **避开车机全局 VR 命令**（文档 §4.1.3.1）：`Phone / Navigation / Cancel / Help /
