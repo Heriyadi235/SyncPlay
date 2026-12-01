@@ -882,10 +882,28 @@ public class SdlService extends Service {
         sendRpc(c);
     }
 
-    /** AddCommand */
-    public void doAddCommand(int cmdId, String menuName, String vrCommand, Integer parentId) {
+    /**
+     * AddCommand。
+     *
+     * @param cmdId 命令 ID；传 <b>null</b> 表示「纯展示菜单项」——
+     *              此时发出去的 JSON 里 {@code cmdID} 是<b>空字符串</b>
+     *              （{@code "cmdID": ""}），用于测试车机对空 cmdID 的处理
+     *              （2026-11-30 用户要求）。
+     */
+    public void doAddCommand(Integer cmdId, String menuName, String vrCommand, Integer parentId) {
         AddCommand c = new AddCommand();
-        c.setCmdID(cmdId);
+        if (cmdId != null) {
+            c.setCmdID(cmdId);
+        } else {
+            /*
+             * ★ 注意这里不是「不设字段」，而是显式塞一个空字符串。
+             *
+             *   setCmdID 的类型是 Integer，塞不进 ""，所以绕过它直接写 parameters
+             *   （序列化就是把 parameters 转 JSON）。车机收到的是非法协议数据 ——
+             *   这正是要测的行为，日志 raw 里能看到实际发出的 JSON。
+             */
+            c.setParameters(AddCommand.KEY_CMD_ID, "");
+        }
 
         MenuParams mp = new MenuParams();
         mp.setMenuName(menuName);
@@ -893,7 +911,7 @@ public class SdlService extends Service {
         c.setMenuParams(mp);
 
         Vector<String> vr = new Vector<>();
-        vr.add(menuName);      // vrCommands 不能是空串，用菜单名兜底
+        vr.add(vrCommand != null ? vrCommand : menuName);   // vrCommands 不能是空串
         c.setVrCommands(vr);
 
         c.setCorrelationID(nextCorr());
@@ -938,22 +956,79 @@ public class SdlService extends Service {
         doAddCommand(CommandRouter.CMD_TIMER_CLEAR, "清零", "计时清零", CommandRouter.MENU_TIMER);
 
         /*
-         * 关于：每个子项就是一行字段，信息全写在菜单名里，点它不发任何 RPC
-         * （Alert 只留给版本号彩蛋）。菜单名不手工折行 —— 车机自己会处理宽度。
+         * 关于：字段名单独占一行，值按「每行 7 汉字 = 14 半角」手工折行，
+         * 每一项都是一条独立的菜单项。
+         *
+         * ★ cmdID 故意**不设**（null）：这些项纯展示、不需要命令。
+         *   这里同时也在测车机行为 —— 收到不带 cmdID 的 AddCommand 时它会怎么处理
+         *   （序列化后 JSON 里根本没有 cmdID 字段；如果车机要的是空字符串，
+         *   那属于非法协议数据，得另想办法伪造，见回复说明）。
          */
         String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
-        doAddCommand(CommandRouter.CMD_ABOUT_VERSION,
-                "版本 " + ver, "版本", CommandRouter.MENU_ABOUT);
-        doAddCommand(CommandRouter.CMD_ABOUT_AUTHOR,
-                "作者 " + com.xigaigai.syncglance.util.AppInfo.AUTHOR,
-                "作者", CommandRouter.MENU_ABOUT);
-        doAddCommand(CommandRouter.CMD_ABOUT_SOURCE,
-                com.xigaigai.syncglance.util.AppInfo.SOURCE, "开源地址", CommandRouter.MENU_ABOUT);
-        doAddCommand(CommandRouter.CMD_ABOUT_LICENSE,
-                "开源协议 " + com.xigaigai.syncglance.util.AppInfo.LICENSE,
-                "开源协议", CommandRouter.MENU_ABOUT);
+        int code = com.xigaigai.syncglance.util.AppInfo.versionCode(this);
 
-        Log2.i(TAG, "菜单 4 父 + 16 子");
+        int aboutItems = 0;
+        aboutItems += addAboutField("版本", ver + "（构建 " + code + "）");
+        aboutItems += addAboutField("作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
+        aboutItems += addAboutField("开源地址", com.xigaigai.syncglance.util.AppInfo.SOURCE);
+        aboutItems += addAboutField("开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
+
+        Log2.i(TAG, "菜单 4 父 + " + (12 + aboutItems) + " 子（其中关于 " + aboutItems + " 项无 cmdID）");
+    }
+
+    /**
+     * 往「关于」父菜单里加一个字段：<b>字段名单独一项</b>，值按 7 汉字/行折成若干项。
+     *
+     * @return 一共加了几项
+     */
+    private int addAboutField(String label, String value) {
+        doAddCommand(null, label, label, CommandRouter.MENU_ABOUT);
+        int n = 1;
+        for (String line : wrapForMenu(value)) {
+            doAddCommand(null, line, line, CommandRouter.MENU_ABOUT);
+            n++;
+        }
+        return n;
+    }
+
+    /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
+    private static final int MENU_LINE_HALF = 14;
+
+    /**
+     * 按车机菜单宽度折行。
+     *
+     * <p>优先在空格 / `/` / `,` 处断开，避免把单词或网址切得莫名其妙；
+     * 没有可断点时才硬切（比如一长串没有分隔符的域名）。</p>
+     */
+    private static java.util.List<String> wrapForMenu(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String rest = text == null ? "" : text.trim();
+
+        while (!rest.isEmpty()) {
+            int used = 0;
+            int cut = 0;
+            int lastBreak = -1;
+
+            for (int i = 0; i < rest.length(); i++) {
+                char c = rest.charAt(i);
+                int w = c < 0x80 ? 1 : 2;
+                if (used + w > MENU_LINE_HALF) break;
+                used += w;
+                cut = i + 1;
+                if (c == ' ' || c == '/' || c == ',' || c == '·') lastBreak = i;
+            }
+            if (cut == 0) cut = 1;
+
+            int take = cut;
+            if (cut < rest.length() && lastBreak > 0 && lastBreak + 1 < cut) {
+                take = lastBreak + 1;          // 断在分隔符之后
+            }
+
+            String line = rest.substring(0, take).trim();
+            if (!line.isEmpty()) out.add(line);
+            rest = rest.substring(take).trim();
+        }
+        return out;
     }
 
     /**
