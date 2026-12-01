@@ -1216,20 +1216,44 @@ public class SdlService extends Service {
     /**
      * 往「关于」父菜单里加一个字段：<b>字段名单独一项</b>，值按 7 汉字/行折成若干项。
      *
+     * <p>★ 一组正好占满<b>一页</b>（{@link #MENU_PAGE_LINES} 行）：字段名 + 折行值
+     * 不够一页时用空白项补齐，这样下一组一定从新的一页开始，
+     * 不会出现「作者的第二行跟开源的字段名挤在同一屏」。</p>
+     *
      * @param startId 这一组的起始 cmdID
      * @return 下一个可用 cmdID
      */
     private int addAboutField(int startId, String label, String value) {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        lines.add(label);
+        lines.addAll(wrapForMenu(value));
+        while (lines.size() % MENU_PAGE_LINES != 0) lines.add(BLANK_MENU_LINE);
+
         int id = startId;
-        // ★ 不注册语音：版本号/作者/地址/协议这些纯展示项，
-        //   注册成语音命令只会白占说法、还容易跟别的东西撞车。
-        //   文档 §6.5：没有 vrCommands 的命令语音不可达，菜单仍可点。
-        doAddCommandMenuOnly(id++, label, CommandRouter.MENU_ABOUT);
-        for (String line : wrapForMenu(value)) {
+        for (String line : lines) {
+            // ★ 不注册语音：版本号/作者/地址/协议这些纯展示项，
+            //   注册成语音命令只会白占说法、还容易跟别的东西撞车。
+            //   文档 §6.5：没有 vrCommands 的命令语音不可达，菜单仍可点。
             doAddCommandMenuOnly(id++, line, CommandRouter.MENU_ABOUT);
         }
         return id;
     }
+
+    /**
+     * 车机菜单每页几行。
+     *
+     * <p>实车按 4 行一页翻（用户 2026-12-01 确认）。「关于」的每个字段组都补齐到这个
+     * 行数，保证一组独占一页。</p>
+     */
+    private static final int MENU_PAGE_LINES = 4;
+
+    /**
+     * 补齐用的空白菜单项。
+     *
+     * <p>用一个半角空格：菜单名不能为空串（协议要求非空），空格能让车机画出一行空白，
+     * 视觉上就是「这组到此结束、下面是下一页」。</p>
+     */
+    private static final String BLANK_MENU_LINE = " ";
 
     /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
     private static final int MENU_LINE_HALF = 14;

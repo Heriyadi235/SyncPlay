@@ -18,8 +18,8 @@ android {
         // sdl_android 5.7.0 起修好了「动态注册广播的 export 标记」(PR #1858)
         // 和「Android 14 前台服务类型」(PR #1860)，升到 5.8.0 后可以正常提到 35。
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
     }
 
     buildTypes {
