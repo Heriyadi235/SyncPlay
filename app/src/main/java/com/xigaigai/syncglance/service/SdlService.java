@@ -1254,18 +1254,24 @@ public class SdlService extends Service {
     private static final int MENU_PAGE_LINES = 4;
 
     /**
-     * 补齐到整页用的占位串：第 n 个占位就是 <b>n 个半角空格</b>。
+     * 补齐到整页用的占位串：<b>20 个下划线 + 序号</b>。
      *
-     * <p>⚠️ <b>menuName 在车机上必须唯一</b>（2026-12-01 实测）：同名项只会显示一条，
-     * 之前所有占位都用同一个 `____`（或同一个空格）时，车机只认一条。</p>
+     * <p>两个约束一起满足：</p>
+     * <ul>
+     *   <li><b>menuName 必须唯一</b> —— 同名项车机只保留一条（2026-12-01 实测）</li>
+     *   <li><b>不能是空白</b> —— 纯空格会被车机 trim 成空串，
+     *       直接 {@code REJECTED: Provided menu text is invalid.}</li>
+     * </ul>
      *
-     * <p>用「空格数递增」既保证名字各不相同，视觉上又仍然是一行空白。</p>
+     * <p>20 个下划线本身超过一行的宽度（7 汉字 / 14 半角），
+     * 所以序号被挤到屏幕外看不见 —— 车机上就是一行干净的下划线。</p>
      */
     private static String blankMenuLine(int seq) {
-        StringBuilder sb = new StringBuilder(seq);
-        for (int i = 0; i < seq; i++) sb.append(' ');
-        return sb.toString();
+        return BLANK_MENU_LINE_PREFIX + seq;
     }
+
+    /** 占位前缀：20 个下划线（超过一行宽度，用来把序号藏到屏幕外） */
+    private static final String BLANK_MENU_LINE_PREFIX = "_".repeat(20);
 
     /** 占位项的全局序号，每次 buildMenus 从 1 重新开始 */
     private int aboutBlankSeq = 0;
