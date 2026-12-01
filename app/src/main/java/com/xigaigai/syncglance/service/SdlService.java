@@ -1248,12 +1248,12 @@ public class SdlService extends Service {
     private static final int MENU_PAGE_LINES = 4;
 
     /**
-     * 补齐用的空白菜单项。
+     * 补齐用的占位菜单项。
      *
-     * <p>用一个半角空格：菜单名不能为空串（协议要求非空），空格能让车机画出一行空白，
-     * 视觉上就是「这组到此结束、下面是下一页」。</p>
+     * <p>原来是单个半角空格，车机上肉眼分辨不出「是空行还是菜单没刷新」，
+     * 换成四个下划线 —— 能一眼看出这一页被补齐了、下一页从哪开始（2026-12-01 用户要求试）。</p>
      */
-    private static final String BLANK_MENU_LINE = " ";
+    private static final String BLANK_MENU_LINE = "____";
 
     /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
     private static final int MENU_LINE_HALF = 14;
