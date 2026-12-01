@@ -134,6 +134,9 @@ public class StateRenderer {
     /** 基础软键数：播放/暂停、占位 -、计时。**不能少于这个数** */
     public static final int SOFT_KEY_DEFAULT = 3;
 
+    /** 第 1 格是「播放/暂停」键（下标 0）。暂停态时高亮 */
+    public static final int PLAY_KEY_INDEX = 0;
+
     /** 第 3 格固定是「计时」键（下标 2） */
     public static final int TIMER_KEY_INDEX = 2;
 
@@ -253,14 +256,23 @@ public class StateRenderer {
      *
      * <h3>谁该亮</h3>
      * <ul>
+     *   <li>格 1「播放/暂停」：<b>歌曲处于暂停态</b>时亮 ——
+     *       用高亮提示"这一格现在按下去是继续播放"</li>
      *   <li>格 3「计时」：时钟格此刻显示的就是计时器时间（见 {@link #isTimerOccupyingClock()}）</li>
      *   <li>格 2「导航」：<b>混合模式 + 导航优先开</b> 时才亮。
-     *       非混合模式下该格是占位 {@code -}，不亮。</li>
+     *       非混合模式该格是占位 {@code -}，不亮。</li>
      * </ul>
+     *
+     * <p>三格有可能同时亮（暂停 + 导航优先 + 计时器），规格上允许，实车会怎样待验证。</p>
      */
     public boolean[] softKeyHighlights() {
         int n = Math.max(0, softKeyCount);
         boolean[] out = new boolean[n];
+
+        // 格 1「播放/暂停」：暂停态时高亮（提示"按下去是继续播放"）
+        if (PLAY_KEY_INDEX < n && isSongPaused()) {
+            out[PLAY_KEY_INDEX] = true;
+        }
 
         // 格 2「导航」：只有混合模式且导航优先开着才高亮
         if (NAV_KEY_INDEX < n) {
@@ -1338,6 +1350,20 @@ public class StateRenderer {
     /** 当前是否在播放（软键文字用） */
     private boolean playingNow() {
         return song != null && song.playing;
+    }
+
+    /**
+     * 歌曲是否处于<b>暂停</b>态（软键高亮用）。
+     *
+     * <p>要求「有歌」且「没在播」—— 没有歌的时候不算暂停，
+     * 否则欢迎页上第 1 格会莫名其妙一直亮着。</p>
+     *
+     * <p>⚠️ 只看 {@code song.playing}，<b>不</b>看 {@code songVisible()} 的抑制标记：
+     * 刚连上车机时车机会先显示欢迎页（见 {@code suppressPausedSong}），
+     * 可底栏那格软键的文字仍会显示「播放」，高亮逻辑要和文字保持一致。</p>
+     */
+    private boolean isSongPaused() {
+        return song != null && song.hasData() && !song.playing;
     }
 
     // ---------------- 计时器 / 播放时间 ----------------
