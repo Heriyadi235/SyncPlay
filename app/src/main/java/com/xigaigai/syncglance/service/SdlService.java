@@ -1254,24 +1254,25 @@ public class SdlService extends Service {
     private static final int MENU_PAGE_LINES = 4;
 
     /**
-     * 补齐到整页用的占位串：<b>20 个下划线 + 序号</b>。
+     * 补齐到整页用的占位串：<b>20 个空格 + 序号</b>。
      *
      * <p>两个约束一起满足：</p>
      * <ul>
      *   <li><b>menuName 必须唯一</b> —— 同名项车机只保留一条（2026-12-01 实测）</li>
-     *   <li><b>不能是空白</b> —— 纯空格会被车机 trim 成空串，
-     *       直接 {@code REJECTED: Provided menu text is invalid.}</li>
+     *   <li><b>不能是纯空白</b> —— 纯空格会被车机 trim 成空串，
+     *       直接 {@code REJECTED: Provided menu text is invalid.}
+     *       带上序号后它不是空白串，能通过校验</li>
      * </ul>
      *
-     * <p>20 个下划线本身超过一行的宽度（7 汉字 / 14 半角），
-     * 所以序号被挤到屏幕外看不见 —— 车机上就是一行干净的下划线。</p>
+     * <p>20 个空格本身就超过一行宽度（7 汉字 / 14 半角），
+     * 序号被挤到屏幕外看不见 —— 车机上就是一行干净的空白。</p>
      */
     private static String blankMenuLine(int seq) {
         return BLANK_MENU_LINE_PREFIX + seq;
     }
 
-    /** 占位前缀：20 个下划线（超过一行宽度，用来把序号藏到屏幕外） */
-    private static final String BLANK_MENU_LINE_PREFIX = "_".repeat(20);
+    /** 占位前缀：20 个空格（超过一行宽度，用来把序号藏到屏幕外） */
+    private static final String BLANK_MENU_LINE_PREFIX = " ".repeat(20);
 
     /** 占位项的全局序号，每次 buildMenus 从 1 重新开始 */
     private int aboutBlankSeq = 0;
