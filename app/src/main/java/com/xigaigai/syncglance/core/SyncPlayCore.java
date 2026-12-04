@@ -391,6 +391,23 @@ public final class SyncPlayCore {
      */
     public void pushClockForce() {
         Log2.i(TAG, "强制重推时钟（回到 FULL / 重连）");
+        /*
+         * ★ 先判计时器是否「过期」。
+         *
+         *   本方法的语义是「跨失焦存活」：车机在 HMI 掉级时会丢掉那块表，
+         *   回到 FULL 时按本地状态重投。但 App 进程可能一活好几天
+         *   （前台服务 + 通知常驻），于是「昨晚随手按了一下的正计时」也一直算「有效」。
+         *
+         *   实车踩过（2026-11-30）：昨晚 23:00:49 按了一次「计时」键，之后没清零；
+         *   今天 20:13 连车机 → 这里重投 → 读数已经 21:13:00
+         *   （还被 ClockRpc 夹成 9:59:59），车机上凭空冒出一块表。
+         *
+         *   超过保鲜期（12 小时）就当作早已作废：清掉本地状态、不恢复，
+         *   让时钟格正常回落 ETA / 播放时间。
+         */
+        if (renderer.discardTimerIfStale()) {
+            Log2.i(TAG, "计时器已过期，本次不恢复（时钟格将回落 ETA / 播放时间）");
+        }
         refreshPositionBeforeClock();
         pushClock(true);
     }

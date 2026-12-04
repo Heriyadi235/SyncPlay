@@ -1392,6 +1392,33 @@ public class StateRenderer {
     private volatile boolean timerCountdown = false;
     private volatile long timerPausedAt = 0;
 
+    /**
+     * 用户最后一次操作计时器的时刻（开始 / 暂停 / 继续）。
+     *
+     * <p>用途：连回车机时判断这块表还值不值得恢复 —— 见 {@link #discardTimerIfStale()}。</p>
+     */
+    private volatile long timerLastTouchedMs = 0;
+
+    /**
+     * 计时器「保鲜期」：超过这么久没被用户碰过，连回车机时就当作早已作废。
+     *
+     * <h3>为什么需要它</h3>
+     * {@code pushClockForce()} 的设计是「跨失焦存活」：掉出 {@code HMI_FULL} 时车机会
+     * 丢掉那块表，回 FULL 时按本地状态重投。但 App 进程可能一活好几天
+     * （前台服务 + 通知常驻），于是「昨晚随手按了一下的正计时」也一直算「有效」。
+     *
+     * <p>实车踩过（2026-11-30）：昨晚 23:00:49 按了一次「计时」键开始正计时，
+     * 之后没清零；今天 20:13 连车机 → {@code pushClockForce()} 重投 →
+     * 读数已经 21:13:00（还被 {@code ClockRpc} 夹成 9:59:59），车机上凭空冒出一块表。</p>
+     *
+     * <h3>为什么是 12 小时</h3>
+     * 够覆盖「跑一整天导航 / 长途」和「手机放一夜再上车」；
+     * 又能挡掉「隔天连车机时莫名其妙多出一块表」。用户 2026-11-30 定的值。
+     *
+     * <p>注意：它<b>只作用于恢复路径</b>，不影响一块正在显示的计时器（跑多久都不会被踢掉）。</p>
+     */
+    public static final long TIMER_FRESH_WINDOW_MS = 12 * 60 * 60 * 1000L;
+
     public boolean isTimerRunning() { return timerRunning; }
 
     /** 计时器是否还「占着」屏幕（含暂停态） */
@@ -1485,9 +1512,15 @@ public class StateRenderer {
                 timerPausedAt = 0;
                 timerRunning = false;
                 timerActive = false;         // ★ 只有清零才真正释放屏幕
+                timerLastTouchedMs = 0;
                 // 清零后允许下一次到期再提醒
                 expiryNotified = false;
                 break;
+        }
+
+        // 用户碰过计时器 → 刷新保鲜期（PAUSE/RESUME 的无效守卫已在上面 return，不影响）
+        if (!"CLEAR".equals(mode)) {
+            timerLastTouchedMs = System.currentTimeMillis();
         }
 
         /*
@@ -1503,6 +1536,33 @@ public class StateRenderer {
          */
         lastClockFingerprint = null;
         markDirty("timerState");
+    }
+
+    /**
+     * 恢复前调用：这块表太久没被用户碰过就丢掉。
+     *
+     * <p>只在「连回车机」的路径上调用（{@code SyncPlayCore.pushClockForce()}），
+     * 不影响一块本来就在显示、正在走的计时器 —— 那种情况车机那边有表，
+     * 读数也对，没必要因为「跑了 13 小时」把它踢掉。</p>
+     *
+     * <p>判定依据是 {@link #timerLastTouchedMs}（用户最后一次操作计时器的时刻），
+     * 兼容老状态：它为空时退回 `timerStartMillis`。</p>
+     *
+     * @return true = 已过期，并且已经把本地状态清掉了
+     */
+    public boolean discardTimerIfStale() {
+        if (!timerActive) return false;
+
+        long touched = timerLastTouchedMs > 0 ? timerLastTouchedMs : timerStartMillis;
+        if (touched <= 0) return false;
+
+        long age = System.currentTimeMillis() - touched;
+        if (age <= TIMER_FRESH_WINDOW_MS) return false;
+
+        Log2.i(TAG, "计时器已过期（距上次操作 " + (age / 3_600_000L) + " 小时 > "
+                + (TIMER_FRESH_WINDOW_MS / 3_600_000L) + " 小时），放弃恢复并清除本地状态");
+        setTimerState(0, 0, 0, "CLEAR");
+        return true;
     }
 
     /**
