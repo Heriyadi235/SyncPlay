@@ -313,8 +313,20 @@ Router 的  scn=16              车机连 16 → SDL Enabled ✅
 
 **B 与 A2 的关系**：两者用的是同一段
 `startForegroundService(SdlRouterService + FOREGROUND_EXTRA)` 代码，只是触发时机不同
-—— A2 在 `ACL_CONNECTED` 时，B 在 app 启动时。哪天决定在应用层动手，
-**A2 和 B 一起做，偏离只记一笔**，不必记两笔。
+—— A2 在 `ACL_CONNECTED` 时，B 在 app 启动时。两条路径分开验证，先排查 A4。
+
+#### A4 · 避免主动探测占用车机首次「查找应用」连接（待修复）
+
+**2026-12-13 台架复现**：强停 AppLinkPro 并重装 SyncPlay，确认 AppLinkPro 仍处于停止状态。
+第一次查找失败，第二次手动查找成功。单独运行 SyncGlance 也会复现。
+
+- 主进程调用 `queryForConnectedService` 后出现 `SdlListener: No supplied bluetooth device`，随后开始临时监听。
+- 首次查找时，主进程记录 `Saving connected status`，连接建立约 84 ms 后主动关闭连接和监听。约 386 ms 后正式 Router 才开始监听另一通道。
+- 第二次查找触发 `SDL Enabled`，随后应用注册成功。此次证据仅覆盖主动探测路径，车辆断电重连另测。
+
+- [ ] 核对 SDL 5.8.0 中 `queryForConnectedService`、`wakeUpRouterService` 和 `SdlDeviceListener` 的分支条件，优先找能避免临时监听的公开接口。必要时评估先启动 Router、确认监听就绪后再探测。
+- [ ] 单应用复测重装后首次查找。按进程和 RFCOMM 通道核对，确认主进程未抢先接收连接，首次查找直接连到正式 Router 并完成注册，无需再点一次。
+- [ ] 分别回归 AppLinkPro 共存、Router 已运行和车辆断电重连场景，确认已有连接和多应用共享不受影响。
 
 ---
 
