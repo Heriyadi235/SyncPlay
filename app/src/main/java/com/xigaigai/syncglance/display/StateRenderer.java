@@ -1152,12 +1152,13 @@ public class StateRenderer {
         }
     }
 
-    /** 每轮首帧停两个心跳，末尾留两个半角空格，按完整字符向左滚动。 */
+    /** 每轮首帧停两个心跳，之后每个心跳左移两个完整字符，末尾留两个半角空格。 */
     static String trackWindow(String title, int units, int step) {
         if (Lrc.widthOf(title) <= units) return title;
         String loop = title + "  ";
-        int phase = Math.floorMod(step, loop.codePointCount(0, loop.length()) + 1);
-        int start = loop.offsetByCodePoints(0, Math.max(0, phase - 1));
+        int frames = (loop.codePointCount(0, loop.length()) + 1) / 2;
+        int phase = Math.floorMod(step, frames + 1);
+        int start = loop.offsetByCodePoints(0, Math.max(0, phase - 1) * 2);
         String text = loop + title;
         int end = start;
         while (end < text.length()) {

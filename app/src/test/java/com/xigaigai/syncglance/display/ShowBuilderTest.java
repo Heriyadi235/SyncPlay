@@ -9,19 +9,24 @@ public class ShowBuilderTest {
         String title = "爱在深秋";
         assertEquals("爱在深", StateRenderer.trackWindow(title, 6, 0));
         assertEquals("爱在深", StateRenderer.trackWindow(title, 6, 1));
-        assertEquals("在深秋", StateRenderer.trackWindow(title, 6, 2));
-        assertEquals("秋  爱", StateRenderer.trackWindow(title, 6, 4));
-        assertEquals("爱在深", StateRenderer.trackWindow(title, 6, 7));
+        assertEquals("深秋  ", StateRenderer.trackWindow(title, 6, 2));
+        assertEquals("  爱在", StateRenderer.trackWindow(title, 6, 3));
+        assertEquals("爱在深", StateRenderer.trackWindow(title, 6, 4));
+    }
+
+    @Test public void oddLengthTrackShowsLastCharacterBeforeWrapping() {
+        assertEquals("人  最", StateRenderer.trackWindow("最熟悉的人", 6, 3));
+        assertEquals("最熟悉", StateRenderer.trackWindow("最熟悉的人", 6, 5));
     }
 
     @Test public void trackWidthCanChangeWithoutChangingTitle() {
         assertEquals("ABC中", StateRenderer.trackWindow("ABC中文", 6, 0));
         assertEquals("ABC中文", StateRenderer.trackWindow("ABC中文", 8, 3));
-        assertEquals("BCDE", StateRenderer.trackWindow("ABCDEFG", 4, 2));
+        assertEquals("CDEF", StateRenderer.trackWindow("ABCDEFG", 4, 2));
         ScreenFrame next = frame();
         next.mediaTrack = StateRenderer.trackWindow("ABCDEFG", 6, 2);
         Show show = ShowBuilder.changes(frame(), next);
-        assertEquals("BCDEFG", show.getMediaTrack());
+        assertEquals("CDEFG ", show.getMediaTrack());
         assertNull(show.getMainField1());
         assertNull(show.getSoftButtons());
     }
