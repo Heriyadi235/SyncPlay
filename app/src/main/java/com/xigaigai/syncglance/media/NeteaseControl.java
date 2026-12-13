@@ -104,12 +104,15 @@ public final class NeteaseControl {
         sendMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE);
     }
 
-    /** 播放/暂停切换 */
-    public static void toggle(Context ctx) {
-        boolean playing = NotificationCatcher.isCurrentlyPlaying();
-        boolean ok = playing ? transport().pause() : transport().play();
-        if (ok) return;
+    /** 返回与本次控制一致的语音反馈，系统切换键无法预知方向。 */
+    public static String toggle(Context ctx) {
+        Transport target = transport();
+        NotificationCatcher.Playback state = NotificationCatcher.playbackOf(target.mc);
+        Log2.i(TAG, "切换前的会话状态 " + state);
+        if (state == NotificationCatcher.Playback.PLAYING && target.pause()) return "已暂停";
+        if (state == NotificationCatcher.Playback.PAUSED && target.play()) return "开始播放";
         sendMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        return "切换播放状态";
     }
 
     public static void next(Context ctx) {

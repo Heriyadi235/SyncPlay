@@ -98,14 +98,8 @@ public final class CommandRouter {
                 break;
             case CMD_PLAY_PAUSE:
                 Log2.i(TAG, "音乐：播放暂停");
-                /*
-                 * 复述要说对方向：这时候还没切，先看当前是不是在播。
-                 * 正在播 → 这次是暂停；否则 → 这次是播放。
-                 */
-                boolean wasPlaying = com.xigaigai.syncglance.service.NotificationCatcher
-                        .isCurrentlyPlaying();
-                com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
-                if (voice) feedback(svc, wasPlaying ? "已暂停" : "开始播放");
+                String action = com.xigaigai.syncglance.media.NeteaseControl.toggle(svc);
+                if (voice) feedback(svc, action);
                 break;
             case CMD_SHOW_LYRIC:
                 Log2.i(TAG, "音乐：显示歌词");

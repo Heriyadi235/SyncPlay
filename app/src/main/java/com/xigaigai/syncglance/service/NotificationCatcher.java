@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Bundle;
@@ -59,7 +60,7 @@ public class NotificationCatcher extends NotificationListenerService {
         void onMusicGone();
     }
 
-    private static NotificationCatcher instance;
+    private static volatile NotificationCatcher instance;
     private static MusicListener musicListener;
 
     /** 最近一次抓到的播放状态（供外部判断是否真需要发播放键） */
@@ -89,6 +90,8 @@ public class NotificationCatcher extends NotificationListenerService {
     private MediaSessionManager sessionMgr;
     private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
     private volatile MediaController boundController;
+    private volatile MediaSession.Token displayedToken;
+    private String displayedNotificationKey;
     private MediaController.Callback controllerCallback;
     /** 「暂无活跃媒体会话」只报一次，别每轮都刷 */
     private boolean warnedNoSession = false;
@@ -141,31 +144,46 @@ public class NotificationCatcher extends NotificationListenerService {
         try {
             StatusBarNotification[] list = getActiveNotifications();
             if (list == null) return null;
-            for (StatusBarNotification sbn : list) {
-                if (!matches(sbn.getPackageName(), KNOWN_MUSIC)) continue;
-                Notification n = sbn.getNotification();
-                if (n == null || n.extras == null) continue;
-
-                Object obj = n.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
-                if (!(obj instanceof android.media.session.MediaSession.Token)) continue;
-
-                NowPlaying x = nowPlayingFrom(new MediaController(this,
-                        (android.media.session.MediaSession.Token) obj));
-                if (x != null) return x;
-            }
+            return nowPlayingFrom(pickNotification(list, null, null));
         } catch (Exception e) {
             warnSessionError("poll(notif)", e);
         }
         return null;
     }
 
-    /**
-     * 当前是否正在播放。
-     * 只在最近 30 秒内有过状态更新时才可信，否则返回 false（宁可多发一次）。
-     */
+    public enum Playback { PLAYING, PAUSED, UNKNOWN }
+
+    static Playback resolvePlayback(Integer state, boolean cachedPlaying, long ageMs) {
+        if (state == null) {
+            if (ageMs < 0 || ageMs > 30_000) return Playback.UNKNOWN;
+            return cachedPlaying ? Playback.PLAYING : Playback.PAUSED;
+        }
+        switch (state) {
+            case PlaybackState.STATE_PLAYING: return Playback.PLAYING;
+            case PlaybackState.STATE_PAUSED:
+            case PlaybackState.STATE_STOPPED: return Playback.PAUSED;
+            default: return Playback.UNKNOWN;
+        }
+    }
+
+    /** 播放器可能整首歌都不推新状态。优先读取按键所控制的会话。 */
+    public static Playback playbackOf(MediaController controller) {
+        if (controller == null) return Playback.UNKNOWN;
+        PlaybackState state = null;
+        try {
+            state = controller.getPlaybackState();
+        } catch (RuntimeException e) {
+            Log2.w(TAG, "读取播放状态失败，检查同一会话的最近缓存");
+        }
+        NotificationCatcher listener = instance;
+        if (listener == null || controller != listener.boundController) return Playback.UNKNOWN;
+        long age = controller.getSessionToken().equals(listener.displayedToken)
+                ? android.os.SystemClock.elapsedRealtime() - lastPlayingUpdateAt : -1;
+        return resolvePlayback(state == null ? null : state.getState(), lastPlaying, age);
+    }
+
     public static boolean isCurrentlyPlaying() {
-        if (System.currentTimeMillis() - lastPlayingUpdateAt > 30_000) return false;
-        return lastPlaying;
+        return playbackOf(getBoundController()) == Playback.PLAYING;
     }
 
     /** 最近一首歌的名字，用于日志 */
@@ -281,6 +299,7 @@ public class NotificationCatcher extends NotificationListenerService {
                     Log2.i(TAG, "暂无活跃媒体会话");
                 }
                 unbindController();
+                restoreFromNotifications(null, null);
                 return;
             }
             warnedNoSession = false;
@@ -290,36 +309,34 @@ public class NotificationCatcher extends NotificationListenerService {
         }
     }
 
-    /**
-     * 从会话列表里挑一个。
-     *
-     * <p>官方保证列表「按优先级排序，index 0 最重要」，所以：</p>
-     * <ol>
-     *   <li>先找「已知音乐包 + 正在播放」的</li>
-     *   <li>再退一步找「已知音乐包」的（暂停中）</li>
-     *   <li>都没有就用 index 0（车机蓝牙 AVRCP 之类也可能是有效会话）</li>
-     * </ol>
-     */
+    /** 正在播放优先，同状态优先已知播放器，再保留当前会话；其余沿用系统次序。 */
     private MediaController pickController(List<MediaController> list) {
-        if (list == null || list.isEmpty()) return null;
-        MediaController firstMusic = null;
+        MediaController best = null;
+        int bestRank = -1;
+        if (list == null) return null;
         for (MediaController c : list) {
             if (c == null) continue;
-            if (!matches(c.getPackageName(), KNOWN_MUSIC)) continue;
-            if (firstMusic == null) firstMusic = c;
-            try {
-                PlaybackState ps = c.getPlaybackState();
-                if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) return c;
-            } catch (Exception ignored) { }
+            PlaybackState state = c.getPlaybackState();
+            boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
+            int rank = sessionRank(playing, matches(c.getPackageName(), KNOWN_MUSIC),
+                    c.getSessionToken().equals(displayedToken));
+            if (rank > bestRank) {
+                best = c;
+                bestRank = rank;
+            }
         }
-        return firstMusic != null ? firstMusic : list.get(0);
+        return best;
+    }
+
+    static int sessionRank(boolean playing, boolean known, boolean current) {
+        return (playing ? 4 : 0) + (known ? 2 : 0) + (current ? 1 : 0);
     }
 
     /** 绑定控制器并挂回调；同一对象重复绑定只补一次推送 */
     private void bindController(MediaController c) {
         if (c == null) return;
-        if (c == boundController) {
-            emit(c, "session", null);
+        if (boundController != null && c.getSessionToken().equals(boundController.getSessionToken())) {
+            emit(boundController, "session", null);
             return;
         }
         unbindController();
@@ -329,18 +346,24 @@ public class NotificationCatcher extends NotificationListenerService {
         controllerCallback = new MediaController.Callback() {
             @Override
             public void onMetadataChanged(MediaMetadata metadata) {
-                emit(target, "session", null);          // 换歌/元数据变化
+                if (target == boundController) emit(target, "session", null);
             }
 
             @Override
             public void onPlaybackStateChanged(PlaybackState state) {
-                emit(target, "session", null);          // 播放/暂停/跳转
+                if (target != boundController) return;
+                if (lastPlaying && state != null && state.getState() != PlaybackState.STATE_PLAYING) {
+                    reconcileMedia(null, null);
+                } else {
+                    emit(target, "session", null);
+                }
             }
 
             @Override
             public void onSessionDestroyed() {
-                Log2.i(TAG, "媒体会话销毁: " + target.getPackageName());
+                if (target != boundController) return;
                 unbindController();
+                reconcileMedia(null, target.getSessionToken());
             }
         };
 
@@ -352,6 +375,7 @@ public class NotificationCatcher extends NotificationListenerService {
             warnSessionError("registerCallback", e);
             controllerCallback = null;
             boundController = null;
+            emit(c, "session", null);
             return;
         }
         emit(c, "session", null);
@@ -498,8 +522,10 @@ public class NotificationCatcher extends NotificationListenerService {
         NowPlaying np = nowPlayingFrom(c);
         if (np == null) return;
 
+        if (!c.getSessionToken().equals(displayedToken)) displayedNotificationKey = null;
+        displayedToken = c.getSessionToken();
         lastPlaying = np.playing;
-        lastPlayingUpdateAt = System.currentTimeMillis();
+        lastPlayingUpdateAt = android.os.SystemClock.elapsedRealtime();
         lastTitle = np.title;
 
         String sig = np.title + "|" + np.artist + "|" + np.playing
@@ -620,11 +646,11 @@ public class NotificationCatcher extends NotificationListenerService {
             Log2.i(TAG, "[" + (music ? "音乐" : "导航") + "] 通知移除");
             lastFingerprint.remove(pkg);
 
-            // 音乐通知没了 = 播放器真的退出了（或用户划掉了媒体控件），
-            // 此时应尽快退回导航/欢迎页，而不是一直挂着最后一首歌。
-            if (music && musicListener != null) {
-                musicListener.onMusicGone();
-            }
+        }
+        MediaSession.Token token = notificationToken(sbn);
+        if ((token != null && token.equals(displayedToken))
+                || sbn.getKey().equals(displayedNotificationKey)) {
+            reconcileMedia(sbn.getKey(), null);
         }
     }
 
@@ -722,56 +748,96 @@ public class NotificationCatcher extends NotificationListenerService {
      * —— 那种情况只能靠会话主路。</p>
      */
     private void tryExtractMedia(StatusBarNotification sbn) {
-        // 已有可用会话时不用重复：数据由 MediaController.Callback 推过来
-        if (boundController != null) return;
-
-        Notification n = sbn.getNotification();
-        if (n == null || n.extras == null) return;
-
-        Object obj;
-        try {
-            obj = n.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
-        } catch (Exception e) {
+        MediaSession.Token token = notificationToken(sbn);
+        if (token == null) return;
+        if (boundController != null && token.equals(boundController.getSessionToken())) {
+            displayedNotificationKey = sbn.getKey();
             return;
         }
-        if (!(obj instanceof android.media.session.MediaSession.Token)) return;
-
-        android.media.session.MediaSession.Token token =
-                (android.media.session.MediaSession.Token) obj;
-
         try {
-            MediaSessionManager mgr =
-                    (MediaSessionManager) getSystemService(MEDIA_SESSION_SERVICE);
-            if (mgr == null) return;
-
-            // API 24 只有 getActiveSessions(ComponentName)；
-            // 我们本身就是启用的通知监听器，可以按自己的组件名查。
-            ComponentName cn = listenerComponent();
-            List<MediaController> controllers;
-            try {
-                controllers = mgr.getActiveSessions(cn);
-            } catch (Exception e) {
-                warnSessionError("getActiveSessions(notif)", e);
-                controllers = new ArrayList<>();
+            if (sessionMgr != null) {
+                MediaController best = pickController(sessionMgr.getActiveSessions(listenerComponent()));
+                if (best != null) {
+                    bindController(best);
+                    if (token.equals(displayedToken)) displayedNotificationKey = sbn.getKey();
+                    return;
+                }
             }
-
-            MediaController target = null;
-            for (MediaController c : controllers) {
-                if (token.equals(c.getSessionToken())) { target = c; break; }
-            }
-            if (target == null) {
-                target = new MediaController(this, token);
-            }
-
-            // 解析 + 缓存 + 回调统一走 emit()（会话主路和这里共用一套）
-            emit(target, "通知", n.extras);
-
+        } catch (Exception e) {
+            warnSessionError("getActiveSessions(notif)", e);
+        }
+        try {
+            restoreFromNotifications(null, null);
         } catch (Exception e) {
             Log2.w(TAG, "读媒体会话失败: " + e.getMessage());
+        }
+
+    }
+
+    private static MediaSession.Token notificationToken(StatusBarNotification sbn) {
+        Notification n = sbn.getNotification();
+        if (n == null || n.extras == null) return null;
+        try {
+            Object token = n.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
+            return token instanceof MediaSession.Token ? (MediaSession.Token) token : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void reconcileMedia(String removedKey, MediaSession.Token destroyed) {
+        try {
+            if (sessionMgr != null) {
+                List<MediaController> sessions = new ArrayList<>(sessionMgr.getActiveSessions(listenerComponent()));
+                if (destroyed != null) sessions.removeIf(c -> destroyed.equals(c.getSessionToken()));
+                MediaController best = pickController(sessions);
+                if (best != null) {
+                    bindController(best);
+                    return;
+                }
+            }
+            unbindController();
+            restoreFromNotifications(removedKey, destroyed);
+        } catch (RuntimeException e) {
+            warnSessionError("reconcile", e);
+        }
+    }
+
+    /** 会话列表为空时重查剩余媒体通知；普通通知不会成为歌曲来源。 */
+    private void restoreFromNotifications(String removedKey, MediaSession.Token destroyed) {
+        StatusBarNotification[] active = getActiveNotifications();
+        if (active == null) return;
+        MediaController best = pickNotification(active, removedKey, destroyed);
+        if (best != null) {
+            bindController(best);
+            for (StatusBarNotification item : active) {
+                if (!item.getKey().equals(removedKey) && best.getSessionToken().equals(notificationToken(item))) {
+                    displayedNotificationKey = item.getKey();
+                    break;
+                }
+            }
+        } else if (displayedToken != null) {
+            displayedToken = null;
+            displayedNotificationKey = null;
+            lastPlaying = false;
+            lastPlayingUpdateAt = 0;
+            lastTitle = null;
+            if (musicListener != null) musicListener.onMusicGone();
         }
     }
 
     private boolean dumpedMetadataOnce = false;
+
+    private MediaController pickNotification(StatusBarNotification[] active, String removedKey,
+                                            MediaSession.Token destroyed) {
+        List<MediaController> candidates = new ArrayList<>();
+        for (StatusBarNotification item : active) {
+            MediaSession.Token token = notificationToken(item);
+            if (token == null || token.equals(destroyed) || item.getKey().equals(removedKey)) continue;
+            candidates.add(new MediaController(this, token));
+        }
+        return pickController(candidates);
+    }
 
     /** 上一次记进日志的媒体会话指纹（仅用于日志降噪） */
     private String lastSessionLog;
