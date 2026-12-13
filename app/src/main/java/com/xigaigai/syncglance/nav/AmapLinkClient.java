@@ -154,13 +154,11 @@ public class AmapLinkClient {
     private long generation = 0;
     private boolean closed = false;
     private int attempts = 0;
-    private Attempt current;
+    private volatile Attempt current;
     private int remoteUid = -1;
 
     // 统计
     private volatile int callbackCount = 0;
-    private volatile boolean authenticated = false;
-    private volatile boolean registered = false;
     private final Map<Integer, String> lastByType = new ConcurrentHashMap<>();
 
     private AmapLinkClient(Context ctx) {
@@ -176,8 +174,9 @@ public class AmapLinkClient {
     /** 当前状态摘要，给 UI 显示 */
     public String status() {
         if (closed) return "已停止";
-        if (registered) return "已注册回调（收到 " + callbackCount + " 条）";
-        if (authenticated) return "已授权，等待注册";
+        Attempt a = current;
+        if (a != null && a.regged) return "已注册回调（收到 " + callbackCount + " 条）";
+        if (a != null && a.authed) return "已授权，等待注册";
         if (current != null) return "已绑定，认证中";
         return "未连接（尝试 " + attempts + "/" + MAX_ATTEMPTS + "）";
     }
@@ -206,7 +205,7 @@ public class AmapLinkClient {
      */
     public boolean isLinkAlive() {
         Attempt a = current;
-        if (!registered || a == null) return false;
+        if (a == null || !a.regged || a.retired) return false;
         IBinder b = a.remote;
         if (b == null) return false;
         try {
@@ -236,7 +235,7 @@ public class AmapLinkClient {
      * @return 探测结果（true = 连接有效）
      */
     public boolean probe(boolean reconnectIfDead) {
-        if (!registered) {
+        if (!isRegistered()) {
             // 压根没连上，交给正常的重试链路；这里不掺和
             return false;
         }
@@ -289,8 +288,6 @@ public class AmapLinkClient {
         synchronized (this) {
             old = current;
             current = null;
-            registered = false;
-            authenticated = false;
         }
         if (old != null) old.retire();
     }
@@ -305,7 +302,7 @@ public class AmapLinkClient {
      *   高德地图未启动   —— 试满次数都没连上
      */
     public String displayStatus() {
-        if (registered) {
+        if (isRegistered()) {
             /*
              * ★ 这里要做一次探活。
              *
@@ -347,10 +344,13 @@ public class AmapLinkClient {
      * {@code registered} 可能是<b>假的 true</b>。所以加一道 binder 探活。</p>
      */
     public boolean isConnected() {
-        return registered && isLinkAlive();
+        return isLinkAlive();
     }
 
-    public boolean isRegistered() { return registered; }
+    public boolean isRegistered() {
+        Attempt a = current;
+        return a != null && !a.retired && a.regged;
+    }
     public int getCallbackCount() { return callbackCount; }
 
     // ---------------- 启动 / 停止 ----------------
@@ -376,8 +376,6 @@ public class AmapLinkClient {
         Attempt a = current;
         current = null;
         if (a != null) a.retire();
-        authenticated = false;
-        registered = false;
         nav.clear();
         clearListener();
         Log2.i(TAG, "已停止");
@@ -473,15 +471,13 @@ public class AmapLinkClient {
              *   只看 registered 会导致 wakeUp 永远静默返回，
              *   界面显示"已连接不再重连"（实车踩过，见 docs/development.md 8.28）。
              */
-            if (registered && !force && isLinkAlive()) {
+            if (!force && isLinkAlive()) {
                 return;                          // 真的活着，静默返回（通知触发会很频繁）
             }
-            if (registered && !isLinkAlive()) {
+            if (isRegistered() && !isLinkAlive()) {
                 Log2.w(TAG, "registered=true 但 binder 已死，按未连接处理");
                 old = current;
                 current = null;
-                registered = false;
-                authenticated = false;
             }
             if (closed) {
                 Log2.i(TAG, "服务已关闭，重新启动");
@@ -586,7 +582,7 @@ public class AmapLinkClient {
                 if (retired) return;
                 remote = service;
                 Log2.i(TAG, "✓ 服务已连接，descriptor=" + safeDescriptor(service));
-                worker.execute(() -> register(service));
+                worker.execute(() -> register(Attempt.this, service));
             }
 
             @Override
@@ -627,12 +623,12 @@ public class AmapLinkClient {
 
                 if (code == 1) {
                     String text = data.readString();
-                    if (text != null) handleSmallPayload(text);
+                    if (text != null && !retired) handleSmallPayload(Attempt.this, text);
                 } else {
                     String metadata = data.readString();
                     ParcelFileDescriptor fd = data.readInt() != 0
                             ? ParcelFileDescriptor.CREATOR.createFromParcel(data) : null;
-                    if (fd != null) handleFdPayload(metadata, fd);
+                    if (fd != null) handleFdPayload(Attempt.this, fd);
                 }
 
                 if (reply != null) reply.writeNoException();
@@ -640,20 +636,21 @@ public class AmapLinkClient {
             }
         };
 
-        void retire() {
+        synchronized void retire() {
+            if (retired) return;
             retired = true;
             authed = false;
-            regged = false;
             main.removeCallbacks(watchdog);
 
             IBinder svc = remote;
-            boolean wasRegged = regged;
             remote = null;
-            regged = false;
 
-            if (svc != null && wasRegged) {
+            if (svc != null) {
                 try {
+                    // 注册与注销在同一执行器排队，覆盖注销时注册应答尚未返回的情况。
                     worker.execute(() -> {
+                        if (!regged) return;
+                        regged = false;
                         try { call(svc, 4, p -> p.writeStrongBinder(callback)).recycle(); }
                         catch (Exception ignored) { }
                     });
@@ -673,9 +670,8 @@ public class AmapLinkClient {
 
     // ---------------- 注册流程 ----------------
 
-    private void register(IBinder service) {
-        Attempt a = current;
-        if (a == null || a.retired) return;
+    private void register(Attempt a, IBinder service) {
+        if (current != a || a.retired) return;
 
         try {
             String desc = service.getInterfaceDescriptor();
@@ -701,7 +697,7 @@ public class AmapLinkClient {
 
             boolean ok = authObj != null && "success".equals(authObj.optString("status"));
             a.authed = ok;
-            authenticated = ok;
+            if (current != a || a.retired) return;
 
             if (!ok) {
                 Log2.w(TAG, "授权未通过，全部字段：" + (authObj == null ? "解析失败" : authObj.toString()));
@@ -720,7 +716,7 @@ public class AmapLinkClient {
             }
 
             a.regged = accepted;
-            registered = accepted;
+            if (current != a || a.retired) return;
             Log2.i(TAG, (accepted ? "✓ 回调注册成功" : "✗ 回调注册被拒"));
 
             if (accepted) {
@@ -790,7 +786,7 @@ public class AmapLinkClient {
     // ---------------- 回调处理 ----------------
 
     /** 小包回调 */
-    private void handleSmallPayload(String raw) {
+    private void handleSmallPayload(Attempt a, String raw) {
         callbackCount++;
 
         // 没人看导航（车机没连、预览也没开）：不解密，只记心跳。
@@ -811,7 +807,7 @@ public class AmapLinkClient {
             Log2.w(TAG, "信封解密失败（" + raw.length() + " 字符）");
             return;
         }
-        onDecrypted(plain);
+        deliver(a, plain);
     }
 
     /** 心跳日志：前几次 + 2 的幂次，避免刷屏 */
@@ -824,10 +820,11 @@ public class AmapLinkClient {
      *
      * 车机没连时：**仍然读完 fd 并关闭**（否则会泄漏），但跳过解密和解析。
      */
-    private void handleFdPayload(String metadata, ParcelFileDescriptor fd) {
+    private void handleFdPayload(Attempt a, ParcelFileDescriptor fd) {
         worker.execute(() -> {
             try (ParcelFileDescriptor.AutoCloseInputStream in =
                          new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+                if (current != a || a.retired) return;
                 String raw = readAll(in);
                 callbackCount++;
 
@@ -844,11 +841,18 @@ public class AmapLinkClient {
                     Log2.w(TAG, "FD 信封解密失败（" + raw.length() + " 字符）");
                     return;
                 }
-                onDecrypted(plain);
+                deliver(a, plain);
             } catch (Exception e) {
                 Log2.w(TAG, "FD 处理失败: " + e.getMessage());
             }
         });
+    }
+
+    /** 解密期间可能已经重绑。提交导航状态前再核对回调所属连接。 */
+    private void deliver(Attempt a, String plain) {
+        synchronized (a) {
+            if (!a.retired && current == a) onDecrypted(plain);
+        }
     }
 
     /** 正在累积的导航状态 */
