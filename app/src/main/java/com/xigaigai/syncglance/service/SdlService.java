@@ -656,6 +656,28 @@ public class SdlService extends Service {
             vrNames.add("sync play");
             builder.setVrSynonyms(vrNames);
 
+            /*
+             * ★ TTS 发音写法（RegisterAppInterface.ttsName，2026-11-30 补）
+             *
+             *   规范原文（MOBILE_API.xml）：
+             *     "TTS string for VR recognition of the mobile application name,
+             *      e.g. 'My S D L App'. Meant to overcome any failing on speech engine
+             *      in properly pronouncing / understanding app name."
+             *
+             *   它和 vrSynonyms 的分工：
+             *     vrSynonyms —— 用户**能叫出**的名字（识别侧）
+             *     ttsName    —— TTS 引擎**怎么念**这个名字（发音侧）
+             *
+             *   两者必须一致，都用 "sync play"（中间空格）。
+             *   规范示例 "My S D L App" 把字母拆开是为了绕开引擎念错缩写；
+             *   而 "sync" 是正常英文词，拆字母反而更怪，所以保持原词。
+             *
+             *   结构是 TTSChunk[]（1~100 个），不是 String。
+             */
+            java.util.Vector<TTSChunk> ttsNames = new java.util.Vector<>();
+            ttsNames.add(tts("sync play"));
+            builder.setTtsName(ttsNames);
+
             builder.setRPCNotificationListeners(listeners);       // 注册前预挂，避免漏掉早期通知
 
             /*
