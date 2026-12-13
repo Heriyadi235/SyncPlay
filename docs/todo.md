@@ -1,6 +1,6 @@
 # SyncPlay 待办事项
 
-> 最后更新：2026-11-20
+> 最后更新：2026-12-13。当前 SDL 5.8 版按 [统一上车测试大纲](统一上车测试大纲.md) 验收。下文保留早期试验记录。
 > 状态：🔴 未开始 / 🟡 进行中 / 🟢 已完成 / ⏸ 搁置
 
 ---
@@ -46,7 +46,22 @@
 
 ## 二、待办
 
-### A0 · 计时器与轮询的结构优化（2026-11-30 记录，未做）
+### MFD3 台架与 MFD4 实车的歌名滚动宽度适配
+
+- [ ] 两块屏的可见长度略有差异。当前 MFD3 台架暂用 MFD4 的 `mfd4_track_units`（6 个半角或 3 个汉字），先不单设参数。
+- [ ] 用相同的英文、中文和混排歌名分别实测两块屏的 `mediaTrack` 可见宽度。根据注册响应中的 `displayType` 选择配置，传给 `setTrackUnits`。报文中的 `width=40` 是协议上限，不能直接作为滚动窗口宽度。
+
+### N1 · 手机通知预览与详情 🔴
+
+- [ ] 通过 NotificationCatcher 接收通知，按来源包名检查屏蔽列表，同一通知更新合并。过滤自身通知、媒体控制和导航常驻通知。
+- [ ] 在 FULL 时用 Alert 显示应用名和消息摘要，按每行 14 半角排版。提供「查看」「忽略」「屏蔽」三个软键，使用独立按钮 ID，并关联当前通知，防止误操作后来消息。
+- [ ] 「查看」关闭预览后再次确认 FULL，用 ScrollableMessage 显示详情。正文遵守 200 字符上限，超长内容分段，timeout 用毫秒。处理消息撤回和系统隐藏正文。
+- [ ] 「忽略」只结束这次车机提示。「屏蔽」按应用包名持久化，手机设置可解除。两者都保留手机原通知。
+- [ ] 处理超时、失焦、断连和连续来消息，与到期提醒和语音选择协调。退出后恢复画面。通知正文不写入日志。
+
+### A0 · 计时器与轮询的结构优化 🟡
+
+12-13 已抽出 ClockState，按 FULL 会话管理时钟队列，到期检查独立于歌曲和导航刷新。统一轮询调度仍待评估。以下是拆分前记录。
 
 **现状**：`StateRenderer` 里有 **3 个彼此独立的轮询**，各管各的启动条件，
 互相不知道对方存在：
@@ -332,7 +347,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 ---
 
-#### B2 · VR Help 文本 🔴
+#### B2 · VR Help 文本 🟡 已实现，待实车确认
 
 **优先级**：中
 
@@ -345,7 +360,8 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 **工作量**：小
 
 **待决策**
-- [ ] 提示语文案。建议：「支持播放、暂停、下一首、上一首、回家、去公司」
+- [x] 全局播报和屏幕示例共用六条已注册说法，SetGlobalProperties 同发 vrHelpTitle 和 vrHelp。
+- [ ] 分别确认语音键后的列表和说「帮助」后的播报。语音倒计时单独验证 PerformInteraction.vrHelp 和兼容回退。
 
 ---
 
@@ -369,12 +385,12 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 ---
 
-#### C2 · PRESET 0-9 绑定 🔴
+#### C2 · PRESET 0-9 默认绑定待定
 
 **优先级**：低
 
 **做什么**
-- 现在订阅了 10 个 PRESET 键但没绑任何功能，按了只记「未绑定」
+- 已有按键订阅和自定义绑定，默认映射待定。
 - 给它们分配常用动作
 
 **影响用例**：6.1 的 preset 项
@@ -476,7 +492,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 | 发送物 | 现在的出口 | 有没有顺序/优先级控制 |
 |---|---|---|
-| `Show` | `StateRenderer.doShow()` 直接 `sender.send()` | 只有 payload 去重 |
+| `Show` | `ShowBuilder` 按已确认帧做差分 | 同时一条，失焦清基线，失败后完整重投一次 |
 | `SetMediaClockTimer` | `ClockDispatcher`（单 in-flight 串行队列） | ✅ 有 |
 | `Alert` | `SyncPlayCore.onTimerExpired()` / `SdlService.doAlert()` 直接发 | ❌ 没有 |
 | `Speak` | `SdlService.doSpeak()` 直接发 | ❌ 没有 |
@@ -583,7 +599,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 ### O6 · 缺少单元测试
 
-现在只有 `NeteaseLyricTest`（4 个串烧标题用例）。
+已有歌词、转写、车机文本、时钟、Show 差分、媒体排序和语音帮助测试。还需覆盖跨会话迟到响应、通知移除、导航重绑等场景。
 几块**纯逻辑、非常值得测**的地方：
 
 | 地方 | 测什么 |
@@ -613,7 +629,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 - **软键文案**：预览走 `getSoftKeyTexts()`，实车走 `buildFrame()` 里的同一个方法 ✅
 - **但高亮**：预览读 `frame.softKeyHighlighted`，实车 `doShow` 也是读它 ✅
 
-看起来已经统一了。**但 `ScreenFrame.stamp()` 的去重逻辑**（内容没变就不发 Show）
+按已确认帧做字段差分的逻辑（内容没变就不发 Show）
 只在实车路径生效，预览每次 `markDirty` 都重画 —— 两边节奏不同，
 之前踩过「预览跟得上、实车不动」的坑。
 
@@ -693,11 +709,11 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 - [ ] 不打开信息页时歌词是否自动滚动
 - [ ] 计时器暂停时数值是否留在屏上（现在是两步法定格，见 5.3）
 - [ ] 按 OK 键只触发一次
-- [ ] **autoActivateID 生效后：杀掉 App，车机能否自动重新激活**
+- [ ] SDL 5.8 冷启动后确认能否自动恢复。autoActivateID 仅适用于旧版 4.x。
 - [ ] **ETA 用 mm:ss 位承载后，那一格是否显示成 `16:21` 而不是别的**
 - [x] ~~倒计时设 59:59，车机是否接受并正常倒数~~ → 上限已取消，改测 5.3 的小时位项
 - [ ] **车机标题栏是否变成 `SyncPlay`**（appName 已改）
-- [ ] **软键测试一路点到 12 个**：车机从第几个开始不认？翻页键长什么样？
+- [ ] 软键测试 3 → 4 → 8 → 3，检查翻页、「更多」位置及缩减后的残留。
 - [ ] ~~**字符测试 16 组逐组看**~~：工具已在 `130d078` 移除；要复测需先加回 `CharProbe`。
       当时的结论已记在 `docs/development.md`
 - [ ] **上车时先别开 App**，等车机显示「连接中」，再打开 App 看能否补连
@@ -794,7 +810,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 
 **顺带两条待办**
 
-- `ClockRpc.time()` 的夹取目前静默，建议加一次性 warn（未做，等本项结论）
+- [x] `ClockRpc.time()` 已记录超限夹取警告。
 - `ClockInstruction.MAX_SECONDS` 是 `99:59:59`，比实车的 `18:10:35` 宽 ——
   建议改成 65435 与实车对齐（否则预览能显示车机永远显示不出来的值）
 
