@@ -152,4 +152,22 @@ public final class ClockRpc {
                 new StartTime(0, a, b), null, AudioStreamingIndicator.PLAY);
         return new SetMediaClockTimer[]{ up, pause() };
     }
+
+    /** 把当前显示目标翻译成车机接受的有序指令。 */
+    static java.util.List<SetMediaClockTimer> commands(ClockPlanner.Plan plan) {
+        long v = plan.startSeconds;
+        int h = (int) (v / 3600), m = (int) (v / 60 % 60), s = (int) (v % 60);
+        switch (plan.preview.mode) {
+            case COUNTUP:
+                return java.util.Collections.singletonList(countUp(h, m, s,
+                        plan.endMillis > 0 ? fromMillis(plan.endMillis) : null));
+            case COUNTDOWN:
+                return java.util.Collections.singletonList(countDown(h, m, s, null));
+            case PAUSE:
+                return java.util.Arrays.asList(plan.source == ClockPlanner.Source.ETA
+                        ? freezeLiteral(m, s) : freezeDuration(h, m, s));
+            default:
+                return java.util.Collections.singletonList(clear());
+        }
+    }
 }

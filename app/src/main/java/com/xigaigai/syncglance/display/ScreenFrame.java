@@ -33,6 +33,7 @@ public final class ScreenFrame {
 
     /** 第 3 行左侧：mediaTrack（两屏共用一个值） */
     public String mediaTrack = "";
+    public int trackUnits;
 
     /** 第 3 行右侧：计时器指令（车机自己走表） */
     public ClockInstruction clock = ClockInstruction.none();

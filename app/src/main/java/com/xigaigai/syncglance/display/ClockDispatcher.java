@@ -69,7 +69,9 @@ public final class ClockDispatcher {
      * <p>和 {@code SdlService} / {@code SyncPlayCore} 的号段错开，看日志时能一眼认出
      * 是「时钟队列」发出去的那条。</p>
      */
-    private final AtomicInteger corr = new AtomicInteger(5000);
+    private static final AtomicInteger corr = new AtomicInteger(5000);
+    private volatile boolean closed;
+    private String lastFingerprint;
 
     /** 排队中的批次（只可能在 inFlight 时存在） */
     private Batch pending;
@@ -80,15 +82,17 @@ public final class ClockDispatcher {
         this.transport = transport;
     }
 
-    /**
-     * 提交一批要按顺序发送的时钟指令。
-     *
-     * @param msgs   指令（1~2 条；2 条就是两步法）
-     * @param reason 进日志用的人话，例如「计时器暂停定格 03:21」
-     */
-    public void submit(List<? extends RPCMessage> msgs, String reason) {
-        if (msgs == null || msgs.isEmpty()) return;
+    /** 本实例只服务一次 FULL 会话。旧回调不得操作下一次会话的表。 */
+    public synchronized void close() {
+        closed = true;
+        main.removeCallbacksAndMessages(null);
+    }
 
+    public synchronized void submit(ClockPlanner.Plan plan) {
+        if (closed || plan.fingerprint.equals(lastFingerprint)) return;
+        lastFingerprint = plan.fingerprint;
+        String reason = plan.fingerprint;
+        List<? extends RPCMessage> msgs = ClockRpc.commands(plan);
         final List<RPCMessage> copy = new ArrayList<>(msgs.size());
         for (RPCMessage m : msgs) {
             if (m instanceof RPCRequest) {
@@ -101,6 +105,7 @@ public final class ClockDispatcher {
         }
 
         main.post(() -> {
+            if (closed) return;
             if (pending != null) {
                 Log2.i(TAG, "覆盖排队中的旧批次: " + pending.reason);
             }
@@ -132,7 +137,8 @@ public final class ClockDispatcher {
         sendOne(b, 0);
     }
 
-    private void sendOne(Batch b, int idx) {
+    private synchronized void sendOne(Batch b, int idx) {
+        if (closed) return;
         if (idx >= b.msgs.size()) {
             inFlight = false;
             startNext();

@@ -690,6 +690,13 @@ public class SdlService extends Service {
                         }
 
                         @Override
+                        public void sendShow(Show show, java.util.function.Consumer<Boolean> done) {
+                            show.setCorrelationID(nextCorr());
+                            sendRpcInternal(show, null, response ->
+                                    done.accept(response != null && Boolean.TRUE.equals(response.getSuccess())));
+                        }
+
+                        @Override
                         public void sendWithAck(com.smartdevicelink.proxy.RPCMessage msg,
                                                 Runnable onDone) {
                             sendRpcWithAck((RPCRequest) msg, onDone);
@@ -786,14 +793,21 @@ public class SdlService extends Service {
     }
 
     private void sendRpcInternal(RPCRequest req, Runnable onDone) {
+        sendRpcInternal(req, onDone, null);
+    }
+
+    private void sendRpcInternal(RPCRequest req, Runnable onDone,
+                                 java.util.function.Consumer<RPCResponse> result) {
         if (sdlManager == null) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
+            if (result != null) result.accept(null);
             finish(onDone);
             return;
         }
         if (!lifecycle.canSendRpc()) {
             Log2.w(TAG, "✗ 当前 " + lifecycle.describe() + "，不能发 "
                     + req.getFunctionName() + "（需 HMI_FULL）");
+            if (result != null) result.accept(null);
             finish(onDone);
             return;
         }
@@ -821,6 +835,7 @@ public class SdlService extends Service {
                             onClockEndTimeRejected(req, response);
                         }
                     }
+                    if (result != null) result.accept(response);
                     once.run();
                 }
             });
@@ -829,6 +844,7 @@ public class SdlService extends Service {
             logRawJson("→", req);
         } catch (Exception e) {
             Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
+            if (result != null) result.accept(null);
             once.run();
         }
     }
@@ -1638,6 +1654,7 @@ public class SdlService extends Service {
      * 文档：非 FULL 时不能发 RPC，所以这里只做本地状态处理。
      */
     private void onLostFocus() {
+        com.xigaigai.syncglance.core.SyncPlayCore.get().endClockSession();
         menusBuilt = false;   // 下次回到 FULL 需要重建
         // 清掉显示缓存，回到 FULL 时强制重绘
         renderer.onDisconnected();

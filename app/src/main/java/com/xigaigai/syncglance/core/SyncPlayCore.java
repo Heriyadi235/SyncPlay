@@ -2,7 +2,11 @@ package com.xigaigai.syncglance.core;
 
 import android.content.Context;
 
-import com.smartdevicelink.proxy.rpc.SetMediaClockTimer;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import com.xigaigai.syncglance.display.ClockState;
 import com.xigaigai.syncglance.display.ClockDispatcher;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.display.SyncLifecycle;
@@ -53,7 +57,9 @@ public final class SyncPlayCore {
 
     // ---------------- 核心状态 ----------------
 
-    private final StateRenderer renderer = new StateRenderer();
+    private final ClockState clock = new ClockState();
+    private final StateRenderer renderer = new StateRenderer(clock);
+    private final Handler main = new Handler(Looper.getMainLooper());
     private final SyncLifecycle lifecycle = new SyncLifecycle();
 
     private LyricManager lyricManager;
@@ -73,7 +79,7 @@ public final class SyncPlayCore {
      * {@code COUNTUP(ETA) → COUNTUP(timer) → PAUSE → PAUSE}，定格读数就错了。
      * 见 {@link ClockDispatcher}。</p>
      */
-    private final ClockDispatcher clockDispatcher = new ClockDispatcher(this::sendClockRpc);
+    private ClockDispatcher clockDispatcher;
 
     /** 数据变化通知（服务用它刷新通知栏，界面不需要订阅） */
     private volatile Runnable dataChangedListener;
@@ -93,6 +99,8 @@ public final class SyncPlayCore {
 
             Context app = ctx.getApplicationContext();
             Log2.init(app);
+            renderer.setTrackUnits(app.getResources().getInteger(
+                    com.xigaigai.syncglance.R.integer.mfd4_track_units));
             // 空闲界面第 2~4 行的自定义文本（StateRenderer 在 A_EMPTY 时读）
             com.xigaigai.syncglance.util.IdleTextStore.init(app);
 
@@ -117,6 +125,14 @@ public final class SyncPlayCore {
                 }
 
                 @Override
+                public void sendShow(com.smartdevicelink.proxy.rpc.Show show,
+                                     java.util.function.Consumer<Boolean> done) {
+                    StateRenderer.Sender s = sender;
+                    if (s != null) s.sendShow(show, done);
+                    else done.accept(false);
+                }
+
+                @Override
                 public void sendWithAck(com.smartdevicelink.proxy.RPCMessage msg, Runnable onDone) {
                     StateRenderer.Sender s = sender;
                     if (s != null) s.sendWithAck(msg, onDone);
@@ -135,8 +151,6 @@ public final class SyncPlayCore {
             // （高德被关闭时系统不保证回调，只能靠这里兜住）
             renderer.setAmapProbeListener(() -> com.xigaigai.syncglance.nav.AmapLinkClient.probeAndReconnect());
 
-            // 倒计时走完 → 车机弹 Alert（用户 2026-11-30 要求）
-            renderer.setTimerExpiredListener(this::onTimerExpired);
 
             // 数据源：音乐通知 + 高德导航
             NotificationCatcher.setMusicListener(musicListener);
@@ -164,7 +178,7 @@ public final class SyncPlayCore {
      */
     private void onTimerExpired() {
         StateRenderer.Sender s = sender;
-        if (s == null) {
+        if (s == null || !lifecycle.canSendRpc()) {
             Log2.i(TAG, "倒计时到期，但车机未连接，不弹提示");
             return;
         }
@@ -186,14 +200,15 @@ public final class SyncPlayCore {
     // ---------------- 连接层挂钩 ----------------
 
     /** SdlService 连上时把发送通道挂上来 */
-    public void attachSender(StateRenderer.Sender s) {
+    public synchronized void attachSender(StateRenderer.Sender s) {
         sender = s;
         renderer.onLifecycleChanged();
         Log2.i(TAG, "发送通道挂载");
     }
 
     /** 连接结束时摘掉发送通道；渲染与数据采集不受影响 */
-    public void detachSender() {
+    public synchronized void detachSender() {
+        endClockSession();
         sender = null;
         renderer.onDisconnected();
         Log2.i(TAG, "发送通道摘除");
@@ -228,89 +243,30 @@ public final class SyncPlayCore {
 
     // ---------------- 动作 ----------------
 
-    /**
-     * 用户计时器：正计时 / 倒计时 / 暂停 / 继续 / 清零。
-     *
-     * <h3>为什么放在这里，而不是 SdlService</h3>
-     * 计时器是**本地状态**（车机拿到指令后自己走表），跟连接没有必然关系：
-     * 没连车机时也该能设、屏幕预览也该能看到。
-     *
-     * 而 {@code SdlService} 现在是「断开就 stopSelf」（官方语义），平时根本不存在，
-     * 挂在它上面的按钮会直接 "服务未启动" 而什么都不做 —— 之前就踩了这个坑。
-     *
-     * 所以流程改成：
-     *   ① 先更新 {@link StateRenderer} 的本地计时状态（预览立刻正确）
-     *   ② 再构造 RPC
-     *   ③ **有连接才发**；没连接就只留在本地状态里，等回到 FULL 时由
-     *      {@link #pushClockForce()} 按当前状态重投
-     */
-    public void doTimer(int h, int m, int s, String mode) {
-        // ① 先冻结本地状态（PAUSE 要靠它记下 timerPausedAt）
-        renderer.setTimerState(h, m, s, mode);
-
-        /*
-         * ② CLEAR 不在这里发「显式指令」，交给下面的 pushClock() 决策。
-         *
-         *   清零之后这一格该显示什么，取决于当下有没有导航 / 有没有在播 ——
-         *   可能是 ETA、可能是播放时间、也可能真的该空着。以前这里固定发一条
-         *   CLEAR，然后等下一次事件才重推，于是「清零后那一格空着」会一直持续到
-         *   下一分钟 ETA 变化为止（有歌无导航时更久，因为通知不常来）。
-         *
-         *   现在由 ClockPlanner 一步算出来：要么直接切到 ETA / 播放时间，
-         *   要么发 CLEAR —— 中间不存在空白期。
-         */
-        if (!"CLEAR".equals(mode)) {
-            sendExplicitTimerRpc(h, m, s, mode);
-            /*
-             * 显式指令已按用户意图发出 → 把指纹同步过去，
-             * 免得紧接着的 pushClock() 把同一条指令再发一遍。
-             */
-            renderer.markClockFingerprintSynced();
-        }
-
-        // ③ 再按「现在该显示什么」决策一次：清零后立刻回落，其余情况被指纹挡住
+    /** 更新本地计时状态。离线时预览照常走表，回到 FULL 后按当前读数投送。 */
+    public synchronized void doTimer(int h, int m, int s, String mode) {
+        if (!clock.change(h, m, s, mode, SystemClock.elapsedRealtime())) return;
+        main.removeCallbacks(expiryCheck);
+        if (clock.awaitingExpiry()) main.post(expiryCheck);
+        renderer.markDirty("timerState");
         pushClock();
     }
 
-    /**
-     * 发送用户计时器的<b>显式</b>指令（开始 / 暂停定格 / 继续）。
-     *
-     * <p>为什么不走 {@link #pushClock()}：那不是「用户按了什么」的语义。
-     * 「继续」要发的是 {@code RESUME}（让车机接着走那块表），而 pushClock 只会
-     * 按当前读数重投一条 {@code COUNTUP}。两者显示效果一样，但 RESUME 更贴合协议、
-     * 也少一条指令。</p>
-     */
-    private void sendExplicitTimerRpc(int h, int m, int s, String mode) {
-        java.util.List<SetMediaClockTimer> list;
-        try {
-            list = renderer.timerRpcList(h, m, s, mode);
-        } catch (Exception e) {
-            Log2.w(TAG, "构造计时器 RPC 失败: " + e.getMessage());
-            return;
+    private final Runnable expiryCheck = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (SyncPlayCore.this) {
+                if (clock.takeExpiry(SystemClock.elapsedRealtime())) onTimerExpired();
+                else if (clock.awaitingExpiry()) main.postDelayed(this, 500);
+            }
         }
-        if (list == null || list.isEmpty()) return;
+    };
 
-        if (sender == null || !lifecycle.canSendRpc()) {
-            Log2.i(TAG, "计时器本地更新（未连接，暂不发）: " + mode);
-            return;
-        }
-        // 统一进时钟队列：和导航 ETA / 播放时间的两步法共享同一条串行线
-        clockDispatcher.submit(list, "计时器 " + mode);
+    public synchronized void endClockSession() {
+        if (clockDispatcher != null) clockDispatcher.close();
+        clockDispatcher = null;
     }
 
-    /**
-     * {@link ClockDispatcher} 的出口：把一条指令转给当前挂着的 {@link StateRenderer.Sender}。
-     *
-     * <p>没连接时立刻回调 {@code onDone} —— 队列不能因为"发不出去"而卡住。</p>
-     */
-    private void sendClockRpc(com.smartdevicelink.proxy.RPCMessage msg, Runnable onDone) {
-        StateRenderer.Sender s = sender;
-        if (s == null) {
-            onDone.run();
-            return;
-        }
-        s.sendWithAck(msg, onDone);
-    }
 
     /** 「显示歌词」：重新走一遍加载（内存缓存命中会立刻回调，不联网） */
     public void reloadLyrics() {
@@ -340,42 +296,8 @@ public final class SyncPlayCore {
         return removed;
     }
 
-    /**
-     * 把「当前该显示的时间」推给车机。
-     *
-     * <h3>为什么是"多条"</h3>
-     * 车机的 `PAUSE` 会忽略 `startTime`，只暂停当前正在跑的那块表
-     * （实车 RPC Builder 验证，见 AGENTS.md §6.6.1）。
-     * 所以「把那一格定在某个读数」必须两步：
-     * <pre>
-     *   ① COUNTUP(startTime)  起表
-     *   ② PAUSE               停住
-     * </pre>
-     * `songClockRpcList()` 返回 0~2 条，这里按顺序发。
-     *
-     * <p>内部自带门槛（ETA 没变就不发、歌没换就不重发），可以放心高频调用。
-     * 发送者不在时是空操作。</p>
-     */
-    private void pushClock() {
-        pushClock(false);
-    }
-
-    /**
-     * @param force true = 清掉指纹后重算重发。
-     *              用于「回到 HMI_FULL / 重新连上」这种<b>车机那边的时钟格已经被清空</b>
-     *              的场景 —— 那时 ETA 没变、歌没换，指纹会判定"不用发"，
-     *              结果车机上那一格永远空着。
-     */
-    private void pushClock(boolean force) {
-        if (force) renderer.invalidateClockCache();
-
-        java.util.List<com.smartdevicelink.proxy.rpc.SetMediaClockTimer> list =
-                renderer.songClockRpcList();
-        if (list == null || list.isEmpty()) return;
-        if (sender == null) return;
-
-        // 统一进时钟队列（两步法必须严格按序，且不能被别的时钟指令插队）
-        clockDispatcher.submit(list, "时钟更新 " + list.size() + " 条");
+    private synchronized void pushClock() {
+        if (clockDispatcher != null && canSend()) clockDispatcher.submit(renderer.clockPlan());
     }
 
     /**
@@ -389,7 +311,7 @@ public final class SyncPlayCore {
      *   <li>没计时器 → 重投 ETA / 播放时间 / CLEAR</li>
      * </ul>
      */
-    public void pushClockForce() {
+    public synchronized void pushClockForce() {
         Log2.i(TAG, "强制重推时钟（回到 FULL / 重连）");
         /*
          * ★ 先判计时器是否「过期」。
@@ -405,11 +327,16 @@ public final class SyncPlayCore {
          *   超过保鲜期（12 小时）就当作早已作废：清掉本地状态、不恢复，
          *   让时钟格正常回落 ETA / 播放时间。
          */
-        if (renderer.discardTimerIfStale()) {
-            Log2.i(TAG, "计时器已过期，本次不恢复（时钟格将回落 ETA / 播放时间）");
+        endClockSession();
+        if (!canSend()) return;
+        if (clock.discardIfStale(SystemClock.elapsedRealtime())) {
+            main.removeCallbacks(expiryCheck);
+            renderer.markDirty("timerStale");
         }
         refreshPositionBeforeClock();
-        pushClock(true);
+        StateRenderer.Sender current = sender;
+        clockDispatcher = new ClockDispatcher(current::sendWithAck);
+        pushClock();
     }
 
     /**
@@ -442,7 +369,7 @@ public final class SyncPlayCore {
             NowPlaying cur = renderer.getSong();
             if (cur == null || cur.title == null) return;
             // 只在「同一首歌」时才刷位置：换歌由 setSong 整首替换负责
-            if (!latest.title.equals(cur.title)) return;
+            if (!latest.sameSong(cur)) return;
             long delta = latest.positionMs - cur.positionMs;
             if (Math.abs(delta) < 400) return;       // 差异太小，不值得动
             Log2.i(TAG, "推时钟前刷新位置: " + (cur.positionMs / 1000) + "s → "
@@ -460,7 +387,7 @@ public final class SyncPlayCore {
      */
     public void disableSongEndTime() {
         renderer.setSongEndTimeEnabled(false);
-        pushClockForce();
+        pushClock();
     }
 
     // ---------------- 数据源回调 ----------------
@@ -494,12 +421,6 @@ public final class SyncPlayCore {
         public void onMusicGone() {
             Log2.i(TAG, "音乐通知消失 → 清空歌曲");
             renderer.clearSong();
-            /*
-             * 必须紧跟一次 pushClock()：clearSong() 把时钟指纹置空，
-             * 这里重算才能把「播放暂停定格 xx:xx」那一格收回去（没计时器时降级为 CLEAR）。
-             * 少了这一步，歌停了车机上会一直杵着最后那个读数（2026-11-29 实车 00:01）。
-             */
-            pushClock();
             notifyDataChanged();
         }
     };
@@ -518,7 +439,6 @@ public final class SyncPlayCore {
             // 空对象 = 导航结束/到达/高德退出，必须立刻降级
             Log2.i(TAG, "导航结束 → 降级");
             renderer.clearNavigation();
-            renderer.markDirty("navEnd");
         }
         notifyDataChanged();
     };

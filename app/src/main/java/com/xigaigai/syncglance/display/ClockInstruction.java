@@ -12,7 +12,7 @@ package com.xigaigai.syncglance.display;
  * 它应该收这条指令，自己模拟一台车机计时器去走 —— 这样它与
  * 「Show 节流（1 秒）」「歌词选句（按时间轴）」是**三条互不相干的时间线**。
  *
- * 时间基准用 {@link System#currentTimeMillis()}，与 StateRenderer 里的
+ * 时间基准用 {@link android.os.SystemClock#elapsedRealtime()}，与 StateRenderer 里的
  * timerStartMillis 保持同一套时钟。
  *
  * <h3>小时位（2026-11-27 台架实测修正）</h3>
@@ -76,21 +76,21 @@ public final class ClockInstruction {
     }
 
     public static ClockInstruction none() {
-        return new ClockInstruction(Mode.NONE, 0, 0, 0, System.currentTimeMillis());
+        return new ClockInstruction(Mode.NONE, 0, 0, 0, 0);
     }
 
     public static ClockInstruction clear() {
-        return new ClockInstruction(Mode.CLEAR, 0, 0, 0, System.currentTimeMillis());
+        return new ClockInstruction(Mode.CLEAR, 0, 0, 0, 0);
     }
 
     /** 正计时（h:m:s 语义） */
     public static ClockInstruction countUp(int h, int m, int s) {
-        return new ClockInstruction(Mode.COUNTUP, h, m, s, System.currentTimeMillis());
+        return new ClockInstruction(Mode.COUNTUP, h, m, s, android.os.SystemClock.elapsedRealtime());
     }
 
     /** 倒计时（h:m:s 语义） */
     public static ClockInstruction countDown(int h, int m, int s) {
-        return new ClockInstruction(Mode.COUNTDOWN, h, m, s, System.currentTimeMillis());
+        return new ClockInstruction(Mode.COUNTDOWN, h, m, s, android.os.SystemClock.elapsedRealtime());
     }
 
     /**
@@ -99,7 +99,7 @@ public final class ClockInstruction {
      * （借位：16 被当成"分钟"、21 被当成"秒"）。
      */
     public static ClockInstruction pauseAt(int h, int m, int s) {
-        return new ClockInstruction(Mode.PAUSE, h, m, s, System.currentTimeMillis());
+        return new ClockInstruction(Mode.PAUSE, h, m, s, android.os.SystemClock.elapsedRealtime());
     }
 
     // ---------------- 推算 ----------------
@@ -109,7 +109,7 @@ public final class ClockInstruction {
         long start = h * 3600L + m * 60L + s;
         if (mode == Mode.PAUSE) return clamp(start);
         if (mode == Mode.COUNTUP || mode == Mode.COUNTDOWN) {
-            long elapsed = (System.currentTimeMillis() - issuedAtMs) / 1000L;
+            long elapsed = (android.os.SystemClock.elapsedRealtime() - issuedAtMs) / 1000L;
             if (elapsed < 0) elapsed = 0;
             if (mode == Mode.COUNTUP) return clamp(start + elapsed);
             return Math.max(0, Math.min(MAX_SECONDS, start - elapsed));

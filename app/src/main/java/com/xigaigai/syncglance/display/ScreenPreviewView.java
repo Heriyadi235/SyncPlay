@@ -31,12 +31,6 @@ public class ScreenPreviewView {
     /** 一行能放的半角宽度（= 7 汉字 = 14 个英文字母），与 StateRenderer 一致 */
     private static final int LINE_UNITS = 14;
 
-    /**
-     * mediaTrack 那一格比正文窄得多：实车实测只能放 <b>8 个字符（4 个汉字）</b>。
-     * 超出会把汉字切成半个，所以这里主动截断。
-     */
-    private static final int TRACK_UNITS = 8;
-
     /** 空软键格子的占位文本 */
     private static final String EMPTY_KEY = Glyphs.blankKey();
 
@@ -165,13 +159,14 @@ public class ScreenPreviewView {
         // 第 1 屏
         tvS1L1.setText(truncateUnits(f.f1, LINE_UNITS));
         tvS1L2.setText(truncateUnits(f.f2, LINE_UNITS));
-        tvS1L3.setText(truncateUnits(f.mediaTrack, TRACK_UNITS));
+        String track = f.trackUnits > 0 ? truncateUnits(f.mediaTrack, f.trackUnits) : f.mediaTrack;
+        tvS1L3.setText(track);
         tvS1Timer.setText(clockText);
 
         // 第 2 屏
         tvS2L1.setText(truncateUnits(f.f3, LINE_UNITS));
         tvS2L2.setText(truncateUnits(f.f4, LINE_UNITS));
-        tvS2L3.setText(truncateUnits(f.mediaTrack, TRACK_UNITS));
+        tvS2L3.setText(track);
         tvS2Timer.setText(clockText);
 
         renderSoftKeys(f.softKeys);
@@ -229,7 +224,7 @@ public class ScreenPreviewView {
      * 按宽度截断，超出加 "..."。
      * 宽度口径与实车一致：汉字 2、ASCII 1。
      *
-     * @param units 这一行能放多少个半角单位（正文 14，mediaTrack 只有 8）
+     * @param units 这一行能放多少个半角单位
      */
     private static String truncateUnits(String s, int units) {
         if (s == null || s.isEmpty()) return "";

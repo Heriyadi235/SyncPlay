@@ -4,13 +4,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.smartdevicelink.proxy.RPCMessage;
-import com.smartdevicelink.proxy.rpc.SetMediaClockTimer;
-import com.smartdevicelink.proxy.rpc.SoftButton;
 import com.smartdevicelink.proxy.rpc.Show;
-import com.smartdevicelink.proxy.rpc.enums.SoftButtonType;
-import com.smartdevicelink.proxy.rpc.enums.SystemAction;
-import com.smartdevicelink.proxy.rpc.enums.TextAlignment;
-import com.smartdevicelink.proxy.rpc.enums.UpdateMode;
 import com.xigaigai.syncglance.lyric.Lrc;
 import com.xigaigai.syncglance.lyric.Romaji;
 import com.xigaigai.syncglance.lyric.SyncLyric;
@@ -29,18 +23,13 @@ import java.util.List;
  *   有导航    B 导航+ETA   D 导航 + 歌曲
  *
  * 两个约束：
- *   1. **Show 节流到 1 秒一次** —— 旧文档说 4 秒，但实测这台车机支持 1 秒
+ *   1. 同时只等待一条 Show 的响应，之后按最新画面补差异。
  *   2. **只有 HMI_FULL 能发 RPC** —— 见 {@link SyncLifecycle}，
  *      非 FULL 时只记 dirty，不真发，避免刷 `no valid connection` 错误
  */
 public class StateRenderer {
 
     private static final String TAG = "Render";
-    /*
-     * 曾有 `MIN_INTERVAL_MS = 1000`（Show 最小间隔 1 秒）——
-     * 2026-11-26 取消：payload 去重 + 导航距离取整已经足够压频率，
-     * 留着它只会给每次变化加最多 1 秒延迟。详见 flush 里那段说明。
-     */
     /** 非 FULL 状态下的重试间隔 */
     private static final long RETRY_WHEN_NOT_FULL_MS = 1500;
 
@@ -68,6 +57,7 @@ public class StateRenderer {
     public interface Sender {
         /** 发一条普通 RPC（Show 等），不等响应 */
         void send(RPCMessage msg);
+        void sendShow(Show show, java.util.function.Consumer<Boolean> done);
 
         /**
          * 发一条，并在「车机响应回来（成功/失败都算）」之后回调 {@code onDone}。
@@ -288,7 +278,10 @@ public class StateRenderer {
 
     // ---- 节流 ----
     private boolean dirty = true;
-    private String lastPayload;
+    private ScreenFrame confirmedFrame;
+    private ScreenFrame pendingFrame;
+    private boolean retriedShow;
+    private final Runnable showTimeout = () -> finishShow(pendingFrame, false);
     /** 避免反复打印同一条"不能发送"日志 */
     private boolean warnedNotFull = false;
 
@@ -330,33 +323,14 @@ public class StateRenderer {
             }
             warnedNotFull = false;
 
-            /*
-             * ★ 2026-11-26：**取消了「Show 最小间隔 1 秒」这个节流**。
-             *
-             *   原来的写法是
-             *     wait = MIN_INTERVAL_MS - (now - lastShowAt); if (wait > 0) 延后再来
-             *   目的是防止刷屏（Ford 1.6 文档说 4 秒一次，实测这台车机 1 秒没问题，
-             *   所以当时按 1 秒节流）。
-             *
-             *   现在不需要它了，因为「内容没变就不发」这道闸门已经够用：
-             *     · doShow() 里有 payload 去重（`payload.equals(lastPayload)` 直接返回）
-             *     · 导航距离已按量级取整（<50m 精确，50~999m 每 50m，≥1km 每 0.1km），
-             *       所以 payload 的变化频率天然被压低了
-             *
-             *   去掉的收益：**延迟没了**。以前任何变化最多要等 1 秒才上屏；
-             *   现在数据一变（换歌、换歌词行、导航转弯）立刻发。
-             *
-             *   仍然保留的两道保护：
-             *     ① schedule() 里的 20ms 防抖（同一批数据变化合并成一次）
-             *     ② doShow() 的 payload 去重
-             *   万一将来发现车机扛不住突发（Show 被丢 / 闪一下），
-             *   就把这里的最小间隔加回来 —— 代码在 git 历史里。
-             */
             doShow();
         }
     };
 
-    public StateRenderer() {
+    private final ClockState clock;
+
+    public StateRenderer(ClockState clock) {
+        this.clock = clock;
         /*
          * ★ 不在这里启动轮询。
          *
@@ -427,22 +401,7 @@ public class StateRenderer {
                         if (giveUp) {
                             Log2.w(TAG, "导航数据已过期 " + (age / 1000)
                                     + " 秒（" + why + "），自动降级到空闲/歌曲模式");
-                            nav.clear();
-                            navClockText = null;
-                            lastClockFingerprint = null;
-                            /*
-                             * ★ 必须通知外部重推时钟。
-                             *
-                             *   这是「导航结束降级到空闲屏幕时时钟不消失」的直接原因：
-                             *   以前这里只 markDirty 重画界面，但时钟格是车机**自己维护**
-                             *   的 —— 不发新指令它就一直停在最后那个 ETA 读数上。
-                             *
-                             *   调 clockNeedsRefresh 让 SyncPlayCore 跑一次 pushClock()，
-                             *   它会因为「没导航 ETA、没有歌」而发出 CLEAR。
-                             */
-                            if (clockNeedsRefresh != null) {
-                                try { clockNeedsRefresh.run(); } catch (Exception ignored) { }
-                            }
+                            clearNavigation();
                             /*
                              * ★ 事件②：导航数据过期时顺手探一次 AmapLink。
                              *
@@ -495,6 +454,7 @@ public class StateRenderer {
          */
         boolean nowFull = lifecycle != null && lifecycle.canSendRpc();
         if (nowFull && !wasFull) {
+            trackStep = 0;
             suppressPausedSong = song != null && song.hasData() && !song.playing;
             if (suppressPausedSong) {
                 Log2.i(TAG, "刚连接，歌曲是暂停态 → 先显示欢迎页");
@@ -545,9 +505,7 @@ public class StateRenderer {
     /** 清空导航数据（高德退出/导航结束时调用） */
     public void clearNavigation() {
         if (nav != null) nav.clear();
-        navClockText = null;
-        // 导航没了 → 时钟该回落，下一次 pushClock 必须重新决策
-        lastClockFingerprint = null;
+        refreshClock();
         ensureTickers();
         markDirty("navClear");
     }
@@ -568,6 +526,7 @@ public class StateRenderer {
      * 所以同一首歌换了位置时，这里也要推进世代。
      */
     public void setSong(NowPlaying np) {
+        if (np == null || !np.sameSong(song)) trackStep = 0;
         // 同一首歌、位置大幅跳变 → 视为拖动，推进世代让时钟重推
         if (np != null && this.song != null
                 && this.song.title != null && this.song.title.equals(np.title)
@@ -661,8 +620,7 @@ public class StateRenderer {
     public void clearSong() {
         this.song = null;
         this.lyrics = null;
-        // 歌没了 → 时钟该回落（下次 pushClock 由指纹变化触发 CLEAR）
-        lastClockFingerprint = null;
+        refreshClock();
         ensureTickers();
         markDirty("songGone");
     }
@@ -692,9 +650,14 @@ public class StateRenderer {
      */
     public void ensureTickers() {
         // ① 播放位置心跳：有歌 + 有人在看
-        main.removeCallbacks(positionTicker);
         if (song != null && anyoneWatching()) {
-            main.postDelayed(positionTicker, POSITION_POLL_MS);
+            if (!positionScheduled) {
+                positionScheduled = true;
+                main.postDelayed(positionTicker, POSITION_POLL_MS);
+            }
+        } else {
+            main.removeCallbacks(positionTicker);
+            positionScheduled = false;
         }
 
         // ② 导航过期看门狗：有导航数据才跑
@@ -703,11 +666,6 @@ public class StateRenderer {
             main.postDelayed(staleWatchdog, STALE_CHECK_MS);
         }
 
-        // ③ 倒计时到期看门狗：倒计时正在走才跑（到期后它自己停）
-        main.removeCallbacks(timerExpiryWatchdog);
-        if (timerActive && timerRunning && timerCountdown && !expiryNotified) {
-            main.postDelayed(timerExpiryWatchdog, TIMER_EXPIRY_CHECK_MS);
-        }
     }
 
     /**
@@ -758,6 +716,8 @@ public class StateRenderer {
         if (playing) {
             lastPlayingTrueAt = System.currentTimeMillis();
             clearPauseSuppression();
+        } else if (flipped) {
+            lastPlayingTrueAt = 0;
         }
 
         if (jumped) {
@@ -766,6 +726,7 @@ public class StateRenderer {
             Log2.i(TAG, "位置跳变 " + (delta / 1000) + " 秒 → 重推时钟（世代 " + seekEpoch + "）");
         }
 
+        if (jumped || flipped) refreshClock();
         // 位置没怎么变就别重绘，省得白刷 Show
         if (moved || flipped) markDirty("position");
     }
@@ -802,13 +763,30 @@ public class StateRenderer {
      */
     private static final long POSITION_POLL_MS = 900;
 
+    private boolean positionScheduled;
+    private volatile int trackUnits;
+    private int trackStep;
+    private boolean trackScrolling;
+
+    /** 供初始化及注册后按屏幕型号设置实际可见宽度。 */
+    public void setTrackUnits(int units) {
+        if (units <= 0 || units == trackUnits) return;
+        trackUnits = units;
+        trackStep = 0;
+        markDirty("trackWidth");
+    }
+
     private final Runnable positionTicker = new Runnable() {
         @Override
         public void run() {
             try {
                 tickPosition();
             } catch (Exception ignored) { }
-            main.postDelayed(this, POSITION_POLL_MS);
+            if (song != null && song.playing && trackScrolling && currentState() == State.C_MUSIC_ONLY) {
+                trackStep++;
+                markDirty("trackScroll");
+            }
+            if (positionScheduled) main.postDelayed(this, POSITION_POLL_MS);
         }
     };
 
@@ -854,7 +832,7 @@ public class StateRenderer {
         if (nc == null) return;
         com.xigaigai.syncglance.model.NowPlaying latest = nc.pollNowPlaying();
 
-        if (latest != null && latest.title != null && latest.title.equals(song.title)) {
+        if (latest != null && latest.sameSong(song)) {
             // 不在这里打日志：这是 900ms 一次的心跳，记下来纯噪音。
             // 真要确认位置在推进，看 Show 里歌词的变化即可。
             // （2026-11-30 排查切歌/拖动问题时曾临时加过心跳日志，已清理；
@@ -877,8 +855,11 @@ public class StateRenderer {
     }
 
     /** 断开连接时清掉上次的显示缓存，重连后强制重绘 */
-    public void onDisconnected() {
-        lastPayload = null;
+    public synchronized void onDisconnected() {
+        confirmedFrame = null;
+        pendingFrame = null;
+        retriedShow = false;
+        main.removeCallbacks(showTimeout);
         warnedNotFull = false;
         // 下次连上要重新判断「歌是不是暂停的」，不能沿用上一轮的结论
         suppressPausedSong = false;
@@ -940,15 +921,8 @@ public class StateRenderer {
     /** 上一次用于预览的计时器指令（用来沿用 issuedAtMs，避免每次都把走表起点重置） */
     private volatile ClockInstruction lastClock = ClockInstruction.none();
 
-    /**
-     * 上一帧时钟格是否被计时器接管 —— 只为让「计时器已结束」这行日志只打一次。
-     *
-     * <p>见 {@code pushClock()} 里那段说明：本方法在导航期间每秒被调用一次，
-     * 无条件打日志会刷屏。</p>
-     */
-    private boolean lastTimerOccupying = false;
 
-    private void doShow() {
+    private synchronized void doShow() {
         // ① 先把「这一帧是什么」算出来 —— 无论能不能发
         ScreenFrame frame = buildFrame();
         lastFrame = frame;
@@ -960,59 +934,29 @@ public class StateRenderer {
             return;
         }
 
-        // ② 内容没变就不重发
-        String payload = frame.stamp();
-        if (payload.equals(lastPayload)) {
-            dirty = false;
-            return;
-        }
+        // 等待响应时仍刷新手机预览。车机只需追到最新一帧。
+        if (pendingFrame != null) return;
+        dirty = false;
+        Show show = ShowBuilder.changes(confirmedFrame, frame);
+        if (show == null) return;
+        pendingFrame = frame;
+        main.postDelayed(showTimeout, 2500);
+        sender.sendShow(show, ok -> main.post(() -> finishShow(frame, ok)));
+    }
 
-        Show s = new Show();
-        s.setMainField1(frame.f1);
-        s.setMainField2(frame.f2);
-        s.setMainField3(frame.f3);
-        s.setMainField4(frame.f4);
-        // mediaTrack 两屏共用，所以发同一个值。
-        //
-        // ★ 注意：用 setMediaTrack("") 才能真正清空。
-        //   如果这里跳过不设，车机会保留上一次的值 ——
-        //   降级回欢迎页时就会残留「歌名」这种东西。
-        s.setMediaTrack(frame.mediaTrack == null ? "" : frame.mediaTrack);
-        s.setAlignment(TextAlignment.LEFT_ALIGNED);
-
-        // ★ 软键：第 1 格播放/暂停，第 3 格计时，其余测试键。
-        //   车机底栏共 4 格，最后一格「更多…」是车机自带的。
-        try {
-            java.util.List<SoftButton> keys = new java.util.ArrayList<>();
-            for (int i = 0; i < frame.softKeys.length; i++) {
-                SoftButton b = new SoftButton();
-                b.setType(SoftButtonType.SBT_TEXT);
-                b.setText(frame.softKeys[i]);
-                b.setSoftButtonID(SOFT_BUTTON_ID + i);
-                b.setSystemAction(SystemAction.DEFAULT_ACTION);
-                // ★ 高亮是「每格一个布尔」：格2 导航优先、格3 计时可以同时亮
-                b.setIsHighlighted(i < frame.softKeyHighlighted.length
-                        && frame.softKeyHighlighted[i]);
-                keys.add(b);
-            }
-            s.setSoftButtons(keys);
-        } catch (Exception e) {
-            Log2.w(TAG, "构造软键失败: " + e.getMessage());
-        }
-
-        try {
-            sender.send(s);
-            lastPayload = payload;
-            dirty = false;
-            /*
-             * 2026-11-26：删掉了原来的「Show[状态] f1 / f2 / f3 / f4 / T=…」——
-             * 每次 Show 打一行四段文本，与 `SdlService` 的 `→ Show #id` 重复，
-             * 且 raw 开着时完整包已经记了。真要看内容看 raw 即可。
-             */
-        } catch (Exception e) {
-            Log2.e(TAG, "Show 失败", e);
+    private synchronized void finishShow(ScreenFrame frame, boolean success) {
+        if (frame == null || pendingFrame != frame) return;
+        main.removeCallbacks(showTimeout);
+        pendingFrame = null;
+        confirmedFrame = success ? frame : null;
+        if (!success && !retriedShow) {
+            Log2.w(TAG, "Show 未确认，重发完整画面");
+            retriedShow = true;
             dirty = true;
+        } else if (success) {
+            retriedShow = false;
         }
+        if (dirty) schedule();
     }
 
     /**
@@ -1082,7 +1026,7 @@ public class StateRenderer {
                     f.f3 = "无歌词信息";
                     f.f4 = "";
                 }
-                // mediaTrack：只有 8 字符宽（4 汉字），放「最干净的歌名」
+                // 先取干净歌名，转写和清洗后再按屏幕宽度截取。
                 f.mediaTrack = nz(trackTitle(song.title));
                 break;
             }
@@ -1133,7 +1077,6 @@ public class StateRenderer {
         }
 
         // ETA 时刻每帧重算（不走 60 秒缓存），供时钟指令与预览使用
-        navClockText = nav != null && nav.hasData() ? nav.etaClockNow() : null;
 
         // ★ 所有要发出去的字符串统一做日文转写（规则见 Romaji / docs/design.md）
         f.f1 = Romaji.convert(f.f1);
@@ -1181,6 +1124,14 @@ public class StateRenderer {
         f.f3 = com.xigaigai.syncglance.util.CarText.normalize(f.f3);
         f.f4 = com.xigaigai.syncglance.util.CarText.normalize(f.f4);
         f.mediaTrack = com.xigaigai.syncglance.util.CarText.normalize(f.mediaTrack);
+        f.trackUnits = trackUnits;
+        trackScrolling = st == State.C_MUSIC_ONLY && f.trackUnits > 0
+                && Lrc.widthOf(f.mediaTrack) > f.trackUnits;
+        if (trackScrolling) {
+            f.mediaTrack = trackWindow(f.mediaTrack, f.trackUnits, trackStep);
+        } else {
+            trackStep = 0;
+        }
 
         // ★ 底栏软键（第 1 格播放/暂停，第 3 格计时，其余是测试键）
         java.util.List<String> keys = getSoftKeyTexts();
@@ -1201,8 +1152,26 @@ public class StateRenderer {
         }
     }
 
+    /** 每轮首帧停两个心跳，末尾留两个半角空格，按完整字符向左滚动。 */
+    static String trackWindow(String title, int units, int step) {
+        if (Lrc.widthOf(title) <= units) return title;
+        String loop = title + "  ";
+        int phase = Math.floorMod(step, loop.codePointCount(0, loop.length()) + 1);
+        int start = loop.offsetByCodePoints(0, Math.max(0, phase - 1));
+        String text = loop + title;
+        int end = start;
+        while (end < text.length()) {
+            int count = Character.charCount(text.codePointAt(end));
+            int width = count == 2 ? 2 : Lrc.widthOfChar(text.charAt(end));
+            if (width > units) break;
+            units -= width;
+            end += count;
+        }
+        return text.substring(start, end);
+    }
+
     /**
-     * mediaTrack 只显示歌名，且那一格只有 <b>8 个字符（4 个汉字）</b>宽。
+     * mediaTrack 在歌曲模式下显示歌名。
      *
      * 所以显示「最干净的歌名」—— 就是查询歌词时送给 lrclib 的那个名字：
      * 剥掉译名 / 出处这类括号（A 类），保留 Live / Remix / 伴奏这类版本标签（B 类）。
@@ -1216,35 +1185,16 @@ public class StateRenderer {
     /**
      * 当前应该显示的计时器指令（预览用）。
      *
-     * <p>★ <b>与实车同源</b>：和 {@code songClockRpcList()} 一样都走
-     * {@link ClockPlanner#plan}，这里只取 {@code preview} 字段。
-     * 以前预览和实车各算一套，已经出现过「预览 59:59、实车 00:00」这类分叉，
-     * 加一个来源就要改两处 —— 现在只有一个决策点。</p>
+     * 与车机共用同一个规划入口。
      */
     private ClockInstruction currentClockInstruction() {
-        ClockPlanner.Plan plan = ClockPlanner.plan(plannerInput(System.currentTimeMillis()));
-        ClockInstruction p = plan.preview;
+        ClockInstruction p = clockPlan().preview;
         return reuseClock(p.mode, p.h, p.m, p.s, p.issuedAtMs);
     }
 
-    /**
-     * 把当前状态打成一份快照交给 {@link ClockPlanner} —— <b>唯一入口</b>。
-     *
-     * <p>★ ETA 直接从 {@code nav} 取，<b>不</b>依赖 {@code buildFrame()} 写好的
-     * {@code navClockText}。原因：{@code pushClock()} 经常在 {@code buildFrame()}
-     * 之前被同步调用（{@code SyncPlayCore.setNavigation()} 是先设数据再推时钟），
-     * 那时 {@code navClockText} 还是上一帧的值，会白等一个推送周期才把 ETA 打上去。</p>
-     */
-    private ClockPlanner.Input plannerInput(long nowMs) {
-        ClockPlanner.Input in = new ClockPlanner.Input();
-        in.timerActive = timerActive;
-        in.timerRunning = timerRunning;
-        in.timerCountdown = timerCountdown;
-        in.timerH = timerH;
-        in.timerM = timerM;
-        in.timerS = timerS;
-        in.timerStartMs = timerStartMillis;
-        in.timerPausedMs = timerPausedAt;
+    public ClockPlanner.Plan clockPlan() {
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        ClockPlanner.Input in = clock.snapshot(nowMs);
 
         Navigation n = nav;
         in.etaText = (n != null && n.hasData()) ? n.etaClockNow() : null;
@@ -1271,8 +1221,7 @@ public class StateRenderer {
             in.songSeekEpoch = seekEpoch;
         }
         in.songEndTimeEnabled = songEndTimeEnabled;
-        in.nowMs = nowMs;
-        return in;
+        return ClockPlanner.plan(in);
     }
 
     /**
@@ -1288,8 +1237,6 @@ public class StateRenderer {
     public void setSongEndTimeEnabled(boolean on) {
         if (songEndTimeEnabled == on) return;
         songEndTimeEnabled = on;
-        // 指令内容变了，指纹必须作废，否则不会重发
-        lastClockFingerprint = null;
         Log2.i(TAG, "歌曲 endTime（总时长）" + (on ? "已启用" : "已禁用"));
     }
 
@@ -1366,427 +1313,20 @@ public class StateRenderer {
         return song != null && song.hasData() && !song.playing;
     }
 
-    // ---------------- 计时器 / 播放时间 ----------------
+    private void refreshClock() {
+        if (clockNeedsRefresh != null) clockNeedsRefresh.run();
+    }
 
-    /**
-     * 计时器是否在运行。
-     * 由 SdlService 在调用 doTimer 时设置。
-     */
-    private volatile boolean timerRunning = false;
+    public boolean isTimerActive() { return clock.active(); }
+    public boolean isTimerOccupyingClock() { return clock.active(); }
+    public boolean isTimerRunning() { return clock.running(); }
+    public boolean isTimerCountdown() { return clock.countdown(); }
+    public boolean isTimerExpired() { return clock.expired(android.os.SystemClock.elapsedRealtime()); }
 
-    /**
-     * 计时器是否「存在」（正在进行 或 暂停中）。
-     *
-     * 和 {@link #timerRunning} 的区别：
-     *   timerRunning  —— 只有真正在走秒时才为 true
-     *   timerActive   —— 只要用户还没清零就算，包含暂停态
-     *
-     * 显示用 active，发 RPC 用 running。
-     * 这样暂停时数字定格在屏幕上，而不会被歌曲/导航时间抢走。
-     */
-    private volatile boolean timerActive = false;
-
-    // ---- 本地计时器状态（给预览模拟用）----
-    private volatile long timerStartMillis = 0;
-    private volatile int timerH = 0, timerM = 0, timerS = 0;
-    private volatile boolean timerCountdown = false;
-    private volatile long timerPausedAt = 0;
-
-    /**
-     * 用户最后一次操作计时器的时刻（开始 / 暂停 / 继续）。
-     *
-     * <p>用途：连回车机时判断这块表还值不值得恢复 —— 见 {@link #discardTimerIfStale()}。</p>
-     */
-    private volatile long timerLastTouchedMs = 0;
-
-    /**
-     * 计时器「保鲜期」：超过这么久没被用户碰过，连回车机时就当作早已作废。
-     *
-     * <h3>为什么需要它</h3>
-     * {@code pushClockForce()} 的设计是「跨失焦存活」：掉出 {@code HMI_FULL} 时车机会
-     * 丢掉那块表，回 FULL 时按本地状态重投。但 App 进程可能一活好几天
-     * （前台服务 + 通知常驻），于是「昨晚随手按了一下的正计时」也一直算「有效」。
-     *
-     * <p>实车踩过（2026-11-30）：昨晚 23:00:49 按了一次「计时」键开始正计时，
-     * 之后没清零；今天 20:13 连车机 → {@code pushClockForce()} 重投 →
-     * 读数已经 21:13:00（还被 {@code ClockRpc} 夹成 9:59:59），车机上凭空冒出一块表。</p>
-     *
-     * <h3>为什么是 12 小时</h3>
-     * 够覆盖「跑一整天导航 / 长途」和「手机放一夜再上车」；
-     * 又能挡掉「隔天连车机时莫名其妙多出一块表」。用户 2026-11-30 定的值。
-     *
-     * <p>注意：它<b>只作用于恢复路径</b>，不影响一块正在显示的计时器（跑多久都不会被踢掉）。</p>
-     */
-    public static final long TIMER_FRESH_WINDOW_MS = 12 * 60 * 60 * 1000L;
-
-    public boolean isTimerRunning() { return timerRunning; }
-
-    /** 计时器是否还「占着」屏幕（含暂停态） */
-    public boolean isTimerActive() { return timerActive; }
-
-    /** 当前计时器是倒计时（而非正计时）。给手机端状态卡片用。 */
-    public boolean isTimerCountdown() { return timerCountdown; }
-
-    /**
-     * 计时器读数的显示文本（{@code 1:05:30} / {@code 05:00}），供手机端卡片显示。
-     *
-     * <p>★ 与车机时钟格同源：走 {@link #timerElapsedSeconds()}，
-     * 不自己再算一遍，否则手机和车机会对不上。</p>
-     *
-     * @return 未激活时返回 {@code "—"}
-     */
     public String timerDisplayText() {
-        if (!timerActive) return "—";
-        long sec = Math.max(0, timerElapsedSeconds());
-        long h = sec / 3600;
-        long m = (sec % 3600) / 60;
-        long s = sec % 60;
-        if (h > 0) return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
-        return String.format(java.util.Locale.US, "%02d:%02d", m, s);
-    }
-
-    /** 记录计时器状态，供预览模拟走表 */
-    public void setTimerState(int h, int m, int s, String mode) {
-        /*
-         * ★ 只有「开始」才允许重置方向与起始值。
-         *
-         *   之前这四个字段在方法最前面无条件赋值，于是点「暂停计时」时
-         *   MainActivity 传的 (0,0,0,"PAUSE") 会把倒计时的起始值冲成 0、
-         *   把 timerCountdown 冲成 false —— timerElapsedSeconds() 就不再走
-         *   "剩余 = total - elapsed" 那条路，倒计时暂停后会显示成已过秒数
-         *   （比如 5 分钟走了 10 秒，显示 00:10 而不是 04:50）。
-         */
-        switch (mode) {
-            case "COUNTUP":
-            case "COUNTDOWN":
-                timerH = h;
-                timerM = m;
-                timerS = s;
-                timerCountdown = "COUNTDOWN".equals(mode);
-                timerStartMillis = System.currentTimeMillis();
-                timerPausedAt = 0;
-                timerRunning = true;
-                timerActive = true;
-                // 新的一次计时 → 到期提醒重新武装（见 timerExpiryWatchdog）
-                expiryNotified = false;
-                break;
-            case "PAUSE":
-                /*
-                 * ★ 没有计时器时的 PAUSE 直接忽略。
-                 *
-                 *   否则 timerActive 会被置 true、读数恒为 0，两步法定格把车机
-                 *   定在 00:00 —— 用户只是想按一下「暂停」，结果凭空多出一块表。
-                 */
-                if (!timerActive) {
-                    Log2.i(TAG, "忽略 PAUSE：当前没有计时器");
-                    return;
-                }
-                // 暂停只是"停止走秒"，方向和起始值一律不动
-                timerPausedAt = System.currentTimeMillis();
-                timerRunning = false;
-                timerActive = true;          // ★ 暂停 = 仍然占屏，只是不走秒
-                break;
-            case "RESUME":
-                /*
-                 * ★ 没有可恢复的计时器时忽略。
-                 *
-                 *   以前这里照样把 timerRunning 置 true，而 timerStartMillis 还是 0 ——
-                 *   预览按「now - 0」推出来的读数是 59:59（clamp 后），
-                 *   而实车侧因为压根没有表在跑，RESUME 会被 REJECTED。
-                 *   同一次操作，两边给出完全相反的结果。
-                 */
-                if (!timerActive || timerStartMillis == 0) {
-                    Log2.i(TAG, "忽略 RESUME：没有可恢复的计时器");
-                    return;
-                }
-                if (timerPausedAt > 0) {
-                    // 把暂停期间的时间补回去
-                    timerStartMillis += System.currentTimeMillis() - timerPausedAt;
-                    timerPausedAt = 0;
-                }
-                timerRunning = true;
-                timerActive = true;
-                break;
-            case "CLEAR":
-                timerStartMillis = 0;
-                timerPausedAt = 0;
-                timerRunning = false;
-                timerActive = false;         // ★ 只有清零才真正释放屏幕
-                timerLastTouchedMs = 0;
-                // 清零后允许下一次到期再提醒
-                expiryNotified = false;
-                break;
-        }
-
-        // 用户碰过计时器 → 刷新保鲜期（PAUSE/RESUME 的无效守卫已在上面 return，不影响）
-        if (!"CLEAR".equals(mode)) {
-            timerLastTouchedMs = System.currentTimeMillis();
-        }
-
-        /*
-         * ★ 用户主动改了计时状态 → 指纹作废，必须重新决策一次。
-         *
-         *   以前这里有 5 个互相打架的标记（timerClockKey / songClockStarted /
-         *   lastSongKey / lastClockTextSent / lastEtaSent），加一个来源就要想清楚
-         *   该清哪几个。现在只有一个指纹。
-         *
-         *   注意：调用方（{@code SyncPlayCore.doTimer}）发完显式指令后会用
-         *   {@link #markClockFingerprintSynced()} 把它同步成「已发」，避免紧接着的
-         *   {@code pushClock()} 把同一条指令再发一遍。
-         */
-        lastClockFingerprint = null;
-        markDirty("timerState");
-    }
-
-    /**
-     * 恢复前调用：这块表太久没被用户碰过就丢掉。
-     *
-     * <p>只在「连回车机」的路径上调用（{@code SyncPlayCore.pushClockForce()}），
-     * 不影响一块本来就在显示、正在走的计时器 —— 那种情况车机那边有表，
-     * 读数也对，没必要因为「跑了 13 小时」把它踢掉。</p>
-     *
-     * <p>判定依据是 {@link #timerLastTouchedMs}（用户最后一次操作计时器的时刻），
-     * 兼容老状态：它为空时退回 `timerStartMillis`。</p>
-     *
-     * @return true = 已过期，并且已经把本地状态清掉了
-     */
-    public boolean discardTimerIfStale() {
-        if (!timerActive) return false;
-
-        long touched = timerLastTouchedMs > 0 ? timerLastTouchedMs : timerStartMillis;
-        if (touched <= 0) return false;
-
-        long age = System.currentTimeMillis() - touched;
-        if (age <= TIMER_FRESH_WINDOW_MS) return false;
-
-        Log2.i(TAG, "计时器已过期（距上次操作 " + (age / 3_600_000L) + " 小时 > "
-                + (TIMER_FRESH_WINDOW_MS / 3_600_000L) + " 小时），放弃恢复并清除本地状态");
-        setTimerState(0, 0, 0, "CLEAR");
-        return true;
-    }
-
-    /**
-     * 计算当前应显示的计时器秒数（正计时=已过秒数，倒计时=剩余秒数）。
-     *
-     * <p>委托给 {@link ClockPlanner#timerValueSeconds} —— 读数只允许有一个实现，
-     * 否则预览、日志、车机指令三处各算一遍，迟早对不上。</p>
-     */
-    public long timerElapsedSeconds() {
-        return ClockPlanner.timerValueSeconds(plannerInput(System.currentTimeMillis()));
-    }
-
-    /**
-     * 用户计时器此刻是否「接管」时钟格（含暂停态）。
-     *
-     * <p>这是软键高亮、时钟格优先级的<b>唯一判据</b>：
-     * 只要时钟格显示的是计时器读数，就算接管 —— 不管它在跑还是暂停。</p>
-     */
-    public boolean isTimerOccupyingClock() {
-        return timerActive;
-    }
-
-    /**
-     * 倒计时是否已经走完（读数为 0）但还占着屏幕。
-     *
-     * <p>用户 2026-11-27 的决定：<b>到期不自动清除</b> —— 屏幕上保留 {@code 00:00}，
-     * 只有手动点车机底栏的「计时」键才发 CLEAR。所以这里只给判据，
-     * 语义由 {@code CommandRouter.handleTimerKey} 决定。</p>
-     */
-    public boolean isTimerExpired() {
-        return timerActive && timerCountdown && timerElapsedSeconds() <= 0;
-    }
-
-    // ---------------- 倒计时到期提醒 ----------------
-
-    /**
-     * 已经就本次倒计时报过到期了吗。
-     *
-     * <p>★ 为什么需要这个标记：{@code timerRunning} 在倒计时走完后<b>不会</b>自动变 false
-     * （代码里只有 PAUSE / CLEAR 会置 false）。而「到期不清屏」是用户 2026-11-27 的
-     * 明确要求 —— 屏幕要保留 {@code 00:00} 等手动清。于是到期后
-     * {@code timerActive && timerRunning && timerCountdown} 依然全部成立，
-     * 看门狗会反复跑到 {@code timerElapsedSeconds() <= 0} 这个分支。
-     * 没有这个标记，Alert 会每 500ms 弹一次。</p>
-     *
-     * <p>复位时机：开新倒计时（COUNTDOWN）、清零（CLEAR）。</p>
-     */
-    private volatile boolean expiryNotified = false;
-
-    /** 到期回调，由 {@code SyncPlayCore} 注入（发 Alert） */
-    private volatile Runnable timerExpiredListener;
-
-    public void setTimerExpiredListener(Runnable r) { this.timerExpiredListener = r; }
-
-    /** 到期检查间隔。倒计时精确到秒，500ms 足够在 1 秒内报到 */
-    private static final long TIMER_EXPIRY_CHECK_MS = 500;
-
-    /**
-     * 倒计时到期看门狗。
-     *
-     * <h3>启动条件</h3>
-     * 只在「计时器是倒计时 + 正在走」时启动 —— 不要求有歌、也不要求连车机，
-     * 和另外两个轮询完全独立。
-     *
-     * <h3>到期后自己停</h3>
-     * 报过一次就不再 {@code postDelayed}：
-     * 到期后读数恒为 0，再轮询也没有新信息。等用户清零或重开倒计时，
-     * {@link #ensureTickers()} 会把它重新拉起来。
-     *
-     * <p>⚠️ 结构性问题记在 {@code docs/todo.md}：三个轮询各管各的启动条件，
-     * 而 {@code timerRunning} 同时承担「在走」和「占屏」两种语义。
-     * 以后要收口成统一调度。</p>
-     */
-    private final Runnable timerExpiryWatchdog = new Runnable() {
-        @Override
-        public void run() {
-            boolean fire = false;
-            try {
-                synchronized (StateRenderer.this) {
-                    if (expiryNotified) return;      // 已报过，不再续期
-                    if (timerActive && timerRunning && timerCountdown
-                            && timerElapsedSeconds() <= 0) {
-                        expiryNotified = true;
-                        fire = true;
-                    }
-                }
-                if (fire) {
-                    Log2.i(TAG, "倒计时到期 → 通知上层（仅一次）");
-                    Runnable l = timerExpiredListener;
-                    if (l != null) {
-                        try { l.run(); } catch (Exception ignored) { }
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-            // 报过一次就不再轮询 —— 到期后不会再有新信息
-            if (!expiryNotified) {
-                main.postDelayed(this, TIMER_EXPIRY_CHECK_MS);
-            }
-        }
-    };
-
-    /**
-     * 车机那边「时钟格已经是当前状态」的指纹（来自 {@link ClockPlanner.Plan#fingerprint}）。
-     *
-     * <p>{@code null} = 还没发过、刚清零、或刚回到 FULL —— 都必须重新决策一次。
-     * 这一个字段替代了以前的 {@code timerClockKey / songClockStarted / lastSongKey /
-     * lastClockTextSent / lastEtaSent} 五个互相打架的标记。</p>
-     */
-    private volatile String lastClockFingerprint = null;
-
-    /**
-     * 把指纹标记成「车机那边就是现在这个状态」。
-     *
-     * <p>用于 {@code SyncPlayCore.doTimer()} 发完<b>显式</b>指令之后：那条指令已经
-     * 按用户意图发出去了，紧接着的 {@code pushClock()} 不该再发一遍。
-     * 清零是例外 —— 清零后要让 {@code pushClock()} 立刻决定回落
-     * （ETA / 播放时间 / CLEAR），所以那边不调这个方法。</p>
-     */
-    public void markClockFingerprintSynced() {
-        lastClockFingerprint = ClockPlanner
-                .plan(plannerInput(System.currentTimeMillis())).fingerprint;
-    }
-
-    /**
-     * 用户计时器指令（显式操作：开始 / 暂停 / 继续 / 清零）。
-     *
-     * <b>只构造，不发送</b>：发不发、发不出去怎么办，由调用方
-     * （{@code SyncPlayCore}）决定。这样计时器的"本地状态"和"发 RPC"
-     * 就解耦了 —— 没连车机时本地状态照样更新，屏幕预览才是对的。
-     *
-     * ⚠ 调用前必须先 {@link #setTimerState}：PAUSE 的定格读数依赖它记下的
-     *   {@code timerPausedAt}，顺序反了会算出"还在走"的值。
-     *
-     * @return 要按顺序发出的指令（0~2 条）。暂停定格返回两条，见 {@link ClockRpc}
-     */
-    public java.util.List<SetMediaClockTimer> timerRpcList(int h, int m, int s, String mode) {
-        UpdateMode um;
-        try {
-            um = UpdateMode.valueForString(mode);
-        } catch (Exception e) {
-            um = UpdateMode.COUNTUP;
-        }
-
-        switch (um) {
-            case PAUSE: {
-                long sec = timerElapsedSeconds();
-                int hh = (int) (sec / 3600);
-                int mm = (int) ((sec / 60) % 60);
-                int ss = (int) (sec % 60);
-                Log2.i(TAG, "计时器暂停，两步法定格在 " + ClockPlanner.fmt(hh, mm, ss));
-                return asList(ClockRpc.freezeDuration(hh, mm, ss));
-            }
-            case RESUME:
-                return asList(ClockRpc.resume());
-            case CLEAR:
-                return asList(ClockRpc.clear());
-            case COUNTDOWN:
-                return asList(ClockRpc.countDown(h, m, s, null));
-            case COUNTUP:
-            default:
-                return asList(ClockRpc.countUp(h, m, s, null));
-        }
-    }
-
-    /** 可变列表小工具（{@link ClockDispatcher} 要 List） */
-    private static java.util.List<SetMediaClockTimer> asList(SetMediaClockTimer... rpcs) {
-        java.util.List<SetMediaClockTimer> out = new java.util.ArrayList<>(rpcs.length);
-        java.util.Collections.addAll(out, rpcs);
-        return out;
-    }
-
-    /**
-     * 算出「现在该往车机发的时钟指令」。
-     *
-     * <p>决策全部在 {@link ClockPlanner}。这里只做两件事：<b>指纹去重</b> +
-     * 一条「这一格现在归谁」的日志。</p>
-     *
-     * <p>以前这里是 250 行手写分支，每加一个来源就要想清楚该清哪几个标记，
-     * 直接导致过「ETA 覆盖计时器」「清零后不回播放时间」两个实车 bug
-     * （2026-11-22 修）。现在只有一个决策点和一个指纹。</p>
-     *
-     * @return 要按顺序发出的 RPC；空列表 = 车机那边已经是对的，不用发
-     */
-    public java.util.List<SetMediaClockTimer> songClockRpcList() {
-        if (sender == null) return java.util.Collections.emptyList();
-
-        ClockPlanner.Plan plan = ClockPlanner.plan(plannerInput(System.currentTimeMillis()));
-
-        /*
-         * 日志降噪：只在「计时器从有到无 / 从无到有」的那一刻打一条。
-         *
-         * 本方法（pushClock）导航期间每秒被调一次（高德每秒推数据），
-         * 无条件打会刷屏 —— 长途实测 5.5 小时打了 305 条。
-         */
-        if (plan.occupying() != lastTimerOccupying) {
-            lastTimerOccupying = plan.occupying();
-            if (lastTimerOccupying) {
-                Log2.i(TAG, "时钟: 计时器接管");
-            } else {
-                Log2.i(TAG, "时钟: 交回 ETA/播放");
-            }
-        }
-
-        if (plan.fingerprint.equals(lastClockFingerprint)) return java.util.Collections.emptyList();
-        lastClockFingerprint = plan.fingerprint;
-        Log2.i(TAG, "时钟 → " + plan.reason);
-        return plan.rpcs;
-    }
-
-    /** 第3行右侧应该显示的 ETA 时刻（null = 没有导航）。预览 / 诊断用 */
-    private volatile String navClockText = null;
-
-    /** 预览用：取第3行右侧应显示的时间 */
-    public String getNavClockText() { return navClockText; }
-
-    /**
-     * 清掉时钟指纹，让下一次 {@link #songClockRpcList()} 无条件重算重发。
-     *
-     * <p>用在「回到 HMI_FULL / 重新连上」：那一刻车机那边的时钟格<b>已经被清空</b>了，
-     * 但我们这边的 ETA 没变、歌没换，指纹会判定"不用发" —— 结果那一格永远空着。</p>
-     */
-    public void invalidateClockCache() {
-        lastClockFingerprint = null;
+        if (!clock.active()) return "—";
+        long v = clock.value(android.os.SystemClock.elapsedRealtime());
+        return ClockPlanner.fmt(v / 3600, v / 60 % 60, v % 60);
     }
 
     /*
