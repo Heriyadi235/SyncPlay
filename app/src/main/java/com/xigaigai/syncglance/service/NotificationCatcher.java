@@ -8,7 +8,6 @@ import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
-import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
@@ -17,40 +16,21 @@ import com.xigaigai.syncglance.util.Log2;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
- * 通知监听：整个 app 的音乐/导航数据入口。
- *
- * 两条职责：
- *   1. 【调试】把所有通知原样全量 dump 到日志——阶段 1 的核心任务，
- *      用来抓出高德/百度/网易云通知的真实格式，然后才写解析规则。
- *   2. 【生产】从中等取媒体会话，更新 NowPlaying。
- *
- * 只需一个权限：通知使用权（用户在系统设置里手动开）。
- * 不需要签名级的 MEDIA_CONTENT_CONTROL —— 通过通知里的
- * EXTRA_MEDIA_SESSION 拿 MediaSession.Token 就够了。
+ * 通过通知使用权监听活跃媒体会话。通知只用于高德探活和媒体会话令牌兜底。
  */
 public class NotificationCatcher extends NotificationListenerService {
 
     private static final String TAG = "Notif";
 
-    /** 已知的音乐 app 包名（用于日志归类，不作为过滤条件） */
+    /** 已知音乐播放器在会话排序时加权，不作为过滤条件。 */
     private static final String[] KNOWN_MUSIC = {
             "com.netease.cloudmusic",           // 网易云音乐
             "com.tencent.qqmusic",              // QQ 音乐
             "com.kugou.android",                // 酷狗
             "com.spotify.music",
             "com.google.android.apps.youtube.music",
-    };
-
-    /** 已知的导航 app 包名 */
-    private static final String[] KNOWN_NAV = {
-            "com.autonavi.minimap",             // 高德地图
-            "com.baidu.BaiduMap",               // 百度地图
-            "com.baidu.naviauto",               // 百度地图车机版
-            "com.tencent.map",                  // 腾讯地图
-            "com.google.android.apps.maps",
     };
 
     public interface MusicListener {
@@ -140,7 +120,7 @@ public class NotificationCatcher extends NotificationListenerService {
             warnSessionError("poll", e);
         }
 
-        // ③ 最后回落：通知 extras 里的 token（老路。Android 15 打码时会失败，普通场景仍有效）
+        // ③ 活跃会话不可用时，尝试通知里的媒体会话令牌。
         try {
             StatusBarNotification[] list = getActiveNotifications();
             if (list == null) return null;
@@ -220,14 +200,13 @@ public class NotificationCatcher extends NotificationListenerService {
         instance = this;
         Log2.init(this);
         Log2.i(TAG, "通知监听服务已启动");
-        // 把已有的通知也 dump 一遍
-        dumpActive("启动时已有通知");
     }
 
     @Override
     public void onDestroy() {
         instance = null;
         stopSessionTracking();
+        logFallbackStats();
         Log2.i(TAG, "通知监听服务已停止");
         super.onDestroy();
     }
@@ -236,7 +215,6 @@ public class NotificationCatcher extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         Log2.i(TAG, "已连通知服务");
-        dumpActive("连接后已有通知");
         // 有通知使用权之后，才能调 MediaSessionManager 的 API
         startSessionTracking();
     }
@@ -336,7 +314,7 @@ public class NotificationCatcher extends NotificationListenerService {
     private void bindController(MediaController c) {
         if (c == null) return;
         if (boundController != null && c.getSessionToken().equals(boundController.getSessionToken())) {
-            emit(boundController, "session", null);
+            emit(boundController);
             return;
         }
         unbindController();
@@ -346,7 +324,7 @@ public class NotificationCatcher extends NotificationListenerService {
         controllerCallback = new MediaController.Callback() {
             @Override
             public void onMetadataChanged(MediaMetadata metadata) {
-                if (target == boundController) emit(target, "session", null);
+                if (target == boundController) emit(target);
             }
 
             @Override
@@ -355,7 +333,7 @@ public class NotificationCatcher extends NotificationListenerService {
                 if (lastPlaying && state != null && state.getState() != PlaybackState.STATE_PLAYING) {
                     reconcileMedia(null, null);
                 } else {
-                    emit(target, "session", null);
+                    emit(target);
                 }
             }
 
@@ -375,10 +353,10 @@ public class NotificationCatcher extends NotificationListenerService {
             warnSessionError("registerCallback", e);
             controllerCallback = null;
             boundController = null;
-            emit(c, "session", null);
+            emit(c);
             return;
         }
-        emit(c, "session", null);
+        emit(c);
     }
 
     private void unbindController() {
@@ -518,7 +496,7 @@ public class NotificationCatcher extends NotificationListenerService {
     private static final int STALE_SKIP_SAMPLES = 2;
 
     /** 把状态推给上层（缓存 + 日志降噪 + 回调） */
-    private void emit(MediaController c, String source, Bundle notifExtras) {
+    private void emit(MediaController c) {
         NowPlaying np = nowPlayingFrom(c);
         if (np == null) return;
 
@@ -532,35 +510,20 @@ public class NotificationCatcher extends NotificationListenerService {
                 + "|" + (np.positionMs / 10_000);
         if (!sig.equals(lastSessionLog)) {
             lastSessionLog = sig;
-            Log2.i(TAG, "媒体(" + source + "): " + np);
+            Log2.i(TAG, "媒体(session): " + np);
         }
 
         MusicListener l = musicListener;
         if (l != null) l.onNowPlaying(np);
-
-        try {
-            MediaMetadata md = c.getMetadata();
-            if (md != null) dumpMetadataKeys(md, notifExtras);
-        } catch (Exception ignored) { }
     }
 
     // ---------------- 通知到达 ----------------
-
-    /** 上次每个包的通知内容指纹，用来去重 */
-    private final java.util.Map<String, String> lastFingerprint = new java.util.HashMap<>();
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;
 
         String pkg = sbn.getPackageName();
-        boolean isMusic = matches(pkg, KNOWN_MUSIC);
-        boolean isNav = matches(pkg, KNOWN_NAV);
-
-        if (isMusic || isNav) {
-            logOneLine(sbn, isNav ? "导航" : "音乐");
-        }
-
         // ★ 高德发通知 = 它活着并在工作 —— 顺手探一下连接是否还有效
         //
         //   为什么不只依赖回调：高德被 force-stop 时系统不保证回调
@@ -588,147 +551,14 @@ public class NotificationCatcher extends NotificationListenerService {
         tryExtractMedia(sbn);
     }
 
-    /**
-     * 一行式通知日志。
-     * 内容没变就不打——网易云/高德每隔几秒刷一次，去重能省掉大量重复。
-     */
-    /** Android 15 对 listener 打码时，text 会被换成这个占位串 */
-    private static final String REDACTED_TEXT = "已隐藏敏感通知内容";
-
-    private void logOneLine(StatusBarNotification sbn, String kind) {
-        String pkg = sbn.getPackageName();
-        Notification n = sbn.getNotification();
-        if (n == null) return;
-
-        Bundle ex = n.extras;
-        String title = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_TITLE));
-        String text = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_TEXT));
-        String sub = ex == null ? "" : str(ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
-
-        /*
-         * Android 15：被判为「敏感」的通知内容不会发给 listener，
-         * title 变成应用名、text 变成占位串（实测网易云某首歌就会这样）。
-         * 这时别把它当正常内容记 —— 明确写出来，否则排查时一头雾水。
-         */
-        if (REDACTED_TEXT.equals(text) || REDACTED_TEXT.equals(title)) {
-            Log2.i(TAG, "[" + kind + "] ⚠ 通知被系统打码（Android 15 敏感通知），改走 MediaSession");
-            return;
-        }
-
-        String fp = title + "|" + text + "|" + sub;
-        if (fp.equals(lastFingerprint.get(pkg))) return;   // 没变，不打
-        lastFingerprint.put(pkg, fp);
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("[").append(kind).append("] ");
-        if (!title.isEmpty()) sb.append(title);
-        if (!text.isEmpty()) {
-            if (sb.charAt(sb.length() - 1) != ' ') sb.append(" / ");
-            sb.append(text);
-        }
-        if (!sub.isEmpty()) sb.append(" | ").append(sub);
-
-        Log2.i(TAG, sb.toString());
-    }
-
-    private static String str(CharSequence cs) {
-        if (cs == null) return "";
-        String s = cs.toString().trim();
-        return s.length() > 60 ? s.substring(0, 60) + "…" : s;
-    }
-
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         if (sbn == null) return;
-        String pkg = sbn.getPackageName();
-        if (matches(pkg, KNOWN_NAV) || matches(pkg, KNOWN_MUSIC)) {
-            boolean music = matches(pkg, KNOWN_MUSIC);
-            Log2.i(TAG, "[" + (music ? "音乐" : "导航") + "] 通知移除");
-            lastFingerprint.remove(pkg);
-
-        }
         MediaSession.Token token = notificationToken(sbn);
         if ((token != null && token.equals(displayedToken))
                 || sbn.getKey().equals(displayedNotificationKey)) {
             reconcileMedia(sbn.getKey(), null);
         }
-    }
-
-    // ---------------- 全量 dump（阶段 1 核心）----------------
-
-    private void dumpActive(String why) {
-        StatusBarNotification[] list;
-        try { list = getActiveNotifications(); }
-        catch (Exception e) { return; }
-        if (list == null || list.length == 0) {
-            Log2.i(TAG, why + "：没有");
-            return;
-        }
-        int known = 0;
-        for (StatusBarNotification sbn : list) {
-            String pkg = sbn.getPackageName();
-            if (matches(pkg, KNOWN_MUSIC) || matches(pkg, KNOWN_NAV)) known++;
-        }
-        if (known == 0) {
-            Log2.i(TAG, why + "：" + list.length + " 条，无音乐/导航通知");
-            return;
-        }
-        for (StatusBarNotification sbn : list) {
-            String pkg = sbn.getPackageName();
-            if (matches(pkg, KNOWN_MUSIC) || matches(pkg, KNOWN_NAV)) {
-                logOneLine(sbn, matches(pkg, KNOWN_NAV) ? "导航" : "音乐");
-            }
-        }
-    }
-
-    /**
-     * 把一个 extras 值描述成可读文本。
-     * Bundle 递归展开 —— 高德可能把导航数据塞在自定义 Bundle 里。
-     */
-    private static String describe(Object v) {
-        if (v == null) return "null";
-
-        if (v instanceof CharSequence) {
-            String s = v.toString();
-            return s.length() > 300 ? s.substring(0, 300) + "…" : s;
-        }
-        if (v instanceof Bundle) {
-            Bundle b = (Bundle) v;
-            StringBuilder sb = new StringBuilder("{");
-            Set<String> ks = b.keySet();
-            if (ks.isEmpty()) return "{}（空 Bundle）";
-            for (String k : ks) {
-                Object sub;
-                try { sub = b.get(k); } catch (Exception e) { sub = "?"; }
-                sb.append(k).append("=").append(describe(sub)).append("; ");
-            }
-            return sb.append("}").toString();
-        }
-        if (v instanceof Object[]) {
-            Object[] arr = (Object[]) v;
-            StringBuilder sb = new StringBuilder("[");
-            for (Object o : arr) sb.append(describe(o)).append(" | ");
-            return sb.append("]").toString();
-        }
-        if (v instanceof int[]) {
-            return java.util.Arrays.toString((int[]) v);
-        }
-        if (v instanceof byte[]) {
-            byte[] b = (byte[]) v;
-            return "byte[" + b.length + "]";
-        }
-        if (v instanceof android.graphics.Bitmap) {
-            android.graphics.Bitmap bm = (android.graphics.Bitmap) v;
-            return "Bitmap " + bm.getWidth() + "x" + bm.getHeight();
-        }
-        if (v instanceof android.app.PendingIntent) {
-            return "PendingIntent";
-        }
-        if (v instanceof android.widget.RemoteViews) {
-            return "RemoteViews（自定义布局，内容读不到）";
-        }
-        String s = String.valueOf(v);
-        return s.length() > 300 ? s.substring(0, 300) + "…" : s;
     }
 
     // ---------------- 媒体会话 ----------------
@@ -826,7 +656,13 @@ public class NotificationCatcher extends NotificationListenerService {
         }
     }
 
-    private boolean dumpedMetadataOnce = false;
+    // 按本次通知服务生命周期统计。一次命中表示选中了会话，同一会话可多次命中。
+    private int fallbackScans;
+    private int fallbackHits;
+
+    private void logFallbackStats() {
+        Log2.i(TAG, "媒体通知兜底：扫描 " + fallbackScans + " 次，选中会话 " + fallbackHits + " 次");
+    }
 
     private MediaController pickNotification(StatusBarNotification[] active, String removedKey,
                                             MediaSession.Token destroyed) {
@@ -836,58 +672,18 @@ public class NotificationCatcher extends NotificationListenerService {
             if (token == null || token.equals(destroyed) || item.getKey().equals(removedKey)) continue;
             candidates.add(new MediaController(this, token));
         }
-        return pickController(candidates);
+        MediaController best = pickController(candidates);
+        fallbackScans++;
+        if (best != null) fallbackHits++;
+        // 播放位置轮询也会走到这里，避免每次都写日志。
+        if (fallbackScans == 1 || fallbackScans % 30 == 0 || (best != null && fallbackHits == 1)) {
+            logFallbackStats();
+        }
+        return best;
     }
 
     /** 上一次记进日志的媒体会话指纹（仅用于日志降噪） */
     private String lastSessionLog;
-
-    /** metadata 里有没有藏歌词？各家做法不统一，把已知 key 都列出来看 */
-    private void dumpMetadataKeys(MediaMetadata md, Bundle notifExtras) {
-        if (dumpedMetadataOnce) return;
-        dumpedMetadataOnce = true;
-
-        String[] keys = {
-                MediaMetadata.METADATA_KEY_TITLE,
-                MediaMetadata.METADATA_KEY_ARTIST,
-                MediaMetadata.METADATA_KEY_ALBUM,
-                MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
-                MediaMetadata.METADATA_KEY_DISPLAY_TITLE,
-                MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
-                MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
-                MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
-                MediaMetadata.METADATA_KEY_ART_URI,
-                MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
-                MediaMetadata.METADATA_KEY_TRACK_NUMBER,
-                MediaMetadata.METADATA_KEY_NUM_TRACKS,
-                MediaMetadata.METADATA_KEY_GENRE,
-                MediaMetadata.METADATA_KEY_MEDIA_ID,
-                MediaMetadata.METADATA_KEY_MEDIA_URI,
-        };
-
-        StringBuilder sb = new StringBuilder("MediaMetadata 已知字段:\n");
-        for (String k : keys) {
-            CharSequence cs = md.getText(k);
-            if (cs != null && cs.length() > 0) {
-                sb.append("  ").append(k).append(" = ").append(cs).append('\n');
-            }
-        }
-        sb.append("  DURATION = ").append(md.getLong(MediaMetadata.METADATA_KEY_DURATION)).append('\n');
-        Log2.i(TAG, sb.toString());
-
-        // 在 extras 里找像歌词的东西
-        try {
-            if (notifExtras != null) {
-                for (String k : notifExtras.keySet()) {
-                    String lk = k.toLowerCase(java.util.Locale.US);
-                    if (lk.contains("lyric") || lk.contains("lrc")) {
-                        Log2.i(TAG, "★ 发现疑似歌词字段: " + k + " = "
-                                + notifExtras.get(k));
-                    }
-                }
-            }
-        } catch (Exception ignored) { }
-    }
 
     private static String str(MediaMetadata md, String key) {
         CharSequence cs = md.getText(key);
