@@ -60,6 +60,9 @@ public final class VoiceCommandTable {
      * 而且建议「先发 4~5 条最重要的，其余批量发」。本表按重要度排序。</p>
      */
     public static final List<Cmd> ALL;
+    /** 屏幕帮助与语音提示共用一组实际注册的说法。 */
+    public static final List<String> HELP = java.util.Collections.unmodifiableList(
+            java.util.Arrays.asList("下一首", "播放", "暂停", "显示歌词", "倒计时", "优先显示导航"));
 
     static {
         List<Cmd> l = new ArrayList<>();

@@ -967,18 +967,41 @@ public class SdlService extends Service {
      * 倒计时那个选择列表要单独传（见 {@link #doPerformCountdownInteraction()}）。</p>
      */
     public void doSetGlobalProperties() {
+        sendGlobalHelp(true);
+    }
+
+    private static boolean helpRejected(RPCResponse response) {
+        if (response == null || Boolean.TRUE.equals(response.getSuccess())) return false;
+        Result result = response.getResultCode();
+        return result == Result.INVALID_DATA || result == Result.UNSUPPORTED_RESOURCE
+                || result == Result.REJECTED;
+    }
+
+    private void sendGlobalHelp(boolean withScreenHelp) {
         SetGlobalProperties c = new SetGlobalProperties();
         java.util.Vector<TTSChunk> help = new java.util.Vector<>();
-        help.add(tts("你可以说：下一首、播放、暂停、显示歌词、倒计时、优先显示导航"));
+        java.util.List<String> examples = com.xigaigai.syncglance.voice.VoiceCommandTable.HELP;
+        help.add(tts("你可以说：" + android.text.TextUtils.join("、", examples)));
         c.setHelpPrompt(help);
+        if (withScreenHelp) {
+            Vector<VrHelpItem> items = new Vector<>();
+            for (String example : examples) items.add(new VrHelpItem(example, items.size() + 1));
+            c.setVrHelpTitle("语音帮助");
+            c.setVrHelp(items);
+        }
 
         java.util.Vector<TTSChunk> timeout = new java.util.Vector<>();
         timeout.add(tts("没听清，请再说一次"));
         c.setTimeoutPrompt(timeout);
 
         c.setCorrelationID(nextCorr());
-        sendRpc(c);
-        Log2.i(TAG, "SetGlobalProperties（帮助提示词）");
+        long gen = generation;
+        sendRpcInternal(c, null, response -> {
+            if (withScreenHelp && gen == generation && lifecycle.canSendRpc() && helpRejected(response)) {
+                Log2.w(TAG, "车机拒绝屏幕帮助，回退到语音提示");
+                sendGlobalHelp(false);
+            }
+        });
     }
 
     /**
@@ -1105,6 +1128,10 @@ public class SdlService extends Service {
      * @param fromVoice true = 语音触发（用 BOTH）；false = 菜单触发（用 MANUAL_ONLY）
      */
     public void doPerformCountdownInteraction(boolean fromVoice) {
+        performCountdown(fromVoice, fromVoice);
+    }
+
+    private void performCountdown(boolean fromVoice, boolean withScreenHelp) {
         if (lifecycle == null || !lifecycle.canSendRpc()) {
             Log2.w(TAG, "倒计时选择：当前不是 FULL，跳过");
             return;
@@ -1119,6 +1146,14 @@ public class SdlService extends Service {
         rpc.setInitialPrompt(prompt);
 
         rpc.setInteractionMode(fromVoice ? InteractionMode.BOTH : InteractionMode.MANUAL_ONLY);
+        if (withScreenHelp) {
+            Vector<VrHelpItem> items = new Vector<>();
+            for (com.xigaigai.syncglance.voice.CountdownChoices.Slot slot
+                    : com.xigaigai.syncglance.voice.CountdownChoices.SLOTS) {
+                items.add(new VrHelpItem(slot.vr.get(0), items.size() + 1));
+            }
+            rpc.setVrHelp(items);
+        }
 
         java.util.Vector<Integer> ids = new java.util.Vector<>();
         ids.add(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
@@ -1148,12 +1183,19 @@ public class SdlService extends Service {
          *   用户按 PTT/Menu 打断、系统事件（来电等）。
          *   只有"用户选了"才带 choiceID；其余情况 choiceID 为 null。
          */
+        long gen = generation;
         rpc.setOnRPCResponseListener(new OnRPCResponseListener() {
             @Override
             public void onResponse(int correlationId, RPCResponse response) {
                 if (response == null) return;
                 Log2.rawMsg("←", response);
 
+                if (gen != generation || !lifecycle.canSendRpc()) return;
+                if (withScreenHelp && helpRejected(response)) {
+                    Log2.w(TAG, "倒计时屏幕帮助被拒，回退到原选择列表");
+                    performCountdown(fromVoice, false);
+                    return;
+                }
                 if (!(response instanceof PerformInteractionResponse)) {
                     return;
                 }
@@ -1181,6 +1223,7 @@ public class SdlService extends Service {
         });
 
         sdlManager.sendRPC(rpc);
+        logRawJson("→", rpc);
         Log2.i(TAG, "PerformInteraction（倒计时时长）corr=" + corr);
     }
 
