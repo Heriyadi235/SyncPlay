@@ -26,6 +26,7 @@ import com.smartdevicelink.proxy.rpc.listeners.OnRPCResponseListener;
 import com.smartdevicelink.transport.MultiplexTransportConfig;
 import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
+import com.xigaigai.syncglance.voice.VoiceCommandTable;
 import com.xigaigai.syncglance.display.SyncLifecycle;
 import com.xigaigai.syncglance.lyric.LyricManager;import com.xigaigai.syncglance.model.Navigation;
 import com.xigaigai.syncglance.model.NowPlaying;
@@ -716,7 +717,7 @@ public class SdlService extends Service {
              *   结构是 TTSChunk[]（1~100 个），不是 String。
              */
             java.util.Vector<TTSChunk> ttsNames = new java.util.Vector<>();
-            ttsNames.add(tts("sync play"));
+            ttsNames.add(tts(VoiceCommandTable.SPOKEN_NAME));
             builder.setTtsName(ttsNames);
 
             builder.setRPCNotificationListeners(listeners);       // 注册前预挂，避免漏掉早期通知
@@ -1027,13 +1028,13 @@ public class SdlService extends Service {
     private void sendGlobalHelp(boolean withScreenHelp) {
         SetGlobalProperties c = new SetGlobalProperties();
         java.util.Vector<TTSChunk> help = new java.util.Vector<>();
-        java.util.List<String> examples = com.xigaigai.syncglance.voice.VoiceCommandTable.HELP;
-        help.add(tts("你可以说：" + android.text.TextUtils.join("、", examples)));
+        java.util.List<String> examples = VoiceCommandTable.HELP;
+        help.add(tts(VoiceCommandTable.SPOKEN_HELP));
         c.setHelpPrompt(help);
         if (withScreenHelp) {
             Vector<VrHelpItem> items = new Vector<>();
             for (String example : examples) items.add(new VrHelpItem(example, items.size() + 1));
-            c.setVrHelpTitle("语音帮助");
+            c.setVrHelpTitle("您可以说");
             c.setVrHelp(items);
         }
 
@@ -1050,53 +1051,23 @@ public class SdlService extends Service {
             }
         });
     }
-
-    /**
-     * 加一条菜单命令。
-     *
-     * @param cmdId    命令 ID
-     * @param menuName 菜单显示名
-     * @param parentId 父菜单 ID（null = 顶级）
-     * @param vrCommands 语音说法（<b>至少一个</b>，中英可混合）
-     */
-    public void doAddCommand(int cmdId, String menuName, Integer parentId, String... vrCommands) {
+    /** 纯语音省略 menuParams，纯菜单省略 vrCommands，不能发送空数组。 */
+    public static AddCommand buildCommand(int cmdId, String menuName, Integer parentId,
+                                          java.util.List<String> phrases) {
         AddCommand c = new AddCommand();
         c.setCmdID(cmdId);
-
-        MenuParams mp = new MenuParams();
-        mp.setMenuName(menuName);
-        if (parentId != null) mp.setParentID(parentId);
-        c.setMenuParams(mp);
-
-        // 文档 §6.5：vrCommands 数组必须至少包含一个非空元素
-        java.util.Vector<String> vr = new java.util.Vector<>();
-        if (vrCommands != null) {
-            for (String s : vrCommands) {
-                if (s != null && !s.trim().isEmpty()) vr.add(s.trim());
-            }
+        if (menuName != null) {
+            MenuParams mp = new MenuParams();
+            mp.setMenuName(menuName);
+            if (parentId != null) mp.setParentID(parentId);
+            c.setMenuParams(mp);
         }
-        if (vr.isEmpty()) vr.add(menuName);
-
-        c.setVrCommands(vr);
-        c.setCorrelationID(nextCorr());
-        sendRpc(c);
+        if (!phrases.isEmpty()) c.setVrCommands(new Vector<>(phrases));
+        return c;
     }
 
-    /**
-     * 只加菜单项、<b>不注册语音</b>（「关于」那几项用）。
-     *
-     * <p>文档 §6.5：{@code vrCommands} 是可选参数（"Optional only if menuParams is provided"），
-     * 且「没有 vrCommands 的命令语音不可达、没有 menuParams 的命令菜单不可达」——
-     * 版本号这类纯展示项本来就不该被语音唤起。</p>
-     */
-    public void doAddCommandMenuOnly(int cmdId, String menuName, Integer parentId) {
-        AddCommand c = new AddCommand();
-        c.setCmdID(cmdId);
-        MenuParams mp = new MenuParams();
-        mp.setMenuName(menuName);
-        if (parentId != null) mp.setParentID(parentId);
-        c.setMenuParams(mp);
-        // 故意不设 vrCommands
+    private void addCommand(int id, String name, Integer parent, java.util.List<String> phrases) {
+        AddCommand c = buildCommand(id, name, parent, phrases);
         c.setCorrelationID(nextCorr());
         sendRpc(c);
     }
@@ -1306,10 +1277,11 @@ public class SdlService extends Service {
             // 说法重复会让后注册的那条被车机判 DUPLICATE_NAME，实车上只表现为"没反应"
             Log2.w(TAG, "⚠ 语音说法重复（会被车机拒绝）: " + d);
         }
-        for (com.xigaigai.syncglance.voice.VoiceCommandTable.Cmd cmd
-                : com.xigaigai.syncglance.voice.VoiceCommandTable.ALL) {
-            doAddCommand(cmd.cmdId, cmd.menuName, cmd.parentMenuId,
-                    cmd.vr.toArray(new String[0]));
+        int menuCount = 0, voiceCount = 0;
+        for (VoiceCommandTable.Cmd cmd : VoiceCommandTable.ALL) {
+            addCommand(cmd.cmdId, cmd.menuName, cmd.parentMenuId, cmd.vr);
+            if (cmd.menuName != null) menuCount++;
+            if (!cmd.vr.isEmpty()) voiceCount++;
         }
 
         /*
@@ -1336,9 +1308,8 @@ public class SdlService extends Service {
         // ---- ④ 倒计时的时长选择集 ----
         doCreateCountdownChoiceSet();
 
-        int cmdCount = com.xigaigai.syncglance.voice.VoiceCommandTable.ALL.size();
-        Log2.i(TAG, "菜单 4 父 + " + (cmdCount + aboutItems) + " 子"
-                + "（语音命令 " + cmdCount + "，关于 " + aboutItems + " 项，"
+        Log2.i(TAG, "菜单 4 父 + " + (menuCount + aboutItems) + " 子"
+                + "（语音命令 " + voiceCount + "，关于 " + aboutItems + " 项，"
                 + "重复说法 " + dup.size() + "）");
     }
 
@@ -1368,7 +1339,7 @@ public class SdlService extends Service {
             // ★ 不注册语音：版本号/作者/地址/协议这些纯展示项，
             //   注册成语音命令只会白占说法、还容易跟别的东西撞车。
             //   文档 §6.5：没有 vrCommands 的命令语音不可达，菜单仍可点。
-            doAddCommandMenuOnly(id++, line, CommandRouter.MENU_ABOUT);
+            addCommand(id++, line, CommandRouter.MENU_ABOUT, java.util.Collections.emptyList());
         }
         return id;
     }

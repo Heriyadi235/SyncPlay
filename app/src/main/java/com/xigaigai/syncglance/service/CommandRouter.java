@@ -29,6 +29,9 @@ public final class CommandRouter {
     public static final int CMD_PLAY_PAUSE = 1003;
     public static final int CMD_SHOW_LYRIC = 1004;
     public static final int CMD_HIDE_LYRIC = 1005;
+    public static final int CMD_PLAY = 1006;
+    public static final int CMD_PAUSE = 1007;
+    public static final int CMD_VOICE_HELP = 1008;
 
     // ---- 导航 ----
     public static final int CMD_NAV_ON = 2001;
@@ -95,6 +98,17 @@ public final class CommandRouter {
                 Log2.i(TAG, "音乐：下一首");
                 com.xigaigai.syncglance.media.NeteaseControl.next(svc);
                 if (voice) feedback(svc, "下一首");
+                break;
+            case CMD_VOICE_HELP:
+                svc.doSpeak(com.xigaigai.syncglance.voice.VoiceCommandTable.SPOKEN_HELP);
+                break;
+            case CMD_PLAY:
+                com.xigaigai.syncglance.media.NeteaseControl.resume(svc);
+                if (voice) feedback(svc, "播放");
+                break;
+            case CMD_PAUSE:
+                com.xigaigai.syncglance.media.NeteaseControl.pause(svc);
+                if (voice) feedback(svc, "暂停");
                 break;
             case CMD_PLAY_PAUSE:
                 Log2.i(TAG, "音乐：播放暂停");

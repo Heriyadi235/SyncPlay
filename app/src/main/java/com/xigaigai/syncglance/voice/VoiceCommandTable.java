@@ -25,21 +25,21 @@ import java.util.List;
  *
  * <h3>⚠️ 说法必须全局唯一</h3>
  * 两个不同 cmdID 用了同一个说法，车机会报 {@code DUPLICATE_NAME}，
- * 后加的那条直接注册失败。本表的说法由 {@link #assertNoDuplicates()} 在
- * debug 构建里自检。
+ * 后加的那条直接注册失败。本表的说法由 {@link #findDuplicates()} 在
+ * 注册前自检。
  */
 public final class VoiceCommandTable {
 
     /** 一条菜单命令 */
     public static final class Cmd {
         public final int cmdId;
-        /** 菜单里显示的名字（也用于复述/提示） */
+        /** 纯语音命令不创建菜单项。 */
         public final String menuName;
-        public final int parentMenuId;
+        public final Integer parentMenuId;
         /** 语音说法（中英混合，全部注册） */
         public final List<String> vr;
 
-        Cmd(int cmdId, String menuName, int parentMenuId, String... vr) {
+        Cmd(int cmdId, String menuName, Integer parentMenuId, String... vr) {
             this.cmdId = cmdId;
             this.menuName = menuName;
             this.parentMenuId = parentMenuId;
@@ -47,8 +47,7 @@ public final class VoiceCommandTable {
             for (String s : vr) {
                 if (s != null && !s.trim().isEmpty()) list.add(s.trim());
             }
-            // 兜底：车机要求 vrCommands 至少一个非空元素
-            if (list.isEmpty()) list.add(menuName);
+            if (list.isEmpty() && menuName == null) throw new IllegalArgumentException("命令缺少入口");
             this.vr = Collections.unmodifiableList(list);
         }
     }
@@ -60,9 +59,14 @@ public final class VoiceCommandTable {
      * 而且建议「先发 4~5 条最重要的，其余批量发」。本表按重要度排序。</p>
      */
     public static final List<Cmd> ALL;
-    /** 屏幕帮助与语音提示共用一组实际注册的说法。 */
+    /** 斜线仅作屏幕分隔符，每个词单独注册。 */
     public static final List<String> HELP = java.util.Collections.unmodifiableList(
-            java.util.Arrays.asList("下一首", "播放", "暂停", "显示歌词", "倒计时", "优先显示导航"));
+            java.util.Arrays.asList("播放/暂停/切歌", "上一首/下一首", "正计时/倒计时", "语音帮助"));
+    public static final String SPOKEN_NAME = "sync play";
+    public static final String SPOKEN_HELP = "您好，我是 " + SPOKEN_NAME + "。"
+            + "控制音乐，可以说播放、暂停、上一首或下一首。说切歌，也能切到下一首。"
+            + "使用计时器，可以说开始正计时、开始倒计时、暂停计时、继续计时或计时清零。"
+            + "开始倒计时后，请按提示选择时长。再听一次，请说语音帮助。";
 
     static {
         List<Cmd> l = new ArrayList<>();
@@ -71,26 +75,20 @@ public final class VoiceCommandTable {
         l.add(new Cmd(CommandRouter.CMD_NEXT, "下一首", CommandRouter.MENU_MUSIC,
                 "下一首", "下一曲", "切歌", "跳过",
                 "next song", "next track", "skip"));
-        l.add(new Cmd(CommandRouter.CMD_PLAY_PAUSE, "播放暂停", CommandRouter.MENU_MUSIC,
-                "播放", "暂停", "继续", "播放暂停",
-                "play", "pause", "resume"));
+        l.add(new Cmd(CommandRouter.CMD_PLAY_PAUSE, "播放暂停", CommandRouter.MENU_MUSIC));
+        l.add(new Cmd(CommandRouter.CMD_PLAY, null, null, "播放", "继续", "继续播放", "play", "resume"));
+        l.add(new Cmd(CommandRouter.CMD_PAUSE, null, null, "暂停", "暂停播放", "pause"));
+        l.add(new Cmd(CommandRouter.CMD_VOICE_HELP, null, null,
+                "语音帮助", "使用帮助", "怎么使用", "有哪些指令"));
         l.add(new Cmd(CommandRouter.CMD_PREV, "上一首", CommandRouter.MENU_MUSIC,
                 "上一首", "上一曲", "前一首",
                 "previous song", "last song"));
-        l.add(new Cmd(CommandRouter.CMD_SHOW_LYRIC, "显示歌词", CommandRouter.MENU_MUSIC,
-                "显示歌词", "看歌词", "打开歌词",
-                "show lyrics", "lyrics"));
-        l.add(new Cmd(CommandRouter.CMD_HIDE_LYRIC, "隐藏歌词", CommandRouter.MENU_MUSIC,
-                "隐藏歌词", "关闭歌词", "关歌词",
-                "hide lyrics"));
+        l.add(new Cmd(CommandRouter.CMD_SHOW_LYRIC, "显示歌词", CommandRouter.MENU_MUSIC));
+        l.add(new Cmd(CommandRouter.CMD_HIDE_LYRIC, "隐藏歌词", CommandRouter.MENU_MUSIC));
 
         // ---------- 导航 ----------
-        l.add(new Cmd(CommandRouter.CMD_NAV_ON, "优先显示导航", CommandRouter.MENU_NAV,
-                "开启导航", "优先显示导航", "导航优先", "导航在前",
-                "navigation first", "show navigation"));
-        l.add(new Cmd(CommandRouter.CMD_NAV_OFF, "优先显示歌曲", CommandRouter.MENU_NAV,
-                "关闭导航", "优先显示歌曲", "歌曲优先", "歌曲在前",
-                "music first", "show music"));
+        l.add(new Cmd(CommandRouter.CMD_NAV_ON, "优先显示导航", CommandRouter.MENU_NAV));
+        l.add(new Cmd(CommandRouter.CMD_NAV_OFF, "优先显示歌曲", CommandRouter.MENU_NAV));
 
         // ---------- 计时 ----------
         /*
