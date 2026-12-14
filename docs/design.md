@@ -670,7 +670,7 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 所以 `buildMenus()` 的**第一步**必须是 `SetGlobalProperties`：
 
 ```
-1. SetGlobalProperties    ← 帮助提示词「你可以说：下一首、播放、暂停…」
+1. SetGlobalProperties    ← 四行屏幕示例、完整语音帮助和超时提示
 2. AddSubMenu             ← 4 个父菜单
 3. AddCommand             ← 语音命令（见 VoiceCommandTable）
 4. CreateInteractionChoiceSet  ← 倒计时时长选择集
@@ -685,12 +685,13 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 | cmdID | 菜单名 | 中文说法 | 英文说法 |
 |---|---|---|---|
 | 1002 | 下一首 | 下一首 / 下一曲 / 切歌 / 跳过 | next song / next track / skip |
-| 1003 | 播放暂停 | 播放 / 暂停 / 继续 / 播放暂停 | play / pause / resume |
+| 1003 | 播放暂停 | 仅菜单，保留切换动作 | — |
+| 1006 | 仅语音 | 播放 / 继续 / 继续播放 | play / resume |
+| 1007 | 仅语音 | 暂停 / 暂停播放 | pause |
+| 1008 | 仅语音 | 语音帮助 / 使用帮助 / 怎么使用 / 有哪些指令 | — |
 | 1001 | 上一首 | 上一首 / 上一曲 / 前一首 | previous song / last song |
-| 1004 | 显示歌词 | 显示歌词 / 看歌词 / 打开歌词 | show lyrics / lyrics |
-| 1005 | 隐藏歌词 | 隐藏歌词 / 关闭歌词 / 关歌词 | hide lyrics |
-| 2001 | 优先显示导航 | 开启导航 / 优先显示导航 / 导航优先 / 导航在前 | navigation first / show navigation |
-| 2002 | 优先显示歌曲 | 关闭导航 / 优先显示歌曲 / 歌曲优先 / 歌曲在前 | music first / show music |
+| 1004 / 1005 | 显示歌词 / 隐藏歌词 | 仅菜单 | — |
+| 2001 / 2002 | 优先显示导航 / 优先显示歌曲 | 仅菜单，混合模式还可用软键切换 | — |
 | 3001 | 开始正计时 | 正计时 / 开始正计时 / 开始计时 | count up / start counting |
 | 3002 | 开始倒计时 | 倒计时 / 开始倒计时 / 定时 | countdown / start countdown / timer |
 | 3003 | 暂停计时 | 暂停计时 / 计时暂停 | pause timer |
@@ -705,6 +706,30 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 3. **避开车机全局 VR 命令**（文档 §4.1.3.1）：`Phone / Navigation / Cancel / Help /
    USB / AM / FM / Bluetooth Audio` 不能用
 
+#### 语音帮助与能力边界（2026-12-14）
+
+注册名保持 `SyncPlay`，发音名与帮助播报用 `sync play`。全局标题「您可以说」，按四行可见空间安排示例。斜线只用于分隔，用户说其中一个短语即可。
+
+```text
+播放/暂停/切歌
+上一首/下一首
+正计时/倒计时
+语音帮助
+```
+
+「帮助」留给车机内置命令，通过 `helpPrompt` 提供文案。说「语音帮助」触发 1008，由应用主动发一次 `Speak`，与全局帮助共用文案，不受普通动作复述开关影响。倒计时选择期间保留独立的时长帮助。四行是界面取舍，尚未证实为所有 SYNC 1 的硬限制。
+
+对照 [SDL RPC 规范](https://github.com/smartdevicelink/rpc_spec/blob/master/MOBILE_API.xml)、本地 SDK 5.8.0、[实车能力](车机能力说明报文.txt)及[权限](车机权限报文.txt)，以下功能尚未启用。
+
+| 功能 | 适用范围与限制 |
+|---|---|
+| `TTSChunk.type=PRE_RECORDED` | 实车声明支持该类型。优先单测 `HELP_JINGLE`、`INITIAL_JINGLE`、`LISTEN_JINGLE`，逐个确认实际发声。它们不能设置方向盘语音键的默认开场白。 |
+| `SILENCE`、`LHPLUS_PHONEMES` | 实车声明支持，可实验分段停顿、特殊发音。实际中文效果待测。 |
+| `Alert.ttsChunks` | 可让弹窗携带语音，适合倒计时结束提醒。测试时避免叠加独立 Speak 和提示音。 |
+| `PerformInteraction.VR_ONLY` | 可试纯语音选时长。日常保留 BOTH，便于按键接管。全局帮助没有 initialPrompt。 |
+| `PerformAudioPassThru` | 实车上报 16 kHz、16 位 PCM，可用提示、两行文字和静音选项。需另行设计麦克风授权、识别及数据处理，本次不采集音频。 |
+| 版本限制 | 实车 `syncMsgVersion=2.0.0`。交互布局及 ChangeRegistration 动态改发音名和别名从协议 3.0 起，交互 cancelID 从 6.0 起。 |
+
 #### 「关于」菜单项不注册语音
 
 版本号 / 作者 / 开源地址 / 协议这些是**纯展示项**，用
@@ -716,7 +741,7 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 #### 倒计时：ChoiceSet + PerformInteraction
 
 ```
-用户说「倒计时」→ PerformInteraction(VR_ONLY)
+用户说「倒计时」→ PerformInteraction(BOTH)
   → 车机念「请选择倒计时时长」
   → 用户说「五分钟」→ PerformInteractionResponse{choiceID=3}
   → doTimer(0, 5, 0, COUNTDOWN)

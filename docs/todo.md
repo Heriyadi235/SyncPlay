@@ -383,7 +383,7 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 **工作量**：小
 
 **待决策**
-- [x] 全局播报和屏幕示例共用六条已注册说法，SetGlobalProperties 同发 vrHelpTitle 和 vrHelp。
+- [x] 屏幕示例改为四行分组，SetGlobalProperties 同发 vrHelpTitle 和 vrHelp。内置帮助提示与「语音帮助」命令共用完整播报文案。
 - [ ] 分别确认语音键后的列表和说「帮助」后的播报。语音倒计时单独验证 PerformInteraction.vrHelp 和兼容回退。
 
 ---
