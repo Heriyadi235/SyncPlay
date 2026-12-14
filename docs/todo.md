@@ -193,7 +193,7 @@ if (Build.VERSION.SDK_INT >= 31) {
 
 ---
 
-#### A2 · 在 `ACL_CONNECTED` 时**预热 RouterService**（唯一能根治「上车要手动点查找应用」的应用层方案）—— ⏸ 未做，等你想偏离官方实现时再上
+#### A2 · 研究在 `ACL_CONNECTED` 时预热 RouterService（待验证，先做 A4）
 
 > 背景与实测数据见 **[连接恢复问题分析.md](连接恢复问题分析.md)**。
 > 一句话：Router 进程要重新 fork 时，`ACL_CONNECTED → SDP record 就绪` 要 **2.6~3.3 秒**，
@@ -329,7 +329,13 @@ Router 的  scn=16              车机连 16 → SDL Enabled ✅
 - 首次查找时，主进程记录 `Saving connected status`，连接建立约 84 ms 后主动关闭连接和监听。约 386 ms 后正式 Router 才开始监听另一通道。
 - 第二次查找触发 `SDL Enabled`，随后应用注册成功。此次证据仅覆盖主动探测路径，车辆断电重连另测。
 
-- [ ] 核对 SDL 5.8.0 中 `queryForConnectedService`、`wakeUpRouterService` 和 `SdlDeviceListener` 的分支条件，优先找能避免临时监听的公开接口。必要时评估先启动 Router、确认监听就绪后再探测。
+**2026-12-14 MFD3 台架预热实验**：重装后临时监听器等待 15 秒退出。通过 USB 调试单独启动 SyncPlay 的前台 Router，20:49:49 确认 RFCOMM 开始监听，20:49:59 收到 `SDL Enabled`，20:50:34 进入 FULL。该次验证了手动唤醒后能连接，应用自动预热的权限、时机和首次查找成功率仍需验证。
+
+**研究如何在应用内预热 Router**
+
+- [ ] 核对 SDL 5.8.0 中 `queryForConnectedService`、`wakeUpRouterService` 和 `SdlDeviceListener` 的分支条件，优先找能避免临时监听的公开接口。
+- [ ] 先验证蓝牙已连接时从 `MainActivity` 启动正式 Router，再单独验证 A2 的后台蓝牙事件路径。分别核对前台服务启动限制、已有 Router 复用、重复触发去重和无人连接时的超时退出。
+- [ ] 区分服务上线与 RFCOMM 监听就绪。对照时间戳查找可靠的就绪信号，比较预热后直接等 `SDL Enabled` 和就绪后补探测两种方式，检查是否又创建了临时监听器。
 - [ ] 单应用复测重装后首次查找。按进程和 RFCOMM 通道核对，确认主进程未抢先接收连接，首次查找直接连到正式 Router 并完成注册，无需再点一次。
 - [ ] 分别回归 AppLinkPro 共存、Router 已运行和车辆断电重连场景，确认已有连接和多应用共享不受影响。
 
