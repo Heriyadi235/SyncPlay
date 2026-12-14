@@ -80,6 +80,21 @@ public final class SyncPlayCore {
      * 见 {@link ClockDispatcher}。</p>
      */
     private ClockDispatcher clockDispatcher;
+    private boolean testing;
+
+    public synchronized ClockDispatcher beginTest() {
+        if (testing || clock.active() || !canSend() || clockDispatcher == null) return null;
+        testing = true;
+        renderer.setTesting(true);
+        return clockDispatcher;
+    }
+
+    public synchronized void endTest() {
+        if (!testing) return;
+        testing = false;
+        renderer.setTesting(false);
+        pushClock();
+    }
 
     /** 数据变化通知（服务用它刷新通知栏，界面不需要订阅） */
     private volatile Runnable dataChangedListener;
@@ -245,6 +260,7 @@ public final class SyncPlayCore {
 
     /** 更新本地计时状态。离线时预览照常走表，回到 FULL 后按当前读数投送。 */
     public synchronized void doTimer(int h, int m, int s, String mode) {
+        if (testing) return;
         if (!clock.change(h, m, s, mode, SystemClock.elapsedRealtime())) return;
         main.removeCallbacks(expiryCheck);
         if (clock.awaitingExpiry()) main.post(expiryCheck);
@@ -263,6 +279,10 @@ public final class SyncPlayCore {
     };
 
     public synchronized void endClockSession() {
+        if (testing) {
+            testing = false;
+            renderer.setTesting(false);
+        }
         if (clockDispatcher != null) clockDispatcher.close();
         clockDispatcher = null;
     }
@@ -297,7 +317,7 @@ public final class SyncPlayCore {
     }
 
     private synchronized void pushClock() {
-        if (clockDispatcher != null && canSend()) clockDispatcher.submit(renderer.clockPlan());
+        if (!testing && clockDispatcher != null && canSend()) clockDispatcher.submit(renderer.clockPlan());
     }
 
     /**
@@ -312,6 +332,7 @@ public final class SyncPlayCore {
      * </ul>
      */
     public synchronized void pushClockForce() {
+        if (testing) return;
         Log2.i(TAG, "强制重推时钟（回到 FULL / 重连）");
         /*
          * ★ 先判计时器是否「过期」。

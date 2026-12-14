@@ -16,6 +16,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.xigaigai.syncglance.R;
+import com.xigaigai.syncglance.diagnostic.DiagnosticReport;
 import com.xigaigai.syncglance.core.SyncPlayCore;
 import com.xigaigai.syncglance.display.ScreenPreviewView;
 import com.xigaigai.syncglance.display.StateRenderer;
@@ -47,6 +48,7 @@ public class LogActivity extends AppCompatActivity {
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
+            refreshDiagnostic();
             if (autoRefresh) {
                 refreshLog();
                 refreshPreview();
@@ -59,6 +61,7 @@ public class LogActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_log);
+        setupDiagnostic();
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -153,6 +156,50 @@ public class LogActivity extends AppCompatActivity {
             cm.setPrimaryClip(ClipData.newPlainText("SyncPlay log", text));
             toast("已复制 " + text.length() + " 字符");
         }
+    }
+
+    private void setupDiagnostic() {
+        android.widget.Spinner screen = findViewById(R.id.diagnosticScreen);
+        screen.setAdapter(new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, new String[]{"选屏幕", "MFD3", "MFD4"}));
+        findViewById(R.id.diagnosticStart).setOnClickListener(v -> {
+            if (screen.getSelectedItemPosition() < 1) { toast("请选择实际屏幕型号"); return; }
+            SdlService svc = SdlService.getInstance();
+            if (svc == null) { toast("请先连接车机"); return; }
+            toast(svc.startDiagnostic(screen.getSelectedItem().toString()));
+            refreshDiagnostic();
+        });
+        findViewById(R.id.diagnosticStop).setOnClickListener(v -> {
+            SdlService svc = SdlService.getInstance();
+            if (svc != null) svc.stopDiagnostic("手动停止");
+            refreshDiagnostic();
+        });
+        findViewById(R.id.diagnosticShare).setOnClickListener(v -> {
+            String[] names = DiagnosticReport.list(this);
+            if (names.length == 0) { toast("暂无诊断报告"); return; }
+            new AlertDialog.Builder(this).setTitle("选择诊断报告（最新在前）")
+                    .setItems(names, (dialog, i) -> {
+                        try {
+                            Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, names[i])
+                                    .putExtra(Intent.EXTRA_TEXT, DiagnosticReport.read(this, names[i]));
+                            startActivity(Intent.createChooser(share, "分享诊断报告"));
+                        } catch (java.io.IOException e) { toast("读取报告失败"); }
+                    }).show();
+        });
+    }
+
+    private void refreshDiagnostic() {
+        SdlService svc = SdlService.getInstance();
+        boolean running = svc != null && svc.testing();
+        TextView status = findViewById(R.id.diagnosticStatus);
+        status.setText(svc == null ? "车机未连接 · 仅限停车测试" : svc.diagnosticStatus());
+        findViewById(R.id.diagnosticStart).setEnabled(!running);
+        findViewById(R.id.diagnosticStop).setEnabled(running);
+        findViewById(R.id.diagnosticScreen).setEnabled(!running);
+        findViewById(R.id.diagnosticShare).setEnabled(!running);
+        android.widget.ProgressBar bar = findViewById(R.id.diagnosticProgress);
+        bar.setProgress(svc == null ? 0 : svc.diagnosticProgress());
     }
 
     private void shareAll() {

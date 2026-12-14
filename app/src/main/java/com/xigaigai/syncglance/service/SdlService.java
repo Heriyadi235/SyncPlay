@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
+import com.xigaigai.syncglance.diagnostic.DiagnosticRunner;
 import android.os.IBinder;
 import android.os.Looper;
 
@@ -112,6 +113,45 @@ public class SdlService extends Service {
     private boolean menusBuilt = false;
 
     public static SdlService getInstance() { return instance; }
+
+    private volatile DiagnosticRunner diagnostic;
+
+    public boolean testing() { return diagnostic != null && diagnostic.active(); }
+    public int diagnosticProgress() { return diagnostic == null ? 0 : diagnostic.progress(); }
+
+    public String diagnosticStatus() {
+        return diagnostic == null ? "仅限停车测试，约 3 分钟" : diagnostic.status();
+    }
+
+    public String startDiagnostic(String screen) {
+        if (testing()) return "测试正在运行";
+        if (sdlManager == null || !lifecycle.canSendRpc()
+                || lifecycle.getContext() != SystemContext.SYSCTXT_MAIN) return "请先进入车机应用主画面";
+        RegisterAppInterfaceResponse rai = sdlManager.getRegisterAppInterfaceResponse();
+        String info = "注册信息不可用";
+        if (rai != null) {
+            DisplayCapabilities dc = rai.getDisplayCapabilities();
+            info = "SDL=" + rai.getSdlVersion() + " APIM=" + rai.getSystemSoftwareVersion()
+                    + " 上报屏幕=" + (dc == null ? "未知" : dc.getDisplayType());
+        }
+        com.xigaigai.syncglance.display.ClockDispatcher queue =
+                com.xigaigai.syncglance.core.SyncPlayCore.get().beginTest();
+        if (queue == null) return "请先清零计时器，等待车机初始化完成";
+        diagnostic = new DiagnosticRunner(this, queue);
+        diagnostic.start(screen, info);
+        return diagnostic.status();
+    }
+
+    public void stopDiagnostic(String reason) {
+        DiagnosticRunner run = diagnostic;
+        if (run != null && run.active()) run.stop(reason);
+    }
+
+    public void sendDiagnostic(RPCRequest req, java.util.function.Consumer<RPCResponse> result) {
+        if (!testing()) { result.accept(null); return; }
+        req.setCorrelationID(nextCorr());
+        sendRpcInternal(req, null, result, true);
+    }
     public SdlManager getProxy() { return sdlManager; }
     public SyncLifecycle getLifecycle() { return lifecycle; }
     public StateRenderer getRenderer() { return renderer; }
@@ -405,6 +445,7 @@ public class SdlService extends Service {
 
     @Override
     public void onDestroy() {
+        stopDiagnostic("服务停止");
         Log2.i(TAG, "服务销毁");
         unregisterRouterWatcher();
         /*
@@ -767,6 +808,7 @@ public class SdlService extends Service {
      */
     public void resetProxy() {
         Log2.i(TAG, "重置连接");
+        stopDiagnostic("重建连接");
         disposing = true;                 // 告诉 onDestroy()：这是我们主动拆的，别重复收尾
         SdlManager old = sdlManager;
         sdlManager = null;
@@ -820,6 +862,11 @@ public class SdlService extends Service {
 
     private void sendRpcInternal(RPCRequest req, Runnable onDone,
                                  java.util.function.Consumer<RPCResponse> result) {
+        sendRpcInternal(req, onDone, result, false);
+    }
+
+    private void sendRpcInternal(RPCRequest req, Runnable onDone,
+                                 java.util.function.Consumer<RPCResponse> result, boolean test) {
         if (sdlManager == null) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
             if (result != null) result.accept(null);
@@ -854,7 +901,7 @@ public class SdlService extends Service {
                             Log2.w(TAG, response.getFunctionName() + " ← " + response.getResultCode()
                                     + (response.getInfo() == null ? "" : " " + response.getInfo()));
                             // 带 endTime 的歌曲正计时被拒 → 关掉该特性并重推（降级）
-                            onClockEndTimeRejected(req, response);
+                            if (!test) onClockEndTimeRejected(req, response);
                         }
                     }
                     if (result != null) result.accept(response);
@@ -1541,6 +1588,10 @@ public class SdlService extends Service {
         SyncLifecycle.State prev = lifecycle.onHmiStatus(
                 n.getHmiLevel(), n.getFirstRun(),
                 n.getSystemContext(), n.getAudioStreamingState());
+        if (testing()) {
+            diagnostic.hmi();
+            if (!lifecycle.canSendRpc()) stopDiagnostic("离开 FULL");
+        }
 
         Log2.i(TAG, "OnHMIStatus: " + prev + " → " + lifecycle.describe()
                 + " firstRun=" + lifecycle.isFirstRun()
@@ -1732,6 +1783,7 @@ public class SdlService extends Service {
 
     /** 菜单项 / 语音命令触发（不走 OnButtonPress） */
     private void onCommand(OnCommand n) {
+        if (testing()) return;
         Log2.rawMsg("←", n);
         /*
          * ★ triggerSource 能区分这条命令是「语音说的」还是「菜单点的」。
@@ -1752,6 +1804,13 @@ public class SdlService extends Service {
 
     /** 物理键 + 软键回调 */
     private void onButtonPress(OnButtonPress n) {
+        DiagnosticRunner run = diagnostic;
+        if (run != null && run.active()) {
+            Integer key = n.getCustomButtonID();
+            if (n.getButtonName() == ButtonName.CUSTOM_BUTTON && key != null)
+                main.post(() -> run.key(key));
+            return;
+        }
         Log2.rawMsg("←", n);
         Log2.i(TAG, "OnButtonPress " + n.getButtonName() + " " + n.getButtonPressMode()
                 + (n.getCustomButtonID() == null ? "" : " id=" + n.getCustomButtonID()));
@@ -1869,6 +1928,7 @@ public class SdlService extends Service {
      *   但「断开即退出、靠广播链路重新拉起」这条语义没变。
      */
     private void handleConnectionClosed() {
+        stopDiagnostic("连接关闭");
         /*
          * 诊断信息（2026-11-21 加，纯日志）：实车上出现过「onSdlEnabled → 服务创建
          * → 58~115ms 就自毁」，当时判断不了原因。这里把三个关键量打出来：

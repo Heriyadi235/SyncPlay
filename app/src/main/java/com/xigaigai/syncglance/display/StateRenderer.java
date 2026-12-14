@@ -922,7 +922,23 @@ public class StateRenderer {
     private volatile ClockInstruction lastClock = ClockInstruction.none();
 
 
+    private boolean testing;
+
+    public synchronized boolean hasPendingShow() { return pendingFrame != null; }
+
+    public synchronized void setTesting(boolean value) {
+        testing = value;
+        if (!value) {
+            confirmedFrame = null;
+            pendingFrame = null;
+            main.removeCallbacks(showTimeout);
+            retriedShow = false;
+            markDirty("结束诊断");
+        }
+    }
+
     private synchronized void doShow() {
+        if (testing) return;
         // ① 先把「这一帧是什么」算出来 —— 无论能不能发
         ScreenFrame frame = buildFrame();
         lastFrame = frame;

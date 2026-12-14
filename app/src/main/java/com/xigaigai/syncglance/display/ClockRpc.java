@@ -103,6 +103,13 @@ public final class ClockRpc {
                 time(h, m, s), endTime, AudioStreamingIndicator.PLAY);
     }
 
+    /** 仅供诊断，对照显式终点和省略播放标志两种情况。 */
+    public static SetMediaClockTimer testCountdown(int seconds, boolean end, boolean indicator) {
+        SetMediaClockTimer rpc = countDown(0, 0, seconds, end ? time(0, 0, 0) : null);
+        if (!indicator) rpc.setAudioStreamingIndicator(null);
+        return rpc;
+    }
+
     /** 暂停当前那块表 —— <b>不带任何时间参数</b> */
     public static SetMediaClockTimer pause() {
         return SetMediaClockTimer.pauseWithPlayPauseIndicator(AudioStreamingIndicator.PAUSE);

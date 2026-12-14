@@ -72,6 +72,28 @@
             android:textSize="12sp" />
     </LinearLayout>
 
+    <TextView android:id="@+id/diagnosticStatus"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="12dp" android:textColor="#164461" android:textSize="14sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:padding="4dp">
+        <Spinner android:id="@+id/diagnosticScreen"
+            android:layout_width="0dp" android:layout_weight="1.4" android:layout_height="48dp"
+            android:contentDescription="实际屏幕型号" />
+        <Button android:id="@+id/diagnosticStart"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:textSize="12sp" android:text="一键测试" />
+        <Button android:id="@+id/diagnosticStop"
+            android:layout_width="0dp" android:layout_weight="0.75" android:layout_height="wrap_content"
+            android:textSize="12sp" android:text="停止" />
+        <Button android:id="@+id/diagnosticShare"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:textSize="12sp" android:text="分享报告" />
+    </LinearLayout>
+    <ProgressBar android:id="@+id/diagnosticProgress"
+        style="?android:attr/progressBarStyleHorizontal" android:max="17"
+        android:layout_width="match_parent" android:layout_height="wrap_content" />
+
     <!-- 日志区 -->
     <ScrollView
         android:id="@+id/logScroll2"

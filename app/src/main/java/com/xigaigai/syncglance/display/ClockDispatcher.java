@@ -53,10 +53,16 @@ public final class ClockDispatcher {
     private static final class Batch {
         final List<RPCMessage> msgs;
         final String reason;
+        final Transport probe;
 
         Batch(List<RPCMessage> msgs, String reason) {
+            this(msgs, reason, null);
+        }
+
+        Batch(List<RPCMessage> msgs, String reason, Transport probe) {
             this.msgs = msgs;
             this.reason = reason;
+            this.probe = probe;
         }
     }
 
@@ -119,6 +125,16 @@ public final class ClockDispatcher {
         return inFlight || pending != null;
     }
 
+    /** 诊断也走原队列。普通投送已由 Core 暂停，退出时允许当前指令先收尾。 */
+    public synchronized boolean submitProbe(com.smartdevicelink.proxy.rpc.SetMediaClockTimer msg,
+                                            Transport probe) {
+        if (closed || isBusy()) return false;
+        lastFingerprint = null;
+        pending = new Batch(java.util.Collections.singletonList(msg), "诊断", probe);
+        startNext();
+        return true;
+    }
+
     // ---------------- 内部 ----------------
 
     private void startNext() {
@@ -160,7 +176,12 @@ public final class ClockDispatcher {
             main.post(cont[0]);
         };
 
-        main.postDelayed(timeout[0], ACK_TIMEOUT_MS);
-        transport.send(b.msgs.get(idx), () -> main.post(cont[0]));
+        if (b.probe != null) {
+            // 诊断发送端负责超时记录和释放队列，允许观察晚于普通阈值的响应。
+            b.probe.send(b.msgs.get(idx), () -> main.post(cont[0]));
+        } else {
+            main.postDelayed(timeout[0], ACK_TIMEOUT_MS);
+            transport.send(b.msgs.get(idx), () -> main.post(cont[0]));
+        }
     }
 }
