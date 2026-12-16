@@ -263,7 +263,7 @@ public class SdlService extends Service {
     private volatile boolean managerStarted = false;
 
     private final Handler retryHandler = new Handler(Looper.getMainLooper());
-    private AudioRetry pendingAudioRetry;
+    private AudioWait pendingAudioWait;
     private boolean audioMissingAtStart;
 
     private static boolean hasA2dp(AudioDeviceInfo[] devices) {
@@ -282,17 +282,23 @@ public class SdlService extends Service {
         }
     }
 
-    // 回调和兜底共用主线程，同一轮只有第一个到达者能消费重试。
-    private final class AudioRetry extends AudioDeviceCallback implements Runnable {
+    // 回调和兜底共用主线程，同一轮只有第一个到达者能启动连接。
+    private final class AudioWait extends AudioDeviceCallback implements Runnable {
         private final long gen = generation;
         private AudioManager audio;
+        private final boolean initial;
+        private final long since = android.os.SystemClock.elapsedRealtime();
+
+        AudioWait(boolean initial) {
+            this.initial = initial;
+        }
 
         void schedule() {
-            if (disposing || gen != generation || !retryPending || pendingAudioRetry != null) return;
-            pendingAudioRetry = this;
+            if (disposing || gen != generation || (!initial && !retryPending) || pendingAudioWait != null) return;
+            pendingAudioWait = this;
             retryHandler.postDelayed(this, FAST_FAIL_RETRY_DELAY_MS);
             // 注册时会补发当前设备列表。只在启动前缺少 A2DP 时监听，避免已有设备耗尽重试。
-            if (!audioMissingAtStart) return;
+            if (!initial && !audioMissingAtStart) return;
             try {
                 audio = getSystemService(AudioManager.class);
                 audio.registerAudioDeviceCallback(this, retryHandler);
@@ -302,26 +308,31 @@ public class SdlService extends Service {
         }
 
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
-            if (hasA2dp(devices)) retry("蓝牙 A2DP 输出就绪");
+            if (hasA2dp(devices)) launch("蓝牙 A2DP 输出就绪");
         }
 
         @Override public void run() {
-            retry("定时兜底");
+            launch("定时兜底");
         }
 
-        private void retry(String reason) {
-            if (pendingAudioRetry != this) return;
-            cancelAudioRetry();
-            if (disposing || gen != generation || sdlManager != null || everGotHmiStatus) return;
-            Log2.i(TAG, reason + "，触发重试 " + fastFailRetryCount + "/" + FAST_FAIL_MAX_RETRY);
+        private void launch(String reason) {
+            if (pendingAudioWait != this) return;
+            cancelAudioWait();
+            if (disposing || gen != generation || sdlManager != null || (!initial && everGotHmiStatus)) return;
+            if (initial) {
+                Log2.i(TAG, reason + "，首次启动 SdlManager，等待 "
+                        + (android.os.SystemClock.elapsedRealtime() - since) + "ms");
+            } else {
+                Log2.i(TAG, reason + "，触发重试 " + fastFailRetryCount + "/" + FAST_FAIL_MAX_RETRY);
+            }
             startProxy();
         }
     }
 
-    private void cancelAudioRetry() {
+    private void cancelAudioWait() {
         retryPending = false;
-        AudioRetry old = pendingAudioRetry;
-        pendingAudioRetry = null;
+        AudioWait old = pendingAudioWait;
+        pendingAudioWait = null;
         if (old == null) return;
         retryHandler.removeCallbacks(old);
         if (old.audio != null) {
@@ -499,7 +510,17 @@ public class SdlService extends Service {
              */
             Log2.i(TAG, "重建连接（SdlManager=" + (sdlManager == null ? "null" : "失效") + "）");
             if (sdlManager == null) {
-                startProxy();          // 还没建过，直接建（不用走 reset 的销毁流程）
+                // 重复的服务启动请求不能绕过等待，也不能延长兜底时间。
+                if (pendingAudioWait == null && !retryPending) {
+                    if (missingA2dp()) {
+                        Log2.i(TAG, "首次启动等待 A2DP，" + FAST_FAIL_RETRY_DELAY_MS + "ms 兜底");
+                        new AudioWait(true).schedule();
+                        updateNotification();
+                    } else {
+                        Log2.i(TAG, "无需等待 A2DP，首次启动 SdlManager");
+                        startProxy();
+                    }
+                }
             } else {
                 resetProxy();
             }
@@ -522,7 +543,7 @@ public class SdlService extends Service {
 
     @Override
     public void onDestroy() {
-        cancelAudioRetry();
+        cancelAudioWait();
         stopDiagnostic("服务停止");
         Log2.i(TAG, "服务销毁");
         unregisterRouterWatcher();
@@ -640,6 +661,8 @@ public class SdlService extends Service {
 
     /** 通知正文（纯逻辑在 {@link com.xigaigai.syncglance.display.ConnectionStatus}） */
     private String notificationText() {
+        AudioWait wait = pendingAudioWait;
+        if (wait != null && wait.initial) return "正在连接，等待蓝牙音频";
         return com.xigaigai.syncglance.display.ConnectionStatus.text(
                 lifecycle == null ? null : lifecycle.getState(),
                 renderer == null ? null : renderer.currentState(),
@@ -679,7 +702,7 @@ public class SdlService extends Service {
 
     public void startProxy() {
         if (sdlManager != null) return;
-        cancelAudioRetry();
+        cancelAudioWait();
         // 新一轮建连：注册标记和重试标记都归零
         managerStarted = false;
         everGotHmiStatus = false;
@@ -823,6 +846,7 @@ public class SdlService extends Service {
 
             sdlManager = builder.build();
             lifecycle.onProxyCreated();
+            updateNotification();
             // 把发送通道挂到 SyncPlayCore（渲染器与数据采集都在那边）
             com.xigaigai.syncglance.core.SyncPlayCore.get()
                     .attachSender(new com.xigaigai.syncglance.display.StateRenderer.Sender() {
@@ -2019,7 +2043,7 @@ public class SdlService extends Service {
             com.xigaigai.syncglance.core.SyncPlayCore.get().detachSender();
             retryPending = true;
             updateNotification();
-            AudioRetry retry = new AudioRetry();
+            AudioWait retry = new AudioWait(false);
             retryHandler.post(retry::schedule);
             return;
         }
