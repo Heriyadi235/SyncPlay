@@ -1,7 +1,6 @@
 package com.xigaigai.syncglance.activity;
 
 import android.content.Context;
-import com.xigaigai.syncglance.receiver.RouterPreheater;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
@@ -133,11 +132,6 @@ public class SettingsActivity extends AppCompatActivity {
          * 状态存在 VoiceFeedback 里（SharedPreferences），车机侧读它决定发不发。
          */
         com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
-
-        android.widget.Switch preheat = findViewById(R.id.swRouterPreheat);
-        preheat.setChecked(RouterPreheater.isEnabled(this));
-        preheat.setOnCheckedChangeListener((btn, checked) ->
-                RouterPreheater.setEnabled(this, checked));
 
         android.widget.Switch swSpeak = findViewById(R.id.swVoiceSpeak);
         swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());

@@ -1,7 +1,6 @@
 package com.xigaigai.syncglance.receiver;
 
 import android.content.Intent;
-import android.os.SystemClock;
 
 import com.xigaigai.syncglance.util.Log2;
 
@@ -70,7 +69,7 @@ public class SdlRouterService extends com.smartdevicelink.transport.SdlRouterSer
 
     private static final String TAG = "Router";
 
-    /** 服务已创建，尚不能据此判断 RFCOMM 是否已开始监听。 */
+    /** RouterService 起来了（正在监听 RFCOMM） */
     public static final String ACTION_ROUTER_ALIVE =
             "com.xigaigai.syncglance.action.ROUTER_ALIVE";
 
@@ -80,9 +79,7 @@ public class SdlRouterService extends com.smartdevicelink.transport.SdlRouterSer
 
     @Override
     public void onCreate() {
-        long start = SystemClock.elapsedRealtime();
         super.onCreate();
-        Log2.i(TAG, "Router 创建耗时 " + (SystemClock.elapsedRealtime() - start) + "ms");
         report(true);
     }
 
@@ -92,9 +89,6 @@ public class SdlRouterService extends com.smartdevicelink.transport.SdlRouterSer
      */
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        long requested = intent == null ? -1 : intent.getLongExtra(RouterPreheater.REQUEST_TIME, -1);
-        Log2.i(TAG, "Router 启动 #" + startId + (requested < 0 ? " 常规启动" :
-                " 蓝牙预热到达耗时 " + (SystemClock.elapsedRealtime() - requested) + "ms"));
         int r = super.onStartCommand(intent, flags, startId);
         report(true);
         return r;
