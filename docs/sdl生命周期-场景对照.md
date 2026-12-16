@@ -722,7 +722,7 @@ new MultiplexTransportConfig(getApplicationContext(), APP_ID,
 **代价**：不再校验 Router 信任性、不联网。对自用应用可接受；本车机 SDL 2.1 也不支持
 MED 等级要求的加密。
 
-### 7.6 `autoActivateID`：5.x 已彻底移除，用 `setResumeHash` 替代
+### 7.6 `autoActivateID` 与 `setResumeHash` 的区别
 
 | 版本 | 情况 |
 |---|---|
@@ -732,8 +732,9 @@ MED 等级要求的加密。
 > `shared_prefs/sdl.xml` 里那个 `auto_activate_id` 是**更早版本的残留** ——
 > 4.12.2 也不写这个键（它只在 proxy 层内存里），5.8.0 更不写。
 
-**替代**：`builder.setResumeHash(RESUME_HASH)` —— 5.x 官方的 RPC 会话恢复机制。
-需要车机支持 resumption（SDL 4.0+）；本车机 SDL 2.1 大概率忽略，忽略不影响连接。
+**2026-12-16 核对**　5.8.0 的 `setResumeHash` 写入注册请求对象的 `hashID`，与自动激活 ID 不等价。
+2014 年公开 Core 已区分数据恢复与 HMI 恢复。4.12.2 有设置入口，但未确认自动激活 ID 上行。
+本车机如何处理固定哈希尚待验证，见[连接恢复问题分析第十一节](连接恢复问题分析.md)。
 
 ### 7.4 ⚠ 新发现：debug 包**首次**启动 Router 会崩一次（第二次正常）
 

@@ -834,15 +834,12 @@ DISCONNECTED → CONNECTING → NONE → BACKGROUND → LIMITED → FULL
 - `OnProxyClosed` 后，车机上所有菜单/订阅都被删除，重连必须全量重建
 - 掉出 FULL 时车机会自动终止进行中的操作（含计时器）
 
-### 5.2 autoActivateID 持久化
+### 5.2 应用数据与前台状态恢复
 
-首次启动生成 32 位 UUID 存 `SharedPreferences`，之后每次注册都回传。
+现行 SDL 5.8.0 使用固定 `resumeHash` 构造注册请求的 `hashID`。它描述可恢复的应用数据，不能保证回到 FULL。
 
-**作用**：官方说明它可「重新获取 HMILevel = FULL」，且**没有有效期限制**。
-App 进程被系统杀掉、或车机重新扫描应用时，车机能凭这个 ID 直接把我们
-重新激活成全屏，而不必让用户再去菜单里点一次。
-
-**必须永久稳定** —— 一变车机就认不出是同一个 App 实例。只有卸载重装才换新的。
+旧分支持久化 UUID 并传给 4.x Builder，尚未确认 `autoActivateID` 在注册时实际发出。
+自动恢复以车机无需手动操作进入 FULL 为准。见[连接恢复问题分析第十、十一节](连接恢复问题分析.md)。
 
 ### 5.3 语言不指定
 
