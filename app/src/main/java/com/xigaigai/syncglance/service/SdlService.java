@@ -6,6 +6,9 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import com.xigaigai.syncglance.diagnostic.DiagnosticRunner;
@@ -260,6 +263,75 @@ public class SdlService extends Service {
     private volatile boolean managerStarted = false;
 
     private final Handler retryHandler = new Handler(Looper.getMainLooper());
+    private AudioRetry pendingAudioRetry;
+    private boolean audioMissingAtStart;
+
+    private static boolean hasA2dp(AudioDeviceInfo[] devices) {
+        for (AudioDeviceInfo device : devices) {
+            if (device.isSink() && device.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return true;
+        }
+        return false;
+    }
+
+    private boolean missingA2dp() {
+        try {
+            return !hasA2dp(getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_OUTPUTS));
+        } catch (RuntimeException e) {
+            Log2.w(TAG, "无法读取蓝牙音频状态，保留定时重试");
+            return false;
+        }
+    }
+
+    // 回调和兜底共用主线程，同一轮只有第一个到达者能消费重试。
+    private final class AudioRetry extends AudioDeviceCallback implements Runnable {
+        private final long gen = generation;
+        private AudioManager audio;
+
+        void schedule() {
+            if (disposing || gen != generation || !retryPending || pendingAudioRetry != null) return;
+            pendingAudioRetry = this;
+            retryHandler.postDelayed(this, FAST_FAIL_RETRY_DELAY_MS);
+            // 注册时会补发当前设备列表。只在启动前缺少 A2DP 时监听，避免已有设备耗尽重试。
+            if (!audioMissingAtStart) return;
+            try {
+                audio = getSystemService(AudioManager.class);
+                audio.registerAudioDeviceCallback(this, retryHandler);
+            } catch (RuntimeException e) {
+                Log2.w(TAG, "蓝牙音频监听失败，保留定时重试");
+            }
+        }
+
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
+            if (hasA2dp(devices)) retry("蓝牙 A2DP 输出就绪");
+        }
+
+        @Override public void run() {
+            retry("定时兜底");
+        }
+
+        private void retry(String reason) {
+            if (pendingAudioRetry != this) return;
+            cancelAudioRetry();
+            if (disposing || gen != generation || sdlManager != null || everGotHmiStatus) return;
+            Log2.i(TAG, reason + "，触发重试 " + fastFailRetryCount + "/" + FAST_FAIL_MAX_RETRY);
+            startProxy();
+        }
+    }
+
+    private void cancelAudioRetry() {
+        retryPending = false;
+        AudioRetry old = pendingAudioRetry;
+        pendingAudioRetry = null;
+        if (old == null) return;
+        retryHandler.removeCallbacks(old);
+        if (old.audio != null) {
+            try {
+                old.audio.unregisterAudioDeviceCallback(old);
+            } catch (RuntimeException e) {
+                Log2.w(TAG, "注销蓝牙音频监听失败");
+            }
+        }
+    }
 
     /** 秒失败判定阈值：建连后这么短时间内就断，视为「传输根本没建立」 */
     private static final long FAST_FAIL_MS = 500;
@@ -450,6 +522,7 @@ public class SdlService extends Service {
 
     @Override
     public void onDestroy() {
+        cancelAudioRetry();
         stopDiagnostic("服务停止");
         Log2.i(TAG, "服务销毁");
         unregisterRouterWatcher();
@@ -606,9 +679,10 @@ public class SdlService extends Service {
 
     public void startProxy() {
         if (sdlManager != null) return;
+        cancelAudioRetry();
         // 新一轮建连：注册标记和重试标记都归零
         managerStarted = false;
-        retryPending = false;
+        everGotHmiStatus = false;
         try {
             /*
              * SDL 库内部日志已经在 SyncGlanceApp.onCreate() 里统一打开了
@@ -770,6 +844,7 @@ public class SdlService extends Service {
                             sendRpcWithAck((RPCRequest) msg, onDone);
                         }
                     });
+            audioMissingAtStart = missingA2dp();
             sdlManager.start();
             Log2.i(TAG, "SdlManager 启动（" + APP_NAME + " / " + APP_ID + "）");
         } catch (Exception e) {
@@ -1928,12 +2003,13 @@ public class SdlService extends Service {
          *     - 这里 sinceStart < 500ms 且从未收到 OnHMIStatus，说明传输根本没建立、
          *       RAI 没发出去，车机侧零感知，重试是安全的
          */
-        if (sinceStart > 0 && sinceStart < FAST_FAIL_MS
+        if (sinceStart >= 0 && sinceStart < FAST_FAIL_MS
                 && !everGotHmiStatus
                 && fastFailRetryCount < FAST_FAIL_MAX_RETRY) {
             fastFailRetryCount++;
             Log2.w(TAG, "秒失败 " + sinceStart + "ms / HMI=0 / Router=" + routerDiagnostic()
-                    + " → " + FAST_FAIL_RETRY_DELAY_MS + "ms 后重试 "
+                    + " → " + (audioMissingAtStart ? "等待 A2DP，" : "")
+                    + FAST_FAIL_RETRY_DELAY_MS + "ms 兜底重试 "
                     + fastFailRetryCount + "/" + FAST_FAIL_MAX_RETRY);
             // 收掉这次失败占的资源，但**不 stopSelf**
             sdlManager = null;
@@ -1943,7 +2019,8 @@ public class SdlService extends Service {
             com.xigaigai.syncglance.core.SyncPlayCore.get().detachSender();
             retryPending = true;
             updateNotification();
-            retryHandler.postDelayed(this::startProxy, FAST_FAIL_RETRY_DELAY_MS);
+            AudioRetry retry = new AudioRetry();
+            retryHandler.post(retry::schedule);
             return;
         }
 
