@@ -195,7 +195,10 @@ if (Build.VERSION.SDK_INT >= 31) {
 
 ---
 
-#### A2 · 研究在 `ACL_CONNECTED` 时预热 RouterService（待验证，先做 A4）
+#### A2 · 在 `ACL_CONNECTED` 时预热 RouterService（已实现可选开关，待实车验证）
+
+2026-12-16 已接入既有白名单，默认关闭。实测基线及对照步骤见[连接恢复问题分析第九节](连接恢复问题分析.md)。
+待验证后台启动限制、冷重连成功率、已有 Router 和多个 SDL 应用共存。以下保留早期方案供对照。
 
 > 背景与实测数据见 **[连接恢复问题分析.md](连接恢复问题分析.md)**。
 > 一句话：Router 进程要重新 fork 时，`ACL_CONNECTED → SDP record 就绪` 要 **2.6~3.3 秒**，
