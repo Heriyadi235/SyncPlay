@@ -7,52 +7,7 @@ import android.content.Intent;
 
 import com.xigaigai.syncglance.util.Log2;
 
-/**
- * 蓝牙/开机事件 → <b>只记日志</b>（不建连接，也不调探测 API）。
- *
- * <h3>⚠ 本类不负责"拉起"，别误会（2026-11-22 澄清）</h3>
- *
- * 它虽然声明了 {@code ACL_CONNECTED}，但 <b>一个 start 都没调</b>。
- * 真正把 Router 拉起来的是 {@link SdlReceiver}（继承库的
- * {@code SdlBroadcastReceiver}）：库的 {@code onReceive} 匹配到 {@code ACL_CONNECTED}
- * 后调 {@code wakeUpRouterService()} → {@code startForegroundService(RouterService)}。
- *
- * <p>所以本类里的 {@code ACL_CONNECTED} 监听**对"拉起"是冗余的** ——
- * 删掉它不影响任何连接行为。留着是因为：</p>
- * <ul>
- *   <li>它是唯一记得「**谁把进程叫醒的**」的地方（{@code SdlReceiver} 只在车机
- *       真正连通 Router 后才打 {@code onSdlEnabled}，中间那段没人记）；</li>
- *   <li>{@code ACL_DISCONNECTED} / {@code BOOT_COMPLETED} / {@code STATE_CHANGED} /
- *       {@code MY_PACKAGE_REPLACED} 只有它监听；</li>
- *   <li>零成本：同一次广播，进程只会被拉起一次，多一个 receiver 不多耗电。</li>
- * </ul>
- *
- * <h3>它不负责连接，也不负责探测（2026-11-21 修正）</h3>
- *
- * 这个类两度踩雷，两样都被拿掉了：
- *
- * <ol>
- *   <li><b>不启动服务</b>。原来这里 {@code startForegroundService(SdlService)}，
- *       那是 4.12.2 的做法。5.x 里它等于立刻建一条 {@code SdlManager} 连接，
- *       而库要 ~110ms 才把 Router 叫起来 → 5~11ms 自毁 →
- *       车机卡「正在连接」2 分钟（修复提交 `fcbef0a`）。</li>
- *   <li><b>也不调 {@code queryForConnectedService}</b>。
- *       广播的 context 是 {@code ReceiverRestrictedContext}，库会拿它去
- *       {@code bindService} → {@code ReceiverCallNotAllowedException} →
- *       **进程闪退**（2026-11-21 18:31 / 18:33 实车各一次）。</li>
- * </ol>
- *
- * <p>探测改由 {@link com.xigaigai.syncglance.SyncGlanceApp#onCreate} 和
- * {@code MainActivity.onCreate} 承担 —— 那里是 Application / Activity 的
- * context，调同一个 API 是安全的。连接本身则由
- * {@link SdlReceiver#onSdlEnabled} 那一条官方链路负责。</p>
- *
- * <p>所以本类现在的唯一价值：</p>
- * <ul>
- *   <li>蓝牙设备白名单判断（只认真车机，忽略耳机音箱）</li>
- *   <li>把「唤醒来源」和「进程是冷启动还是已在跑」写进日志，排查时能看出来是谁叫醒的应用</li>
- * </ul>
- */
+/** 记录系统事件，仅在白名单车机连接且用户开启时尝试提前启动 Router。 */
 public class BootReceiver extends BroadcastReceiver {
 
     private static final String TAG = "Boot";
@@ -69,9 +24,7 @@ public class BootReceiver extends BroadcastReceiver {
                 /*
                  * 只记日志，不做任何连接动作。
                  *
-                 * 进程是被这条广播拉起来的 → SyncGlanceApp.onCreate 必然先跑，
-                 * 它已经用 Application context 探测过了。
-                 * 这里再探测一次不但多余，还**会闪退** —— 原因见下面 ACL_CONNECTED 的注释。
+                 * 广播上下文不调用 queryForConnectedService。
                  *
                  * ⚠ 注意：国内 ROM / 系统组件会把 BOOT_COMPLETED **重复补发**，
                  *   与真实开机无关（实测 4 小时内收到 4 次，而 uptime 没重置）。
@@ -93,48 +46,8 @@ public class BootReceiver extends BroadcastReceiver {
                 }
 
                 Log2.i(TAG, src() + "蓝牙 ACL_CONNECTED ← " + name + " / " + addr);
+                RouterPreheater.onHeadUnitConnected(context, d);
                 dumpKnownDevices(context);
-                /*
-                 * ★ 这里什么都不做，只记日志和白名单。
-                 *
-                 * <h3>① 绝不 startForegroundService(SdlService)</h3>
-                 * 那是 4.12.2 的做法。在 5.x 上它的实际效果不是「保活」，
-                 * 而是立刻 `onCreate → startProxy() → SdlManager.start()`。
-                 * 而此刻库还没把 Router 叫起来（库走异步约 110ms，我们只要 5~20ms），
-                 * 于是必然在 Router 还没 listen 时去 bind → 5~11ms 自毁 →
-                 * 车机卡「正在连接」**2 分钟**。
-                 * （2026-11-21 四轮实车，修复提交 `fcbef0a`）
-                 *
-                 * <h3>② 也绝不在这里调 queryForConnectedService</h3>
-                 * BroadcastReceiver 拿到的 `context` 是
-                 * **`ReceiverRestrictedContext`**，而库内部会把它一路传到
-                 * `RouterServiceValidator.createTrustedListRequest`
-                 * → `SdlRouterStatusProvider.checkIsConnected` → **`bindService`**。
-                 * Android 明令禁止在广播里 bindService，于是：
-                 *
-                 * <pre>
-                 *   ReceiverCallNotAllowedException:
-                 *     BroadcastReceiver components are not allowed to bind to services
-                 * </pre>
-                 *
-                 * **整个进程闪退**。2026-11-21 18:31:45 和 18:33:12 各崩一次，
-                 * 都是「车机已连上 Router 之后再次上车」的场景
-                 * （Router 在跑 → ServiceFinder 能找到 → 才会走 bindService 校验）。
-                 * 用 Application / Activity 的 context 调同一个 API 不会崩 ——
-                 * 差别只是 context 的包装类型。
-                 *
-                 * <h3>那连接靠谁</h3>
-                 * 全靠 SDL 官方链路：
-                 * <pre>
-                 *   库的 SdlBroadcastReceiver.onReceive(ACL_CONNECTED)
-                 *     → wakeUpRouterService() 唤醒 Router
-                 *     → 车机连上 Router → onSdlEnabled()
-                 *     → 应用启动 SdlService
-                 * </pre>
-                 * 进程如果本来是死的、被这条广播拉起来，
-                 * {@link com.xigaigai.syncglance.SyncGlanceApp#onCreate} 也会补一次探测
-                 * （Application context，安全）。
-                 */
                 break;
             }
 
