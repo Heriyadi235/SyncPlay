@@ -16,15 +16,13 @@ import com.smartdevicelink.managers.SdlManager;
 import com.smartdevicelink.managers.SdlManagerListener;
 import com.smartdevicelink.managers.lifecycle.LifecycleConfigurationUpdate;
 import com.smartdevicelink.protocol.enums.FunctionID;
-import com.smartdevicelink.proxy.RPCNotification;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.RPCResponse;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.*;
-import com.smartdevicelink.proxy.rpc.listeners.OnRPCNotificationListener;
-import com.xigaigai.syncglance.sdl.sdk.Sdl58Transport;
-import com.xigaigai.syncglance.sdl.sdk.RpcTransport;
-import com.smartdevicelink.transport.MultiplexTransportConfig;
+import com.xigaigai.syncglance.sdl.sdk.SdlConnection;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Events;
 import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
@@ -45,7 +43,6 @@ import com.xigaigai.syncglance.sdl.PermissionProfile;
 import com.xigaigai.syncglance.sdl.SdlProfiles;
 import android.os.SystemClock;
 
-import java.util.Vector;
 
 /**
  * SyncGlance 的 SDL 服务。
@@ -112,7 +109,7 @@ public class SdlService extends Service {
 
     private static SdlService instance;
     /** 5.x 的连接入口（4.x 的 SdlProxyALM 已被上游移除） */
-    private volatile SdlManager sdlManager;
+    private volatile SdlConnection sdlManager;
     /** 我们自己主动 dispose 时为 true，避免 onDestroy 回调里重复收尾 */
     private volatile boolean disposing = false;
     /** 连接代际：每次 startProxy 自增，用来忽略旧连接对象迟到的回调 */
@@ -176,7 +173,10 @@ public class SdlService extends Service {
         req.setCorrelationID(nextCorr());
         sendRpcInternal(req, null, result, true);
     }
-    public SdlManager getProxy() { return sdlManager; }
+    public SdlManager getProxy() {
+        SdlConnection current = sdlManager;
+        return current == null ? null : current.manager();
+    }
     public SyncLifecycle getLifecycle() { return lifecycle; }
     public StateRenderer getRenderer() { return renderer; }
 
@@ -486,7 +486,7 @@ public class SdlService extends Service {
          */
         com.xigaigai.syncglance.core.SyncPlayCore.get().detachSender();
         disposing = true;
-        SdlManager old = sdlManager;
+        SdlConnection old = sdlManager;
         sdlManager = null;
         if (old != null) {
             try { old.dispose(); } catch (Exception ignored) { }
@@ -651,7 +651,7 @@ public class SdlService extends Service {
              *     2. autoActivateID：5.8.0 **整套删掉了**（Builder 无 API、
              *        RegisterAppInterfaceResponse 无该字段、整个 classes 搜不到 AutoActivate）。
              *        官方在 5.x 的对应机制是 setResumeHash（RPC 会话恢复），
-             *        见下面 builder.setResumeHash(RESUME_HASH) 的注释。
+             *        见 Sdl58Connection 的注册配置。
              *     3. 语言：新版 Builder 在 build() 时若 hmiLanguage 为 null 会强制设成 EN_US。
              *        实测这台车机是 ZH-CN，所以这里显式写死 ZH_CN（按用户要求）。
              *     4. build() 之后要调 start()，是异步的；onStart() 才是"注册完成"。
@@ -663,137 +663,33 @@ public class SdlService extends Service {
             registration = session;
             everGotHmiStatus = false;
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
-            Vector<AppHMIType> appTypes = new Vector<>();
-            appTypes.add(AppHMIType.MEDIA);
+            Sdl58Events events = new Sdl58Events(() ->
+                    gen == generation && !disposing && registration == session && session.trace.active());
+            events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
+            events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
+            events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
+            events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
+            events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
+            events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange((OnPermissionsChange) n));
 
-            java.util.Map<FunctionID, OnRPCNotificationListener> listeners = new java.util.HashMap<>();
-            listeners.put(FunctionID.ON_HMI_STATUS, notified(gen, n -> onHmiStatus((OnHMIStatus) n)));
-            listeners.put(FunctionID.ON_COMMAND, notified(gen, n -> onCommand((OnCommand) n)));
-            listeners.put(FunctionID.ON_BUTTON_PRESS, notified(gen, n -> onButtonPress((OnButtonPress) n)));
-            listeners.put(FunctionID.ON_BUTTON_EVENT, notified(gen, n -> onButtonEvent((OnButtonEvent) n)));
-            listeners.put(FunctionID.ON_DRIVER_DISTRACTION, notified(gen, n -> onDriverDistraction((OnDriverDistraction) n)));
-            listeners.put(FunctionID.ON_PERMISSIONS_CHANGE, notified(gen, n -> onPermissionsChange((OnPermissionsChange) n)));
-
-            listeners.put(FunctionID.ON_APP_INTERFACE_UNREGISTERED, notified(gen, n -> {
+            events.on(FunctionID.ON_APP_INTERFACE_UNREGISTERED, n -> {
                 session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
                 Log2.i(TAG, "注销原因 gen=" + gen + " " + session.exitReason());
-            }));
-            listeners.put(FunctionID.ON_HASH_CHANGE, notified(gen, n -> {
+            });
+            events.on(FunctionID.ON_HASH_CHANGE, n -> {
                 session.hashChanged(!android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()));
                 Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值=" + session.hashSeen());
-            }));
-            listeners.put(FunctionID.ON_LANGUAGE_CHANGE, notified(gen, n -> {
+            });
+            events.on(FunctionID.ON_LANGUAGE_CHANGE, n -> {
                 OnLanguageChange change = (OnLanguageChange) n;
                 session.languageChanged(java.util.Objects.toString(change.getLanguage(), null),
                         java.util.Objects.toString(change.getHmiDisplayLanguage(), null));
                 Log2.i(TAG, "车机语言变化 gen=" + gen + " " + session.language() + "/" + session.displayLanguage());
-            }));
+            });
 
-            SdlManager.Builder builder = new SdlManager.Builder(
-                    this, APP_ID, APP_NAME, newManagerListener(gen));
-            /*
-             * ★ 传输配置：必须显式传 FLAG_MULTI_SECURITY_OFF（2026-11-22 确认的根因）。
-             *
-             *   官方 Integration Basics 的写法就是三参：
-             *     new MultiplexTransportConfig(this, APP_ID, MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF)
-             *
-             *   为什么非它不可 —— 反编译 RouterServiceValidator 看到的：
-             *
-             *     · 默认安全等级 = getSecurityLevel() = SharedPreferences 里的
-             *       sdl_rsvp_security_level，默认 **32（MED）**
-             *     · validateAsync() 有两条路：
-             *         路径 A：consumeQueuedRouterService() 拿到的 Router **属于本应用** →
-             *                 onFinishedValidation(true)，**跳过全部校验**
-             *         路径 B：队列为空 → FindRouterTask 通用查找 → checkTrustedRouter()
-             *     · checkTrustedRouter 里 trusted = (securityLevel == 0)；
-             *       否则要求 wasInstalledByAppStore(pkg) 且 isTrustedPackage(pkg)：
-             *         - 我们是 adb 安装，installer 为 null → wasInstalledByAppStore = false
-             *         - 信任列表缓存是空的（{"response":{}}）→ isTrustedPackage = false
-             *       → trusted = false → Router 被判不可信 → SdlManager **同步** onDestroy
-             *
-             *   实车表现（2026-11-21 18:12~18:15）：路径 A 命中就成功，
-             *   一旦走路径 B 就 2ms / 7ms / 12ms 秒退 —— 而「首次连接能行、
-             *   恢复连接不行」正是这两条路的差别。
-             *
-             *   传 OFF(0) 之后：checkTrustedRouter 直接 trusted = true，
-             *   且 createTrustedListRequest 也不再访问
-             *   woprjr.smartdevicelink.com 去拉信任列表。两条路都通。
-             *
-             *   代价：不再校验 Router 的信任性。对自用应用可接受；
-             *   而且本车机是 SDL 2.1，MED 等级要求的加密它本来也不支持。
-             */
-            MultiplexTransportConfig transport = new MultiplexTransportConfig(
-                    getApplicationContext(), APP_ID,
-                    MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF);
-            // 音乐由外部播放器输出，保留 MEDIA 身份，允许蓝牙音频就绪前建立 RPC 会话。
-            transport.setRequiresAudioSupport(false);
-            builder.setTransportType(transport);
-            Log2.i(TAG, "传输 Multiplex + SECURITY_OFF");
-            builder.setShortAppName(SHORT_APP_NAME);
-            builder.setAppTypes(appTypes);                       // → isMediaApplication = true
-            builder.setLanguage(Language.ZH_CN);                  // 硬写中文
-
-            /*
-             * ★ 应用级语音名（RegisterAppInterface.vrSynonyms，2026-11-30）
-             *
-             *   用户说这个名字就能唤起/选中本应用。车机是**本地语法**识别，
-             *   多词短语的发音规则不完全可控，所以这里只放一个值，
-             *   并且**中间带空格**（"sync play" 而不是 "SyncPlay"）——
-             *   连写成一个词时车机可能按音节念成 /sɪŋkpleɪ/，用户很难对上。
-             *
-             *   文档 §6.12.2：数组 1~100 个元素，每个 ≤ 40 字符；
-             *   不得与其他已注册应用的同义词重复（大小写不敏感）。
-             */
-            java.util.Vector<String> vrNames = new java.util.Vector<>();
-            vrNames.add("sync play");
-            builder.setVrSynonyms(vrNames);
-
-            /*
-             * ★ TTS 发音写法（RegisterAppInterface.ttsName，2026-11-30 补）
-             *
-             *   规范原文（MOBILE_API.xml）：
-             *     "TTS string for VR recognition of the mobile application name,
-             *      e.g. 'My S D L App'. Meant to overcome any failing on speech engine
-             *      in properly pronouncing / understanding app name."
-             *
-             *   它和 vrSynonyms 的分工：
-             *     vrSynonyms —— 用户**能叫出**的名字（识别侧）
-             *     ttsName    —— TTS 引擎**怎么念**这个名字（发音侧）
-             *
-             *   两者必须一致，都用 "sync play"（中间空格）。
-             *   规范示例 "My S D L App" 把字母拆开是为了绕开引擎念错缩写；
-             *   而 "sync" 是正常英文词，拆字母反而更怪，所以保持原词。
-             *
-             *   结构是 TTSChunk[]（1~100 个），不是 String。
-             */
-            java.util.Vector<TTSChunk> ttsNames = new java.util.Vector<>();
-            ttsNames.add(VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME));
-            builder.setTtsName(ttsNames);
-
-            builder.setRPCNotificationListeners(listeners);       // 注册前预挂，避免漏掉早期通知
-
-            /*
-             * ★ 会话恢复：5.x 只剩 setResumeHash（2026-11-22 查证）。
-             *
-             *   4.12.2 有 SdlProxyBuilder.Builder.setAutoActivateID(String)，
-             *   但 5.8.0 **把整个能力删了** —— 硬证据：
-             *     · SdlManager.Builder 上没有任何 AutoActivate 相关 API
-             *     · RegisterAppInterfaceResponse 里连 autoActivateID 字段都没有
-             *     · 整个 sdl_android 5.8.0 的 classes 搜不到 "AutoActivate" 字样
-             *   （SharedPreferences 里那个 auto_activate_id 是更早版本的残留：
-             *     4.12.2 也不写这个键，它只存在于 proxy 层内存里。）
-             *
-             *   所以严格意义上「恢复 autoActivateID」在 5.x 做不到。
-             *   官方在 5.x 提供的对应机制是 resumeHash（RPC 会话恢复）：
-             *   同一个 hash 的会话在断连后可以恢复状态，而不是重新注册一遍。
-             *
-             *   ⚠ 它需要车机支持 resumption（SDL 4.0+）。本车机是 SDL 2.1，
-             *     大概率不支持 —— 不支持时车机会忽略 hashID 字段，不影响连接。
-             *     若以后实测发现 RAI 被拒，把下面这行注释掉即可。
-             */
-            builder.setResumeHash(RESUME_HASH);
-
-            sdlManager = builder.build();
+            sdlManager = Sdl58Connection.create(this, APP_ID, APP_NAME, SHORT_APP_NAME,
+                    RESUME_HASH, VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME), newManagerListener(gen), events,
+                    name -> Log2.w(TAG, "忽略响应编号不符 " + name));
             lifecycle.onProxyCreated();
             // 把发送通道挂到 SyncPlayCore（渲染器与数据采集都在那边）
             com.xigaigai.syncglance.core.SyncPlayCore.get()
@@ -826,20 +722,6 @@ public class SdlService extends Service {
         }
     }
 
-    /**
-     * 小工具：5.x 的 {@link OnRPCNotificationListener} 是抽象类不是接口，
-     * 不能直接写 lambda，这里包一层。参数用 Consumer 只是为了让调用处保持简洁。
-     */
-    private OnRPCNotificationListener notified(long gen,
-            java.util.function.Consumer<RPCNotification> handler) {
-        return new OnRPCNotificationListener() {
-            @Override
-            public void onNotified(RPCNotification notification) {
-                if (gen == generation && !disposing && registration.trace.active()) handler.accept(notification);
-            }
-        };
-    }
-
     // ---------------- 关于 autoActivateID（迁移版缺失项）----------------
 
     /*
@@ -863,7 +745,7 @@ public class SdlService extends Service {
         stopDiagnostic("重建连接");
         closeTrace();
         disposing = true;                 // 告诉 onDestroy()：这是我们主动拆的，别重复收尾
-        SdlManager old = sdlManager;
+        SdlConnection old = sdlManager;
         sdlManager = null;
         com.xigaigai.syncglance.core.SyncPlayCore.get().detachSender();
         if (old != null) {
@@ -921,7 +803,7 @@ public class SdlService extends Service {
                                  java.util.function.Consumer<RPCResponse> result, boolean test) {
         RegistrationSession session = registration;
         SessionTrace current = session == null ? null : session.trace;
-        SdlManager manager = sdlManager;
+        SdlConnection manager = sdlManager;
         if (manager == null || current == null || !current.active()) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
             if (result != null) result.accept(null);
@@ -967,9 +849,7 @@ public class SdlService extends Service {
             }
         };
         try {
-            RpcTransport<RPCRequest, RPCResponse> transport = new Sdl58Transport(
-                    manager::sendRPC, name -> Log2.w(TAG, "忽略响应编号不符 " + name));
-            transport.send(req, complete);
+            manager.send(req, complete);
             Log2.i(TAG, "→ " + req.getFunctionName() + " #" + req.getCorrelationID());
             logRawJson("→", req);
         } catch (Exception e) {

@@ -1,0 +1,58 @@
+package com.xigaigai.syncglance.sdl.sdk;
+
+import android.content.Context;
+import com.smartdevicelink.managers.SdlManager;
+import com.smartdevicelink.managers.SdlManagerListener;
+import com.smartdevicelink.proxy.RPCRequest;
+import com.smartdevicelink.proxy.RPCResponse;
+import com.smartdevicelink.proxy.rpc.RegisterAppInterfaceResponse;
+import com.smartdevicelink.proxy.rpc.enums.AppHMIType;
+import com.smartdevicelink.proxy.rpc.enums.Language;
+import com.smartdevicelink.transport.MultiplexTransportConfig;
+import com.smartdevicelink.proxy.rpc.TTSChunk;
+import java.util.Collections;
+import java.util.Vector;
+import java.util.function.Consumer;
+
+public final class Sdl58Connection implements SdlConnection {
+    private final SdlManager manager;
+    private final Sdl58Transport transport;
+
+    private Sdl58Connection(SdlManager manager, Consumer<String> mismatch) {
+        this.manager = manager;
+        transport = new Sdl58Transport(manager::sendRPC, mismatch);
+    }
+
+    public static Sdl58Connection create(Context context, String id, String name, String shortName,
+                                         String resumeHash, TTSChunk spokenName, SdlManagerListener listener,
+                                         Sdl58Events events, Consumer<String> mismatch) throws Exception {
+        SdlManager.Builder builder = new SdlManager.Builder(context, id, name, listener);
+        // 保留原有自用配置。OFF 不校验 Router 信任性，详见连接可靠性排查。
+        MultiplexTransportConfig config = new MultiplexTransportConfig(context.getApplicationContext(),
+                id, MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF);
+        // 音乐由外部播放器输出，允许在蓝牙音频就绪前建立 RPC 会话。
+        config.setRequiresAudioSupport(false);
+        builder.setTransportType(config);
+        builder.setShortAppName(shortName);
+        builder.setAppTypes(new Vector<>(Collections.singletonList(AppHMIType.MEDIA)));
+        builder.setLanguage(Language.ZH_CN);
+        // 保留识别词和发音中的空格。
+        builder.setVrSynonyms(new Vector<>(Collections.singletonList("sync play")));
+        builder.setTtsName(new Vector<>(Collections.singletonList(spokenName)));
+        builder.setRPCNotificationListeners(events.snapshot());
+        // 资源恢复哈希与旧版自动激活标识作用不同。
+        builder.setResumeHash(resumeHash);
+        return new Sdl58Connection(builder.build(), mismatch);
+    }
+
+    @Override public void start() throws Exception { manager.start(); }
+    @Override public void dispose() throws Exception { manager.dispose(); }
+    @Override public SdlManager manager() { return manager; }
+    @Override public RegisterAppInterfaceResponse getRegisterAppInterfaceResponse() {
+        return manager.getRegisterAppInterfaceResponse();
+    }
+
+    @Override public void send(RPCRequest request, Consumer<RPCResponse> response) throws Exception {
+        transport.send(request, response);
+    }
+}
