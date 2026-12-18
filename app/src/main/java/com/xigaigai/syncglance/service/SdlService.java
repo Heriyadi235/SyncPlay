@@ -33,6 +33,9 @@ import com.xigaigai.syncglance.model.NowPlaying;
 import com.xigaigai.syncglance.receiver.SdlRouterService;
 import com.xigaigai.syncglance.util.Log2;
 import com.xigaigai.syncglance.sdl.SessionTrace;
+import com.xigaigai.syncglance.sdl.RegistrationSession;
+import com.xigaigai.syncglance.sdl.PermissionProfile;
+import com.xigaigai.syncglance.sdl.SdlProfiles;
 import android.os.SystemClock;
 
 import java.util.Vector;
@@ -108,12 +111,12 @@ public class SdlService extends Service {
     /** 连接代际：每次 startProxy 自增，用来忽略旧连接对象迟到的回调 */
     private volatile long generation = 0;
     private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
-    private volatile SessionTrace trace;
+    private volatile RegistrationSession registration;
 
     private void closeTrace() {
-        SessionTrace current = trace;
-        if (current == null) return;
-        String summary = current.close(SystemClock.elapsedRealtime());
+        RegistrationSession session = registration;
+        if (session == null) return;
+        String summary = session.trace.close(SystemClock.elapsedRealtime());
         if (summary != null) Log2.i(TAG, summary);
     }
 
@@ -646,7 +649,8 @@ public class SdlService extends Service {
             final long gen = ++generation;      // 本次连接的代际，旧 connection 的回调会被它过滤掉
             proxyStartedAt = android.os.SystemClock.elapsedRealtime();   // 诊断用，见 handleConnectionClosed
 
-            trace = new SessionTrace(gen, proxyStartedAt);
+            RegistrationSession session = new RegistrationSession(gen, proxyStartedAt);
+            registration = session;
             everGotHmiStatus = false;
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
             Vector<AppHMIType> appTypes = new Vector<>();
@@ -660,15 +664,19 @@ public class SdlService extends Service {
             listeners.put(FunctionID.ON_DRIVER_DISTRACTION, notified(gen, n -> onDriverDistraction((OnDriverDistraction) n)));
             listeners.put(FunctionID.ON_PERMISSIONS_CHANGE, notified(gen, n -> onPermissionsChange((OnPermissionsChange) n)));
 
-            listeners.put(FunctionID.ON_APP_INTERFACE_UNREGISTERED, notified(gen, n ->
-                    Log2.i(TAG, "注销原因 gen=" + gen + " " + ((OnAppInterfaceUnregistered) n).getReason())));
-            listeners.put(FunctionID.ON_HASH_CHANGE, notified(gen, n ->
-                    Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值="
-                            + !android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()))));
+            listeners.put(FunctionID.ON_APP_INTERFACE_UNREGISTERED, notified(gen, n -> {
+                session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
+                Log2.i(TAG, "注销原因 gen=" + gen + " " + session.exitReason());
+            }));
+            listeners.put(FunctionID.ON_HASH_CHANGE, notified(gen, n -> {
+                session.hashChanged(!android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()));
+                Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值=" + session.hashSeen());
+            }));
             listeners.put(FunctionID.ON_LANGUAGE_CHANGE, notified(gen, n -> {
                 OnLanguageChange change = (OnLanguageChange) n;
-                Log2.i(TAG, "车机语言变化 gen=" + gen + " " + change.getLanguage()
-                        + "/" + change.getHmiDisplayLanguage());
+                session.languageChanged(java.util.Objects.toString(change.getLanguage(), null),
+                        java.util.Objects.toString(change.getHmiDisplayLanguage(), null));
+                Log2.i(TAG, "车机语言变化 gen=" + gen + " " + session.language() + "/" + session.displayLanguage());
             }));
 
             SdlManager.Builder builder = new SdlManager.Builder(
@@ -817,7 +825,7 @@ public class SdlService extends Service {
         return new OnRPCNotificationListener() {
             @Override
             public void onNotified(RPCNotification notification) {
-                if (gen == generation && !disposing && trace.active()) handler.accept(notification);
+                if (gen == generation && !disposing && registration.trace.active()) handler.accept(notification);
             }
         };
     }
@@ -902,7 +910,8 @@ public class SdlService extends Service {
 
     private void sendRpcInternal(RPCRequest req, Runnable onDone,
                                  java.util.function.Consumer<RPCResponse> result, boolean test) {
-        SessionTrace current = trace;
+        RegistrationSession session = registration;
+        SessionTrace current = session == null ? null : session.trace;
         SdlManager manager = sdlManager;
         if (manager == null || current == null || !current.active()) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
@@ -917,6 +926,14 @@ public class SdlService extends Service {
             finish(onDone);
             return;
         }
+        // 已有业务在权限通知未到时沿用 FULL 约束；未来数据采集须逐参数明确授权。
+        PermissionProfile.Decision decision = session.permissions().check(req.getFunctionName(), "FULL");
+        if (decision != PermissionProfile.Decision.UNKNOWN && decision != PermissionProfile.Decision.ALLOWED) {
+            Log2.w(TAG, "跳过 " + req.getFunctionName() + "，权限状态 " + decision);
+            if (result != null) result.accept(null);
+            finish(onDone);
+            return;
+        }
         SessionTrace.Request attempt = current.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
         if (attempt == null) {
             if (result != null) result.accept(null);
@@ -925,7 +942,7 @@ public class SdlService extends Service {
         }
         java.util.function.Consumer<RPCResponse> complete = response -> {
             boolean success = response != null && Boolean.TRUE.equals(response.getSuccess());
-            if (current != trace || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
+            if (session != registration || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
             try {
                 if (response != null) {
                     Log2.rawMsg("←", response);
@@ -1453,7 +1470,7 @@ public class SdlService extends Service {
      * 只发车机确实支持的，换车机也不用改代码。
      */
     public void subscribeAllKeys() {
-        java.util.Set<ButtonName> supported = supportedButtons();
+        com.xigaigai.syncglance.sdl.HeadUnitProfile profile = registration.headUnit();
         java.util.Set<ButtonName> sent = new java.util.HashSet<>();
         int ok = 0, skipped = 0;
 
@@ -1462,7 +1479,7 @@ public class SdlService extends Service {
                 Log2.w(TAG, "跳过重复的按键 " + b);
                 continue;
             }
-            if (!supported.isEmpty() && !supported.contains(b)) {
+            if (!profile.maySubscribe(b.name())) {
                 Log2.i(TAG, "跳过 " + b + "（不支持）");
                 skipped++;
                 continue;
@@ -1473,26 +1490,6 @@ public class SdlService extends Service {
         }
         Log2.i(TAG, "SubscribeButton " + ok + (skipped > 0 ? "（跳过 " + skipped + "）" : ""));
     }
-
-    /** 车机声明支持的按键集合；读不到就返回空集（表示不做过滤） */
-    private java.util.Set<ButtonName> supportedButtons() {
-        java.util.Set<ButtonName> out = new java.util.HashSet<>();
-        if (sdlManager == null) return out;
-        try {
-            RegisterAppInterfaceResponse rai = sdlManager.getRegisterAppInterfaceResponse();
-            if (rai == null) return out;
-            java.util.List<ButtonCapabilities> caps = rai.getButtonCapabilities();
-            if (caps == null) return out;
-            for (ButtonCapabilities c : caps) {
-                if (c != null && c.getName() != null) out.add(c.getName());
-            }
-        } catch (Exception e) {
-            Log2.w(TAG, "读按键能力失败: " + e.getMessage());
-        }
-        return out;
-    }
-
-    /** 重连后允许重新建菜单 */
 
     /** SubscribeButton */
     public void doSubscribe(ButtonName name) {
@@ -1605,7 +1602,7 @@ public class SdlService extends Service {
         renderer.onLifecycleChanged();
 
         if (lifecycle.justBecameFull(prev)) {
-            trace.full(SystemClock.elapsedRealtime());
+            registration.trace.full(SystemClock.elapsedRealtime());
             Log2.i(TAG, "进入 FULL");
             initializeForConnection();
         } else if (lifecycle.justLostFocus(prev)) {
@@ -1635,6 +1632,9 @@ public class SdlService extends Service {
                 return;
             }
             Log2.rawMsg("←RAI", rai);
+            registration.registered(String.valueOf(rai.getResultCode()),
+                    java.util.Objects.toString(rai.getLanguage(), null),
+                    java.util.Objects.toString(rai.getHmiDisplayLanguage(), null), SdlProfiles.headUnit(rai));
 
             /*
              * 2026-11-26：从 ~30 行压到 ~5 行。
@@ -1834,7 +1834,13 @@ public class SdlService extends Service {
 
     private void onPermissionsChange(OnPermissionsChange n) {
         Log2.rawMsg("←", n);
-        Log2.i(TAG, "OnPermissionsChange");
+        try {
+            PermissionProfile next = SdlProfiles.permissions(n);
+            registration.permissionsChanged(next);
+            Log2.i(TAG, "OnPermissionsChange " + next.size() + " 项");
+        } catch (RuntimeException e) {
+            Log2.w(TAG, "权限报文无法解析，保留本会话上次快照");
+        }
     }
 
     // ---------------- SdlManagerListener（5.x 的连接生命周期）----------------
@@ -1856,8 +1862,8 @@ public class SdlService extends Service {
         return new SdlManagerListener() {
             @Override
             public void onStart() {
-                if (gen != generation || !trace.active()) return;
-                trace.registered(SystemClock.elapsedRealtime());
+                if (gen != generation || !registration.trace.active()) return;
+                registration.trace.registered(SystemClock.elapsedRealtime());
                 Log2.i(TAG, "RAI 成功，等 HMI");
                 managerStarted = true;
                 updateNotification();
