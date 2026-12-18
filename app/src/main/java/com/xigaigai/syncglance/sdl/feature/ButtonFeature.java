@@ -9,8 +9,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public final class ButtonFeature {
-    private ButtonFeature() {}
+public final class ButtonFeature implements Feature {
+    private final HeadUnitProfile profile;
+    private final ButtonName[] keys;
+
+    public ButtonFeature(HeadUnitProfile profile, ButtonName[] keys) {
+        this.profile = profile;
+        this.keys = keys.clone();
+    }
+
+    @Override public void register(Plan plan) {
+        plan.add(Resource.BUTTONS, com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.INITIALIZATION,
+                subscriptions(profile, keys), false);
+    }
 
     public static List<RPCRequest> subscriptions(HeadUnitProfile profile, ButtonName[] keys) {
         List<RPCRequest> requests = new ArrayList<>();

@@ -4,12 +4,26 @@ import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.rpc.*;
 import com.xigaigai.syncglance.service.CommandRouter;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
+import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Vector;
 
 /** 构造同一父菜单下的有序请求，发送和响应由会话管理。 */
-public final class MenuFeature {
+public final class MenuFeature implements Feature {
+    @Override public void register(Plan plan) {
+        parent(plan, Resource.MUSIC, CommandRouter.MENU_MUSIC);
+        parent(plan, Resource.NAV, CommandRouter.MENU_NAV);
+        parent(plan, Resource.TIMER, CommandRouter.MENU_TIMER);
+        plan.add(Resource.VOICE, Priority.INITIALIZATION, group(null, null), false);
+        parent(plan, Resource.ABOUT, CommandRouter.MENU_ABOUT);
+    }
+
+    private void parent(Plan plan, Resource key, int id) {
+        plan.add(key, key == Resource.ABOUT ? Priority.BACKGROUND : Priority.INITIALIZATION,
+                group(id, key.label), true);
+    }
+
     private final List<RPCRequest> about = new ArrayList<>();
 
     public MenuFeature(String ver, int code) {
