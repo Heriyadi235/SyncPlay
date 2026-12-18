@@ -25,6 +25,7 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         return t;
     });
     private final Sender<T> sender;
+    private final java.util.function.BiConsumer<T, Result> failure;
     private final long timeoutMs;
     private final List<Group> queue = new ArrayList<>();
     private long sequence;
@@ -33,6 +34,11 @@ public final class RpcDispatcher<T> implements AutoCloseable {
     private Attempt active;
 
     public RpcDispatcher(long timeoutMs, Sender<T> sender) {
+        this(timeoutMs, sender, (item, result) -> {});
+    }
+
+    public RpcDispatcher(long timeoutMs, Sender<T> sender, java.util.function.BiConsumer<T, Result> failure) {
+        this.failure = failure;
         if (timeoutMs <= 0) throw new IllegalArgumentException();
         this.timeoutMs = timeoutMs;
         this.sender = sender;
@@ -126,6 +132,10 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         attempt.timer.cancel(false);
         Group group = attempt.group;
         if (result == Result.TIMEOUT || group.result == Result.SUCCESS) group.result = result;
+        if (result != Result.SUCCESS) {
+            T item = group.steps.get(group.index);
+            worker.execute(() -> failure.accept(item, result));
+        }
         boolean blocked = group.requiresFirst && group.index == 0 && result != Result.SUCCESS;
         if (++group.index == group.steps.size() || blocked) {
             queue.remove(group);

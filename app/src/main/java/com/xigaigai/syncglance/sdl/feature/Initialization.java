@@ -2,6 +2,9 @@ package com.xigaigai.syncglance.sdl.feature;
 
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.rpc.enums.ButtonName;
+import com.smartdevicelink.proxy.rpc.AddCommand;
+import com.smartdevicelink.proxy.rpc.AddSubMenu;
+import com.smartdevicelink.proxy.rpc.SubscribeButton;
 import com.xigaigai.syncglance.sdl.HeadUnitProfile;
 import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import com.xigaigai.syncglance.service.CommandRouter;
@@ -18,7 +21,8 @@ public final class Initialization implements AutoCloseable {
     public Initialization(MenuFeature menu, HeadUnitProfile profile, ButtonName[] keys,
                           RpcDispatcher.Sender<RPCRequest> sender,
                           BiConsumer<String, RpcDispatcher.Result> report) {
-        dispatcher = new RpcDispatcher<>(3000, sender);
+        dispatcher = new RpcDispatcher<>(3000, sender,
+                (rpc, result) -> report.accept(resource(rpc), result));
         dispatcher.submit(INITIALIZATION, Collections.singletonList(MenuFeature.choices()), false, result -> {
             choicesReady = result == RpcDispatcher.Result.SUCCESS;
             report.accept("倒计时选择集", result);
@@ -31,6 +35,15 @@ public final class Initialization implements AutoCloseable {
         List<RPCRequest> voice = menu.group(null, null);
         if (!voice.isEmpty()) dispatcher.submit(INITIALIZATION, voice, false, r -> report.accept("纯语音", r));
         parent(menu, CommandRouter.MENU_ABOUT, "关于", BACKGROUND, report);
+    }
+
+    /** 只记录资源编号和按键名，避免将菜单文本带入统计。 */
+    private static String resource(RPCRequest rpc) {
+        String id = "";
+        if (rpc instanceof AddCommand) id = " cmdID=" + ((AddCommand) rpc).getCmdID();
+        if (rpc instanceof AddSubMenu) id = " menuID=" + ((AddSubMenu) rpc).getMenuID();
+        if (rpc instanceof SubscribeButton) id = " key=" + ((SubscribeButton) rpc).getButtonName();
+        return rpc.getFunctionName() + id + " corr=" + rpc.getCorrelationID();
     }
 
     private void parent(MenuFeature menu, int id, String name, RpcDispatcher.Priority priority,

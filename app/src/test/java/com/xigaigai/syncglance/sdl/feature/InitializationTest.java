@@ -21,6 +21,7 @@ public class InitializationTest {
                 Collections.singleton("OK"), Collections.emptyMap(), Collections.emptySet());
         List<RPCRequest> sent = new ArrayList<>();
         Map<String, RpcDispatcher.Result> groups = new HashMap<>();
+        List<String> failed = new ArrayList<>();
         CountDownLatch done = new CountDownLatch(7);
         ButtonName[] keys = {ButtonName.OK, ButtonName.OK, ButtonName.TUNEUP};
         try (Initialization plan = new Initialization(new MenuFeature("1.0", 1), profile, keys,
@@ -31,6 +32,10 @@ public class InitializationTest {
                             (rpc instanceof AddSubMenu && ((AddSubMenu) rpc).getMenuID() == CommandRouter.MENU_MUSIC);
                     ticket.finish(!reject || !denied);
                 }, (name, result) -> {
+                    if (name.contains(" corr=")) {
+                        failed.add(name);
+                        return;
+                    }
                     groups.put(name, result);
                     done.countDown();
                 })) {
@@ -39,6 +44,8 @@ public class InitializationTest {
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(!reject, plan.choicesReady());
             assertEquals(7, groups.size());
+            assertEquals(reject ? 2 : 0, failed.size());
+            if (reject) assertTrue(failed.get(1).contains("menuID=" + CommandRouter.MENU_MUSIC));
             assertEquals(reject ? 2 : 0, Collections.frequency(new ArrayList<>(groups.values()), RpcDispatcher.Result.FAILED));
             Set<Integer> parents = new HashSet<>(), ids = new HashSet<>();
             int buttons = 0, about = 0;

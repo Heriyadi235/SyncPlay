@@ -72,6 +72,39 @@ public class RpcDispatcherTest {
         assertTrue(sent.isEmpty());
     }
 
+    @Test public void backgroundGetsATurnDuringLongInitialization() throws Exception {
+        try (RpcDispatcher<String> d = create(3000)) {
+            d.submit(INITIALIZATION, java.util.Collections.nCopies(9, "core"), false, results::add);
+            d.submit(BACKGROUND, Arrays.asList("about"), false, results::add);
+            d.resume();
+            for (int i = 0; i < 7; i++) next("core").finish(true);
+            next("about").finish(true);
+            next("core").finish(true);
+            next("core").finish(true);
+            assertEquals(SUCCESS, results.poll(2, TimeUnit.SECONDS));
+            assertEquals(SUCCESS, results.poll(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test public void staleSessionCannotAdvanceNewSession() throws Exception {
+        RpcDispatcher.Ticket stale;
+        try (RpcDispatcher<String> old = create(3000)) {
+            old.submit(INITIALIZATION, Arrays.asList("parent", "child"), true, results::add);
+            old.resume();
+            stale = next("parent");
+        }
+        assertEquals(CANCELLED, results.poll(2, TimeUnit.SECONDS));
+        try (RpcDispatcher<String> fresh = create(3000)) {
+            fresh.submit(INITIALIZATION, Arrays.asList("parent", "child"), true, results::add);
+            fresh.resume();
+            RpcDispatcher.Ticket current = next("parent");
+            stale.finish(true);
+            current.finish(false);
+            assertEquals(FAILED, results.poll(2, TimeUnit.SECONDS));
+            assertTrue(sent.isEmpty());
+        }
+    }
+
     @Test public void roundRobinAndPartialFailure() throws Exception {
         try (RpcDispatcher<String> d = create(3000)) {
             d.submit(INITIALIZATION, Arrays.asList("a","b"), false, results::add);
