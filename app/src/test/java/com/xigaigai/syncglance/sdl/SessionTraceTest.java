@@ -4,6 +4,30 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class SessionTraceTest {
+    @Test public void snapshotsAreIndependentAndFreezeAfterClose() {
+        SessionTrace trace = new SessionTrace(7, 100);
+        SessionTrace.Request first = trace.begin("Show", 105);
+        SessionTrace.Snapshot before = trace.snapshot(106);
+        first.complete(true, 115);
+        trace.begin("Show", 120).complete(false, 140);
+        trace.begin("Alert", 140).complete(true, 200);
+        trace.begin("Speak", 201);
+        trace.close(210);
+        SessionTrace.Snapshot after = trace.snapshot(500);
+        assertEquals(1, before.total.pending);
+        assertEquals(-1, before.total.averageMs);
+        assertFalse(before.closed);
+        assertTrue(after.closed);
+        assertEquals(110, after.elapsedMs);
+        assertEquals(15, after.showMs);
+        assertEquals(30, after.total.averageMs);
+        assertEquals(60, after.total.maxMs);
+        assertEquals(1, after.total.pending);
+        assertEquals(2, after.total.success);
+        assertEquals(1, after.total.failed);
+        assertEquals(15, after.rows.get(0).averageMs);
+        assertEquals(-1, after.rows.get(2).maxMs);
+    }
     @Test public void firstEventsAndLateCallbacks() {
         SessionTrace t = new SessionTrace(3, 100);
         t.full(103);

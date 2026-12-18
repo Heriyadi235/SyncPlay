@@ -113,6 +113,12 @@ public class SdlService extends Service {
     private volatile long generation = 0;
     private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
     private volatile RegistrationSession registration;
+    private static volatile SessionTrace latestTrace;
+
+    public static SessionTrace.Snapshot rpcPerformance() {
+        SessionTrace trace = latestTrace;
+        return trace == null ? null : trace.snapshot(SystemClock.elapsedRealtime());
+    }
 
     private synchronized void closeTrace() {
         Initialization old = initialization;
@@ -662,6 +668,7 @@ public class SdlService extends Service {
 
             RegistrationSession session = new RegistrationSession(gen, proxyStartedAt);
             registration = session;
+            latestTrace = session.trace;
             everGotHmiStatus = false;
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
             java.util.function.BooleanSupplier currentSession = () ->

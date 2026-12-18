@@ -9,12 +9,61 @@ public final class SessionTrace {
     private final long generation;
     private long registered = -1, full = -1, shown = -1;
     private boolean closed;
+    private long closedAt;
     private final Map<String, Counts> byName = new LinkedHashMap<>();
 
     private static final class Counts {
         int sent, ok, failed;
         long total, max;
     }
+
+    public static final class Row {
+        public final String name;
+        public final int sent, success, failed, pending;
+        public final long averageMs, maxMs;
+
+        private Row(String name, Counts counts) {
+            this.name = name;
+            sent = counts.sent;
+            success = counts.ok;
+            failed = counts.failed;
+            int done = success + failed;
+            pending = sent - done;
+            averageMs = done == 0 ? -1 : counts.total / done;
+            maxMs = done == 0 ? -1 : counts.max;
+        }
+    }
+
+    /** 只复制数值和 RPC 名称，不持有服务、SDK 请求或响应。 */
+    public static final class Snapshot {
+        public final boolean closed;
+        public final long generation, elapsedMs, registrationMs, fullMs, showMs;
+        public final java.util.List<Row> rows;
+        public final Row total;
+
+        private Snapshot(SessionTrace trace, long now) {
+            generation = trace.generation;
+            closed = trace.closed;
+            elapsedMs = (closed ? trace.closedAt : now) - trace.start;
+            registrationMs = trace.registered;
+            fullMs = trace.full;
+            showMs = trace.shown;
+            Counts all = new Counts();
+            java.util.List<Row> copy = new java.util.ArrayList<>();
+            trace.byName.forEach((name, c) -> {
+                copy.add(new Row(name, c));
+                all.sent += c.sent;
+                all.ok += c.ok;
+                all.failed += c.failed;
+                all.total += c.total;
+                all.max = Math.max(all.max, c.max);
+            });
+            total = new Row("全部", all);
+            rows = java.util.Collections.unmodifiableList(copy);
+        }
+    }
+
+    public synchronized Snapshot snapshot(long now) { return new Snapshot(this, now); }
 
     public SessionTrace(long generation, long now) {
         this.generation = generation;
@@ -68,6 +117,7 @@ public final class SessionTrace {
     public synchronized String close(long now) {
         if (closed) return null;
         closed = true;
+        closedAt = now;
         StringBuilder result = new StringBuilder("会话统计 gen=").append(generation)
                 .append(" 耗时ms=").append(now - start)
                 .append(" RAI=").append(registered).append(" FULL=").append(full)

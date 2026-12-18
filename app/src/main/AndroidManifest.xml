@@ -102,6 +102,12 @@
             android:parentActivityName=".activity.MainActivity" />
 
         <activity
+            android:name=".activity.RpcPerformanceActivity"
+            android:exported="false"
+            android:label="RPC 性能分析"
+            android:parentActivityName=".activity.SettingsActivity" />
+
+        <activity
             android:name=".activity.LogActivity"
             android:exported="true"
             android:label="信息"

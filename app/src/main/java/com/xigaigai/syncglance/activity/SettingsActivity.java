@@ -214,6 +214,11 @@ public class SettingsActivity extends AppCompatActivity {
 
         findViewById(R.id.btnKeyMap).setOnClickListener(v -> showKeyMapDialog());
 
+        findViewById(R.id.btnRpcPerformance).setOnClickListener(v -> {
+            startActivity(new Intent(this, RpcPerformanceActivity.class));
+            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        });
+
         findViewById(R.id.btnOpenLog).setOnClickListener(v -> {
             startActivity(new Intent(this, LogActivity.class));
             overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
