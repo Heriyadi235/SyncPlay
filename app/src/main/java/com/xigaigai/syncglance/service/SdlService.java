@@ -220,9 +220,13 @@ public class SdlService extends Service {
     }
 
     // ---------------- RouterService 存活探测 ----------------
+    private String routerDiagnostic() {
+        Boolean alive = routerAlive;
+        return alive == null ? "未知" : alive.toString();
+    }
 
     /** RouterService 是否在跑（由 {@link SdlRouterService} 在 onCreate/onDestroy 时广播上报） */
-    private volatile boolean routerAlive = false;
+    private volatile Boolean routerAlive; // 未收到广播前状态未知，可能错过了启动广播
 
     /**
      * 本次建连的起始时刻（{@code SystemClock.elapsedRealtime()}），0 = 还没建。
@@ -316,7 +320,7 @@ public class SdlService extends Service {
             public void onReceive(Context context, Intent intent) {
                 String action = intent == null ? null : intent.getAction();
                 boolean alive = SdlRouterService.ACTION_ROUTER_ALIVE.equals(action);
-                if (alive == routerAlive) return;
+                if (Boolean.valueOf(alive).equals(routerAlive)) return;
                 routerAlive = alive;
                 Log2.i(TAG, "RouterService " + (alive ? "已启动" : "已退出"));
                 updateNotification();      // 通知正文里的 Router 状态跟着变
@@ -566,7 +570,7 @@ public class SdlService extends Service {
         return com.xigaigai.syncglance.display.ConnectionStatus.text(
                 lifecycle == null ? null : lifecycle.getState(),
                 renderer == null ? null : renderer.currentState(),
-                routerAlive,
+                Boolean.TRUE.equals(routerAlive),
                 closedOnce,
                 managerStarted,
                 retryPending,
@@ -1928,7 +1932,7 @@ public class SdlService extends Service {
                 && !everGotHmiStatus
                 && fastFailRetryCount < FAST_FAIL_MAX_RETRY) {
             fastFailRetryCount++;
-            Log2.w(TAG, "秒失败 " + sinceStart + "ms / HMI=0 / Router=" + routerAlive
+            Log2.w(TAG, "秒失败 " + sinceStart + "ms / HMI=0 / Router=" + routerDiagnostic()
                     + " → " + FAST_FAIL_RETRY_DELAY_MS + "ms 后重试 "
                     + fastFailRetryCount + "/" + FAST_FAIL_MAX_RETRY);
             // 收掉这次失败占的资源，但**不 stopSelf**
@@ -1944,7 +1948,7 @@ public class SdlService extends Service {
         }
 
         Log2.i(TAG, "连接结束（" + lifecycle.getState() + "）" + sinceStart + "ms / Router="
-                + routerAlive + " / gen=" + generation);
+                + routerDiagnostic() + " / gen=" + generation);
         /*
          * 「连接关闭」只在**真的跟车机对上过话**之后才成立。
          *
