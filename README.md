@@ -81,6 +81,12 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 产物：`app\build\outputs\apk\debug\app-debug.apk`
 
+## 核对安装版本
+
+手机「设置 → 关于 SyncPlay」和车机「关于」末页显示同一份编译时间（北京时间，精确到秒）和 Git 短提交号。
+标识在构建时生成，重装同一 APK 不会变化。提交号取构建时的 HEAD，不包含未提交改动；无可用 Git 信息时显示 `unknown`。
+车机菜单需进入 FULL 后核对。复测时请记录这两项和 Router 预热开关状态。
+
 ## 安装（顺序不能错）
 
 ```powershell
