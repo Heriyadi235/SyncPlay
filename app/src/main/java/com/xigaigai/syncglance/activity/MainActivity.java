@@ -110,6 +110,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindHome() {
+        new WeatherCard(this);
         getWindow().setStatusBarColor(Color.rgb(0, 79, 136));
         new VehiclePhoto(this);
         tvTimerValue = findViewById(R.id.tvTimerValue);

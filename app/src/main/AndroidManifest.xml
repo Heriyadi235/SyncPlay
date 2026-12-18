@@ -30,6 +30,7 @@
 
     <!-- 联网查歌词（lrclib.net） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- ★ targetSdk 33+：前台服务的常驻通知必须靠它。不声明/不申请的话通知栏不显示，
