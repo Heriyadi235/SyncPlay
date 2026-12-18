@@ -37,6 +37,7 @@ public final class Initialization implements AutoCloseable {
         registry.permissionsChanged(permissions);
     }
 
+    public String summary() { return registry.summary(); }
     public boolean choicesReady() { return registry.ready(Feature.Resource.CHOICES); }
     public void resume() { registry.resume(); }
     public void pause() { registry.pause(); }

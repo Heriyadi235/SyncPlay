@@ -13,6 +13,7 @@ public final class FeatureRegistry {
     private static final class Gate {
         final Feature owner;
         final Set<String> functions = new HashSet<>();
+        RpcDispatcher.Progress progress;
         volatile boolean enabled;
         Boolean announced;
 
@@ -46,7 +47,7 @@ public final class FeatureRegistry {
             gates.put(key, gate);
             if (requests.isEmpty()) return;
             List<RPCRequest> snapshot = new ArrayList<>(requests);
-            submissions.add(() -> dispatcher.submit(priority, snapshot, requiresFirst, () -> gate.enabled, result -> {
+            submissions.add(() -> gate.progress = dispatcher.submit(priority, snapshot, requiresFirst, () -> gate.enabled, result -> {
                 synchronized (completed) { completed.put(key, result); }
                 report.accept(key.label, result);
             }));
@@ -73,6 +74,23 @@ public final class FeatureRegistry {
                 gate.owner.onAvailabilityChanged(entry.getKey(), gate.enabled);
             }
         }
+    }
+
+    public List<RpcDispatcher.Step> progress(Feature.Resource key) {
+        Gate gate = gates.get(key);
+        return gate == null || gate.progress == null ? Collections.emptyList() : gate.progress.snapshot();
+    }
+
+    public synchronized String summary() {
+        Map<RpcDispatcher.Step, Integer> counts = new EnumMap<>(RpcDispatcher.Step.class);
+        List<String> denied = new ArrayList<>();
+        for (Map.Entry<Feature.Resource, Gate> entry : gates.entrySet()) {
+            if (!entry.getValue().enabled) denied.add(entry.getKey().label);
+            for (RpcDispatcher.Step step : progress(entry.getKey())) {
+                counts.put(step, counts.getOrDefault(step, 0) + 1);
+            }
+        }
+        return stage + " " + counts + " 权限受限=" + denied;
     }
 
     public Stage stage() { return stage; }

@@ -119,7 +119,10 @@ public class SdlService extends Service {
     private synchronized void closeTrace() {
         Initialization old = initialization;
         initialization = null;
-        if (old != null) old.close();
+        if (old != null) {
+            old.close();
+            Log2.i(TAG, "释放初始化资源 " + old.summary());
+        }
         RegistrationSession session = registration;
         if (session == null) return;
         String summary = session.close(SystemClock.elapsedRealtime());
@@ -1052,6 +1055,7 @@ public class SdlService extends Service {
                 }), (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
                         + (SystemClock.elapsedRealtime() - start) + "ms"));
         initialization.permissionsChanged(owner.permissions());
+        Log2.i(TAG, "首次加载资源 " + initialization.summary());
         if (lifecycle.canSendRpc()) initialization.resume();
     }
 
@@ -1286,7 +1290,10 @@ public class SdlService extends Service {
              *   导航中切走再切回来 → 到达时刻一直不显示（用户 2026-11-21 报告）。
              */
             Initialization current = initialization;
-            if (current != null) current.resume();
+            if (current != null) {
+                Log2.i(TAG, "恢复前资源 " + current.summary());
+                current.resume();
+            }
             Log2.i(TAG, "回到 FULL，重推时钟");
             renderer.markDirty("reFULL");
             com.xigaigai.syncglance.core.SyncPlayCore.get().pushClockForce();
@@ -1380,7 +1387,10 @@ public class SdlService extends Service {
             synchronized (this) {
                 if (owner != registration || !owner.trace.active()) return;
                 owner.permissionsChanged(next);
-                if (initialization != null) initialization.permissionsChanged(next);
+                if (initialization != null) {
+                    initialization.permissionsChanged(next);
+                    Log2.i(TAG, "权限更新后资源 " + initialization.summary());
+                }
             }
             Log2.i(TAG, "OnPermissionsChange " + next.size() + " 项");
         } catch (RuntimeException e) {

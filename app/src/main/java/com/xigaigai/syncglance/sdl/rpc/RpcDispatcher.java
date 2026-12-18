@@ -12,6 +12,27 @@ import java.util.function.BooleanSupplier;
 /** 每个注册会话一个调度器。初始暂停，所有发送适配器必须异步返回。 */
 public final class RpcDispatcher<T> implements AutoCloseable {
     public enum Priority { INTERACTION, DISPLAY, INITIALIZATION, VEHICLE_INFO, LIVE_DATA, DIAGNOSTIC, BACKGROUND }
+    public enum Step { PENDING, IN_FLIGHT, CONFIRMED, FAILED, TIMEOUT, BLOCKED, CANCELLED }
+
+    /** 请求顺序与提交列表一致。外部只能读取快照，不能修改调度游标。 */
+    public static final class Progress {
+        private final Step[] steps;
+
+        private Progress(int size) {
+            steps = new Step[size];
+            java.util.Arrays.fill(steps, Step.PENDING);
+        }
+
+        private synchronized void mark(int index, Step state) { steps[index] = state; }
+        private synchronized void remaining(int index, Step state) {
+            java.util.Arrays.fill(steps, index, steps.length, state);
+        }
+
+        public synchronized List<Step> snapshot() {
+            return java.util.Collections.unmodifiableList(java.util.Arrays.asList(steps.clone()));
+        }
+    }
+
     public enum Result { SUCCESS, FAILED, TIMEOUT, CANCELLED }
     public interface Ticket {
         /** 交给 SDK 前领取。若期间失焦，未领取的步骤会留在队列。 */
@@ -47,6 +68,7 @@ public final class RpcDispatcher<T> implements AutoCloseable {
     }
 
     private final class Group {
+        final Progress progress;
         final Priority priority;
         final List<T> steps;
         final boolean requiresFirst;
@@ -57,6 +79,7 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         Result result = Result.SUCCESS;
 
         Group(Priority priority, List<T> steps, boolean requiresFirst, BooleanSupplier enabled, Consumer<Result> done) {
+            progress = new Progress(steps.size());
             this.enabled = enabled;
             this.priority = priority;
             this.steps = new ArrayList<>(steps);
@@ -65,17 +88,19 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         }
     }
 
-    public synchronized void submit(Priority priority, List<T> steps, boolean requiresFirst,
+    public synchronized Progress submit(Priority priority, List<T> steps, boolean requiresFirst,
                                     Consumer<Result> done) {
-        submit(priority, steps, requiresFirst, () -> true, done);
+        return submit(priority, steps, requiresFirst, () -> true, done);
     }
 
-    public synchronized void submit(Priority priority, List<T> steps, boolean requiresFirst,
+    public synchronized Progress submit(Priority priority, List<T> steps, boolean requiresFirst,
                                     BooleanSupplier enabled, Consumer<Result> done) {
         if (closed) throw new IllegalStateException("调度器已关闭");
         if (steps.isEmpty()) throw new IllegalArgumentException("空请求组");
-        queue.add(new Group(priority, steps, requiresFirst, enabled, done));
+        Group group = new Group(priority, steps, requiresFirst, enabled, done);
+        queue.add(group);
         schedule();
+        return group.progress;
     }
 
     /** 撤销未领取的投递，保留队列位置和已发送请求。 */
@@ -140,6 +165,7 @@ public final class RpcDispatcher<T> implements AutoCloseable {
                     refresh();
                     return false;
                 }
+                group.progress.mark(group.index, Step.IN_FLIGHT);
                 claimed = true;
                 return true;
             }
@@ -161,6 +187,9 @@ public final class RpcDispatcher<T> implements AutoCloseable {
             worker.execute(() -> failure.accept(item, result));
         }
         boolean blocked = group.requiresFirst && group.index == 0 && result != Result.SUCCESS;
+        group.progress.mark(group.index, result == Result.SUCCESS ? Step.CONFIRMED :
+                result == Result.TIMEOUT ? Step.TIMEOUT : Step.FAILED);
+        if (blocked) group.progress.remaining(group.index + 1, Step.BLOCKED);
         if (++group.index == group.steps.size() || blocked) {
             queue.remove(group);
             worker.execute(() -> group.done.accept(group.result));
@@ -175,7 +204,10 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         closed = true;
         if (active != null) active.timer.cancel(false);
         active = null;
-        for (Group group : queue) worker.execute(() -> group.done.accept(Result.CANCELLED));
+        for (Group group : queue) {
+            group.progress.remaining(group.index, Step.CANCELLED);
+            worker.execute(() -> group.done.accept(Result.CANCELLED));
+        }
         queue.clear();
         worker.shutdown();
     }
