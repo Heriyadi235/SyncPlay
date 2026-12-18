@@ -679,9 +679,12 @@ public class SdlService extends Service {
              *   代价：不再校验 Router 的信任性。对自用应用可接受；
              *   而且本车机是 SDL 2.1，MED 等级要求的加密它本来也不支持。
              */
-            builder.setTransportType(new MultiplexTransportConfig(
+            MultiplexTransportConfig transport = new MultiplexTransportConfig(
                     getApplicationContext(), APP_ID,
-                    MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF));
+                    MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF);
+            // 音乐由外部播放器输出，保留 MEDIA 身份，允许蓝牙音频就绪前建立 RPC 会话。
+            transport.setRequiresAudioSupport(false);
+            builder.setTransportType(transport);
             Log2.i(TAG, "传输 Multiplex + SECURITY_OFF");
             builder.setShortAppName(SHORT_APP_NAME);
             builder.setAppTypes(appTypes);                       // → isMediaApplication = true
