@@ -1,6 +1,8 @@
 package com.xigaigai.syncglance.sdl.feature;
 
 import com.smartdevicelink.proxy.RPCRequest;
+import com.smartdevicelink.proxy.RPCResponse;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Transport;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.ButtonName;
 import com.xigaigai.syncglance.sdl.HeadUnitProfile;
@@ -24,13 +26,33 @@ public class InitializationTest {
         List<String> failed = new ArrayList<>();
         CountDownLatch done = new CountDownLatch(7);
         ButtonName[] keys = {ButtonName.OK, ButtonName.OK, ButtonName.TUNEUP};
+        List<String> mismatches = new ArrayList<>();
+        Sdl58Transport transport = new Sdl58Transport(rpc -> {
+            sent.add(rpc);
+            boolean denied = rpc instanceof CreateInteractionChoiceSet ||
+                    (rpc instanceof AddSubMenu && ((AddSubMenu) rpc).getMenuID() == CommandRouter.MENU_MUSIC);
+            RPCResponse response;
+            if (rpc instanceof CreateInteractionChoiceSet) response = new CreateInteractionChoiceSetResponse();
+            else if (rpc instanceof AddSubMenu) response = new AddSubMenuResponse();
+            else if (rpc instanceof AddCommand) response = new AddCommandResponse();
+            else response = new SubscribeButtonResponse();
+            int id = rpc.getCorrelationID();
+            // 每步插入一个错号成功响应和一个重复响应，均不得提前放行。
+            response.setSuccess(true);
+            rpc.getOnRPCResponseListener().onResponse(id + 1, response);
+            response.setSuccess(!reject || !denied);
+            rpc.getOnRPCResponseListener().onResponse(id, response);
+            rpc.getOnRPCResponseListener().onResponse(id, response);
+        }, mismatches::add);
         try (Initialization plan = new Initialization(new MenuFeature("1.0", 1), profile, keys,
                 (rpc, ticket) -> {
                     if (!ticket.claim()) return;
-                    sent.add(rpc);
-                    boolean denied = rpc instanceof CreateInteractionChoiceSet ||
-                            (rpc instanceof AddSubMenu && ((AddSubMenu) rpc).getMenuID() == CommandRouter.MENU_MUSIC);
-                    ticket.finish(!reject || !denied);
+                    rpc.setCorrelationID(sent.size() + 1);
+                    try {
+                        transport.send(rpc, response -> ticket.finish(Boolean.TRUE.equals(response.getSuccess())));
+                    } catch (Exception error) {
+                        ticket.finish(false);
+                    }
                 }, (name, result) -> {
                     if (name.contains(" corr=")) {
                         failed.add(name);
@@ -44,6 +66,7 @@ public class InitializationTest {
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(!reject, plan.choicesReady());
             assertEquals(7, groups.size());
+            assertEquals(sent.size(), mismatches.size());
             assertEquals(reject ? 2 : 0, failed.size());
             if (reject) assertTrue(failed.get(1).contains("menuID=" + CommandRouter.MENU_MUSIC));
             assertEquals(reject ? 2 : 0, Collections.frequency(new ArrayList<>(groups.values()), RpcDispatcher.Result.FAILED));
