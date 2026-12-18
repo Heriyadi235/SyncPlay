@@ -21,8 +21,7 @@ import com.smartdevicelink.proxy.RPCResponse;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.*;
 import com.xigaigai.syncglance.sdl.sdk.SdlConnection;
-import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
-import com.xigaigai.syncglance.sdl.sdk.Sdl58Events;
+import com.xigaigai.syncglance.sdl.sdk.SdlSdk;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
 import com.xigaigai.syncglance.sdl.feature.Initialization;
@@ -108,6 +107,7 @@ public class SdlService extends Service {
 
     private static SdlService instance;
     /** 5.x 的连接入口（4.x 的 SdlProxyALM 已被上游移除） */
+    private final SdlSdk sdk = SdlSdk.defaultSdk();
     private volatile SdlConnection sdlManager;
     /** 我们自己主动 dispose 时为 true，避免 onDestroy 回调里重复收尾 */
     private volatile boolean disposing = false;
@@ -145,9 +145,10 @@ public class SdlService extends Service {
 
     public String startDiagnostic(String screen) {
         if (testing()) return "测试正在运行";
-        if (sdlManager == null || !lifecycle.canSendRpc()
+        SdlConnection connection = sdlManager;
+        if (connection == null || !lifecycle.canSendRpc()
                 || lifecycle.getContext() != SystemContext.SYSCTXT_MAIN) return "请先进入车机应用主画面";
-        RegisterAppInterfaceResponse rai = sdlManager.getRegisterAppInterfaceResponse();
+        RegisterAppInterfaceResponse rai = connection.getRegisterAppInterfaceResponse();
         String info = "注册信息不可用";
         if (rai != null) {
             DisplayCapabilities dc = rai.getDisplayCapabilities();
@@ -664,32 +665,10 @@ public class SdlService extends Service {
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
             java.util.function.BooleanSupplier currentSession = () ->
                     gen == generation && !disposing && registration == session && session.trace.active();
-            Sdl58Events events = new Sdl58Events(currentSession);
-            events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
-            events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
-            events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
-            events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
-            events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
-            events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange((OnPermissionsChange) n));
-
-            events.on(FunctionID.ON_APP_INTERFACE_UNREGISTERED, n -> {
-                session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
-                Log2.i(TAG, "注销原因 gen=" + gen + " " + session.exitReason());
-            });
-            events.on(FunctionID.ON_HASH_CHANGE, n -> {
-                session.hashChanged(!android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()));
-                Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值=" + session.hashSeen());
-            });
-            events.on(FunctionID.ON_LANGUAGE_CHANGE, n -> {
-                OnLanguageChange change = (OnLanguageChange) n;
-                session.languageChanged(java.util.Objects.toString(change.getLanguage(), null),
-                        java.util.Objects.toString(change.getHmiDisplayLanguage(), null));
-                Log2.i(TAG, "车机语言变化 gen=" + gen + " " + session.language() + "/" + session.displayLanguage());
-            });
-
-            sdlManager = Sdl58Connection.create(this, APP_ID, APP_NAME, SHORT_APP_NAME,
-                    RESUME_HASH, VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME), newManagerListener(session),
-                    currentSession, events,
+            SdlSdk.Identity identity = new SdlSdk.Identity(APP_ID, APP_NAME, SHORT_APP_NAME,
+                    RESUME_HASH, VoiceCommandTable.SPOKEN_NAME);
+            sdlManager = sdk.create(this, identity, newManagerListener(session), currentSession,
+                    events -> registerNotifications(events, session),
                     name -> Log2.w(TAG, "忽略响应编号不符 " + name));
             lifecycle.onProxyCreated();
             // 把发送通道挂到 SyncPlayCore（渲染器与数据采集都在那边）
@@ -1189,16 +1168,17 @@ public class SdlService extends Service {
      *
      * 分析屏幕行为时这是最权威的依据。
      */
-    private void dumpRaiResponse() {
-        if (sdlManager == null) return;
+    private void dumpRaiResponse(RegistrationSession owner) {
+        SdlConnection connection = sdlManager;
+        if (connection == null || owner == null || owner != registration) return;
         try {
-            RegisterAppInterfaceResponse rai = sdlManager.getRegisterAppInterfaceResponse();
+            RegisterAppInterfaceResponse rai = connection.getRegisterAppInterfaceResponse();
             if (rai == null) {
                 Log2.w(TAG, "RegisterAppInterfaceResponse 为空");
                 return;
             }
             Log2.rawMsg("←RAI", rai);
-            registration.registered(String.valueOf(rai.getResultCode()),
+            owner.registered(String.valueOf(rai.getResultCode()),
                     java.util.Objects.toString(rai.getLanguage(), null),
                     java.util.Objects.toString(rai.getHmiDisplayLanguage(), null), SdlProfiles.headUnit(rai));
 
@@ -1310,7 +1290,7 @@ public class SdlService extends Service {
             return;
         }
         // dump 车机能力清单（只在第一次）
-        dumpRaiResponse();
+        dumpRaiResponse(registration);
 
         startInitialization();
         if (initialization != null) lifecycle.markInitialized();
@@ -1390,15 +1370,40 @@ public class SdlService extends Service {
         Log2.i(TAG, "OnDriverDistraction " + n.getState());
     }
 
-    private void onPermissionsChange(OnPermissionsChange n) {
+    private void onPermissionsChange(RegistrationSession owner, OnPermissionsChange n) {
         Log2.rawMsg("←", n);
         try {
             PermissionProfile next = SdlProfiles.permissions(n);
-            registration.permissionsChanged(next);
+            owner.permissionsChanged(next);
             Log2.i(TAG, "OnPermissionsChange " + next.size() + " 项");
         } catch (RuntimeException e) {
             Log2.w(TAG, "权限报文无法解析，保留本会话上次快照");
         }
+    }
+
+    private void registerNotifications(SdlSdk.Notifications events, RegistrationSession session) {
+        long gen = session.generation;
+        events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
+        events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
+        events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
+        events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
+        events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
+        events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange(session, (OnPermissionsChange) n));
+
+        events.on(FunctionID.ON_APP_INTERFACE_UNREGISTERED, n -> {
+            session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
+            Log2.i(TAG, "注销原因 gen=" + gen + " " + session.exitReason());
+        });
+        events.on(FunctionID.ON_HASH_CHANGE, n -> {
+            session.hashChanged(!android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()));
+            Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值=" + session.hashSeen());
+        });
+        events.on(FunctionID.ON_LANGUAGE_CHANGE, n -> {
+            OnLanguageChange change = (OnLanguageChange) n;
+            session.languageChanged(java.util.Objects.toString(change.getLanguage(), null),
+                    java.util.Objects.toString(change.getHmiDisplayLanguage(), null));
+            Log2.i(TAG, "车机语言变化 gen=" + gen + " " + session.language() + "/" + session.displayLanguage());
+        });
     }
 
     private ConnectionListener newManagerListener(RegistrationSession owner) {
@@ -1416,7 +1421,7 @@ public class SdlService extends Service {
                  *   那种情况下 App 内日志里一条车机回执都没有，等于瞎猜。
                  *   放在这里，无论后面能不能到 FULL，车机返回的 RAI 响应都会留在日志里。
                  */
-                dumpRaiResponse();
+                dumpRaiResponse(owner);
             }
 
             @Override public void closed() {

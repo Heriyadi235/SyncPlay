@@ -9,13 +9,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** 在注册前绑定通知，每次回调都复核所属会话。 */
-public final class Sdl58Events {
+final class Sdl58Events implements SdlSdk.Notifications {
     private final BooleanSupplier active;
     private final Map<FunctionID, OnRPCNotificationListener> listeners = new HashMap<>();
 
     public Sdl58Events(BooleanSupplier active) { this.active = active; }
 
-    public void on(FunctionID id, Consumer<RPCNotification> handler) {
+    @Override public void on(FunctionID id, Consumer<RPCNotification> handler) {
         if (listeners.containsKey(id)) throw new IllegalArgumentException("重复通知 " + id);
         listeners.put(id, new OnRPCNotificationListener() {
             @Override public void onNotified(RPCNotification event) {
