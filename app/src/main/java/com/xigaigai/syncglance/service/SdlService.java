@@ -25,6 +25,7 @@ import com.xigaigai.syncglance.sdl.sdk.SdlSdk;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
 import com.xigaigai.syncglance.sdl.feature.Initialization;
+import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import com.xigaigai.syncglance.sdl.feature.MenuFeature;
 import com.xigaigai.syncglance.sdl.feature.CountdownFeature;
 import com.xigaigai.syncglance.sdl.feature.VoiceFeature;
@@ -808,7 +809,34 @@ public class SdlService extends Service {
             finish(onDone);
             return;
         }
-        SessionTrace.Request attempt = current.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
+        transmit(session, manager, req, onDone, result, test);
+    }
+
+    /** 权限更新、焦点变化与领取同一把锁。SDK 调用在锁外，避免等待回调时阻塞状态更新。 */
+    private void sendInitialization(RegistrationSession owner, RPCRequest request, RpcDispatcher.Ticket ticket) {
+        SdlConnection connection;
+        synchronized (this) {
+            connection = sdlManager;
+            if (connection == null || owner != registration || !owner.live() || initialization == null) return;
+            if (!lifecycle.canSendRpc() || owner.state() != RegistrationSession.State.FULL) {
+                initialization.pause();
+                return;
+            }
+            // 注册表已在权限变化时更新整组依赖。领取时再核对当前请求。
+            if (!owner.permissions().permits(request.getFunctionName(), true)) {
+                initialization.permissionsChanged(owner.permissions());
+                return;
+            }
+            if (!ticket.claim()) return;
+            request.setCorrelationID(nextCorr());
+        }
+        transmit(owner, connection, request, null, response ->
+                ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
+    }
+
+    private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
+                          java.util.function.Consumer<RPCResponse> result, boolean test) {
+        SessionTrace.Request attempt = session.trace.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
         if (attempt == null) {
             if (result != null) result.accept(null);
             finish(onDone);
@@ -1039,20 +1067,8 @@ public class SdlService extends Service {
         doSetGlobalProperties();
         MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this));
         initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
-                (request, ticket) -> main.post(() -> {
-                    Initialization current = initialization;
-                    if (current == null || registration != owner || !owner.live()) return;
-                    if (!lifecycle.canSendRpc()) {
-                        current.pause();
-                        // HMI 通知与主线程交错时，避免漏掉刚到的 FULL。
-                        if (lifecycle.canSendRpc()) current.resume();
-                        return;
-                    }
-                    if (!ticket.claim()) return;
-                    request.setCorrelationID(nextCorr());
-                    sendRpcInternal(request, null, response ->
-                            ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())));
-                }), (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
+                (request, ticket) -> main.post(() -> sendInitialization(owner, request, ticket)),
+                (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
                         + (SystemClock.elapsedRealtime() - start) + "ms"));
         initialization.permissionsChanged(owner.permissions());
         Log2.i(TAG, "首次加载资源 " + initialization.summary());
@@ -1131,10 +1147,14 @@ public class SdlService extends Service {
         // 收到任何 HMI 报文 = 传输层真的通了；重置秒失败计数（连接不是"秒失败"）
         everGotHmiStatus = true;
         fastFailRetryCount = 0;
-        SyncLifecycle.State prev = lifecycle.onHmiStatus(
-                n.getHmiLevel(), n.getFirstRun(),
-                n.getSystemContext(), n.getAudioStreamingState());
-        owner.focus(lifecycle.canSendRpc(), SystemClock.elapsedRealtime());
+        SyncLifecycle.State prev;
+        synchronized (this) {
+            if (owner != registration || !owner.live()) return;
+            prev = lifecycle.onHmiStatus(n.getHmiLevel(), n.getFirstRun(),
+                    n.getSystemContext(), n.getAudioStreamingState());
+            owner.focus(lifecycle.canSendRpc(), SystemClock.elapsedRealtime());
+            if (!lifecycle.canSendRpc() && initialization != null) initialization.pause();
+        }
         if (testing()) {
             diagnostic.hmi();
             if (!lifecycle.canSendRpc()) stopDiagnostic("离开 FULL");
@@ -1277,6 +1297,7 @@ public class SdlService extends Service {
      * 重连必须重建。
      */
     private void initializeForConnection() {
+        if (!lifecycle.canSendRpc()) return;
         if (lifecycle.isInitialized()) {
             /*
              * 本次连接已经创建初始化计划（可能还有待发项），但那只是"连接层"的初始化。
@@ -1289,10 +1310,10 @@ public class SdlService extends Service {
              *   以前这里只是 markDirty("reFULL")，结果就是：
              *   导航中切走再切回来 → 到达时刻一直不显示（用户 2026-11-21 报告）。
              */
-            Initialization current = initialization;
-            if (current != null) {
-                Log2.i(TAG, "恢复前资源 " + current.summary());
-                current.resume();
+            synchronized (this) {
+                if (!lifecycle.canSendRpc() || initialization == null) return;
+                Log2.i(TAG, "恢复前资源 " + initialization.summary());
+                initialization.resume();
             }
             Log2.i(TAG, "回到 FULL，重推时钟");
             renderer.markDirty("reFULL");
@@ -1316,8 +1337,6 @@ public class SdlService extends Service {
      */
     private void onLostFocus() {
         com.xigaigai.syncglance.core.SyncPlayCore.get().endClockSession();
-        Initialization current = initialization;
-        if (current != null && !lifecycle.canSendRpc()) current.pause();
         // 清掉显示缓存，回到 FULL 时强制重绘
         renderer.onDisconnected();
         // 计时器状态在本地保留 —— 车机侧的表会被 HMI 掉级终止，
