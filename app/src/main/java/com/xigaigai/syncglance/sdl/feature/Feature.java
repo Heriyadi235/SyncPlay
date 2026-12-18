@@ -19,4 +19,10 @@ public interface Feature {
     }
 
     void register(Plan plan);
+
+    /** 回调由注册表串行调用，只做本地状态维护，不等待 RPC。 */
+    default void onActivate() {}
+    default void onPause() {}
+    default void onResume() {}
+    default void onRelease() {}
 }

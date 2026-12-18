@@ -12,13 +12,12 @@ import java.util.function.BiConsumer;
 
 /** 每次注册只构造一次。失焦保留进度，断开废弃整组状态。 */
 public final class Initialization implements AutoCloseable {
-    private final RpcDispatcher<RPCRequest> dispatcher;
     private final FeatureRegistry registry;
 
     public Initialization(MenuFeature menu, HeadUnitProfile profile, ButtonName[] keys,
                           RpcDispatcher.Sender<RPCRequest> sender,
                           BiConsumer<String, RpcDispatcher.Result> report) {
-        dispatcher = new RpcDispatcher<>(3000, sender,
+        RpcDispatcher<RPCRequest> dispatcher = new RpcDispatcher<>(3000, sender,
                 (rpc, result) -> report.accept(resource(rpc), result));
         registry = new FeatureRegistry(dispatcher, report,
                 new CountdownFeature(),
@@ -35,7 +34,7 @@ public final class Initialization implements AutoCloseable {
     }
 
     public boolean choicesReady() { return registry.ready(Feature.Resource.CHOICES); }
-    public void resume() { dispatcher.resume(); }
-    public void pause() { dispatcher.pause(); }
-    @Override public void close() { dispatcher.close(); }
+    public void resume() { registry.resume(); }
+    public void pause() { registry.pause(); }
+    @Override public void close() { registry.close(); }
 }
