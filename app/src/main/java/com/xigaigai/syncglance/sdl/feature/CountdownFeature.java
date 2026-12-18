@@ -8,6 +8,13 @@ import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import static com.xigaigai.syncglance.sdl.feature.VoiceFeature.tts;
 
 public final class CountdownFeature implements Feature {
+    @Override public boolean acceptUnknownPermissions() { return true; }
+
+    @Override public boolean dependenciesAllowed(Resource key,
+            com.xigaigai.syncglance.sdl.PermissionProfile profile) {
+        return profile.permits("PerformInteraction", acceptUnknownPermissions());
+    }
+
     @Override public void register(Plan plan) {
         plan.add(Resource.CHOICES, RpcDispatcher.Priority.INITIALIZATION,
                 Collections.singletonList(choices()), false);

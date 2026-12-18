@@ -3,6 +3,7 @@ package com.xigaigai.syncglance.sdl.feature;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import java.util.List;
+import com.xigaigai.syncglance.sdl.PermissionProfile;
 
 /** 功能声明初始化资源，不持有管理器，也不直接向车机发送。 */
 @FunctionalInterface
@@ -19,6 +20,13 @@ public interface Feature {
     }
 
     void register(Plan plan);
+
+    /** 新功能默认需要明确授权。既有车机未下发完整权限时，由已有功能显式选择兼容模式。 */
+    default boolean acceptUnknownPermissions() { return false; }
+
+    /** 在请求自身权限之外，还可要求交互或具体参数权限。 */
+    default boolean dependenciesAllowed(Resource key, PermissionProfile profile) { return true; }
+    default void onAvailabilityChanged(Resource key, boolean enabled) {}
 
     /** 回调由注册表串行调用，只做本地状态维护，不等待 RPC。 */
     default void onActivate() {}

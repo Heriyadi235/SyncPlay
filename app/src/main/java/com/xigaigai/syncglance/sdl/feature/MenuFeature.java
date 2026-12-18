@@ -11,6 +11,8 @@ import java.util.Vector;
 
 /** 构造同一父菜单下的有序请求，发送和响应由会话管理。 */
 public final class MenuFeature implements Feature {
+    @Override public boolean acceptUnknownPermissions() { return true; }
+
     @Override public void register(Plan plan) {
         parent(plan, Resource.MUSIC, CommandRouter.MENU_MUSIC);
         parent(plan, Resource.NAV, CommandRouter.MENU_NAV);

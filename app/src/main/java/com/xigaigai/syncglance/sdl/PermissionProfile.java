@@ -48,5 +48,10 @@ public final class PermissionProfile {
         return rule == null ? Decision.UNKNOWN : rule.check(level, required);
     }
 
+    public boolean permits(String rpc, boolean allowUnknown, String... required) {
+        Decision decision = check(rpc, "FULL", required);
+        return decision == Decision.ALLOWED || (allowUnknown && decision == Decision.UNKNOWN);
+    }
+
     public int size() { return rules.size(); }
 }

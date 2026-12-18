@@ -1051,6 +1051,7 @@ public class SdlService extends Service {
                             ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())));
                 }), (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
                         + (SystemClock.elapsedRealtime() - start) + "ms"));
+        initialization.permissionsChanged(owner.permissions());
         if (lifecycle.canSendRpc()) initialization.resume();
     }
 
@@ -1374,7 +1375,11 @@ public class SdlService extends Service {
         Log2.rawMsg("←", n);
         try {
             PermissionProfile next = SdlProfiles.permissions(n);
-            owner.permissionsChanged(next);
+            synchronized (this) {
+                if (owner != registration || !owner.trace.active()) return;
+                owner.permissionsChanged(next);
+                if (initialization != null) initialization.permissionsChanged(next);
+            }
             Log2.i(TAG, "OnPermissionsChange " + next.size() + " 项");
         } catch (RuntimeException e) {
             Log2.w(TAG, "权限报文无法解析，保留本会话上次快照");

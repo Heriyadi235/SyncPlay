@@ -7,6 +7,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 /** 每个注册会话一个调度器。初始暂停，所有发送适配器必须异步返回。 */
 public final class RpcDispatcher<T> implements AutoCloseable {
@@ -50,11 +51,13 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         final List<T> steps;
         final boolean requiresFirst;
         final Consumer<Result> done;
+        final BooleanSupplier enabled;
         long order = sequence++;
         int index;
         Result result = Result.SUCCESS;
 
-        Group(Priority priority, List<T> steps, boolean requiresFirst, Consumer<Result> done) {
+        Group(Priority priority, List<T> steps, boolean requiresFirst, BooleanSupplier enabled, Consumer<Result> done) {
+            this.enabled = enabled;
             this.priority = priority;
             this.steps = new ArrayList<>(steps);
             this.requiresFirst = requiresFirst;
@@ -64,9 +67,23 @@ public final class RpcDispatcher<T> implements AutoCloseable {
 
     public synchronized void submit(Priority priority, List<T> steps, boolean requiresFirst,
                                     Consumer<Result> done) {
+        submit(priority, steps, requiresFirst, () -> true, done);
+    }
+
+    public synchronized void submit(Priority priority, List<T> steps, boolean requiresFirst,
+                                    BooleanSupplier enabled, Consumer<Result> done) {
         if (closed) throw new IllegalStateException("调度器已关闭");
         if (steps.isEmpty()) throw new IllegalArgumentException("空请求组");
-        queue.add(new Group(priority, steps, requiresFirst, done));
+        queue.add(new Group(priority, steps, requiresFirst, enabled, done));
+        schedule();
+    }
+
+    /** 撤销未领取的投递，保留队列位置和已发送请求。 */
+    public synchronized void refresh() {
+        if (active != null && !active.claimed && !active.group.enabled.getAsBoolean()) {
+            active.timer.cancel(false);
+            active = null;
+        }
         schedule();
     }
 
@@ -95,7 +112,10 @@ public final class RpcDispatcher<T> implements AutoCloseable {
             // 同级轮换，每八次给最早等待的组一次机会。
             Comparator<Group> age = Comparator.comparingLong(g -> g.order);
             Comparator<Group> rank = Comparator.comparing(g -> g.priority);
-            Group group = java.util.Collections.min(queue, ++turns % 8 == 0 ? age : rank.thenComparing(age));
+            List<Group> eligible = new ArrayList<>();
+            for (Group candidate : queue) if (candidate.enabled.getAsBoolean()) eligible.add(candidate);
+            if (eligible.isEmpty()) return;
+            Group group = java.util.Collections.min(eligible, ++turns % 8 == 0 ? age : rank.thenComparing(age));
             value = group.steps.get(group.index);
             active = attempt = new Attempt(group);
             attempt.timer = worker.schedule(() -> complete(attempt, Result.TIMEOUT), timeoutMs, TimeUnit.MILLISECONDS);
@@ -116,6 +136,10 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         public boolean claim() {
             synchronized (RpcDispatcher.this) {
                 if (active != this || claimed) return false;
+                if (!group.enabled.getAsBoolean()) {
+                    refresh();
+                    return false;
+                }
                 claimed = true;
                 return true;
             }

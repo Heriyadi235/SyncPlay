@@ -33,6 +33,10 @@ public final class Initialization implements AutoCloseable {
         return rpc.getFunctionName() + id + " corr=" + rpc.getCorrelationID();
     }
 
+    public void permissionsChanged(com.xigaigai.syncglance.sdl.PermissionProfile permissions) {
+        registry.permissionsChanged(permissions);
+    }
+
     public boolean choicesReady() { return registry.ready(Feature.Resource.CHOICES); }
     public void resume() { registry.resume(); }
     public void pause() { registry.pause(); }

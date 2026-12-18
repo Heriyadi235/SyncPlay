@@ -18,6 +18,8 @@ public final class ButtonFeature implements Feature {
         this.keys = keys.clone();
     }
 
+    @Override public boolean acceptUnknownPermissions() { return true; }
+
     @Override public void register(Plan plan) {
         plan.add(Resource.BUTTONS, com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.INITIALIZATION,
                 subscriptions(profile, keys), false);

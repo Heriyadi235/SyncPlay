@@ -1,6 +1,7 @@
 package com.xigaigai.syncglance.sdl.feature;
 
 import com.smartdevicelink.proxy.RPCRequest;
+import com.xigaigai.syncglance.sdl.PermissionProfile;
 import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import java.util.*;
 import java.util.function.BiConsumer;
@@ -9,6 +10,26 @@ import java.util.function.BiConsumer;
 public final class FeatureRegistry {
     public enum Stage { PREPARED, ACTIVE, PAUSED, CLOSED }
 
+    private static final class Gate {
+        final Feature owner;
+        final Set<String> functions = new HashSet<>();
+        volatile boolean enabled;
+        Boolean announced;
+
+        Gate(Feature owner, List<RPCRequest> requests) {
+            this.owner = owner;
+            for (RPCRequest request : requests) functions.add(request.getFunctionName());
+        }
+
+        boolean allowed(Feature.Resource key, PermissionProfile profile) {
+            for (String rpc : functions) {
+                if (!profile.permits(rpc, owner.acceptUnknownPermissions())) return false;
+            }
+            return owner.dependenciesAllowed(key, profile);
+        }
+    }
+
+    private final Map<Feature.Resource, Gate> gates = new EnumMap<>(Feature.Resource.class);
     private final List<Feature> features;
     private final RpcDispatcher<RPCRequest> dispatcher;
     private volatile Stage stage = Stage.PREPARED;
@@ -19,18 +40,39 @@ public final class FeatureRegistry {
         this.features = Arrays.asList(features.clone());
         this.dispatcher = dispatcher;
         List<Runnable> submissions = new ArrayList<>();
-        Set<Feature.Resource> registered = EnumSet.noneOf(Feature.Resource.class);
-        Feature.Plan plan = (key, priority, requests, requiresFirst) -> {
-            if (!registered.add(key)) throw new IllegalArgumentException("重复资源 " + key);
+        for (Feature feature : features) feature.register((key, priority, requests, requiresFirst) -> {
+            if (gates.containsKey(key)) throw new IllegalArgumentException("重复资源 " + key);
+            Gate gate = new Gate(feature, requests);
+            gates.put(key, gate);
             if (requests.isEmpty()) return;
             List<RPCRequest> snapshot = new ArrayList<>(requests);
-            submissions.add(() -> dispatcher.submit(priority, snapshot, requiresFirst, result -> {
+            submissions.add(() -> dispatcher.submit(priority, snapshot, requiresFirst, () -> gate.enabled, result -> {
                 synchronized (completed) { completed.put(key, result); }
                 report.accept(key.label, result);
             }));
-        };
-        for (Feature feature : features) feature.register(plan);
+        });
+        permissionsChanged(PermissionProfile.UNKNOWN);
         for (Runnable submit : submissions) submit.run();
+    }
+
+    public synchronized void permissionsChanged(PermissionProfile profile) {
+        if (stage == Stage.CLOSED) return;
+        for (Map.Entry<Feature.Resource, Gate> entry : gates.entrySet()) {
+            Gate gate = entry.getValue();
+            gate.enabled = gate.allowed(entry.getKey(), profile);
+        }
+        dispatcher.refresh();
+        if (stage == Stage.ACTIVE) announce();
+    }
+
+    private void announce() {
+        for (Map.Entry<Feature.Resource, Gate> entry : gates.entrySet()) {
+            Gate gate = entry.getValue();
+            if (!Boolean.valueOf(gate.enabled).equals(gate.announced)) {
+                gate.announced = gate.enabled;
+                gate.owner.onAvailabilityChanged(entry.getKey(), gate.enabled);
+            }
+        }
     }
 
     public Stage stage() { return stage; }
@@ -43,6 +85,7 @@ public final class FeatureRegistry {
             if (first) feature.onActivate();
             else feature.onResume();
         }
+        announce();
         dispatcher.resume();
     }
 
@@ -62,7 +105,8 @@ public final class FeatureRegistry {
     }
 
     public boolean ready(Feature.Resource key) {
-        if (stage != Stage.ACTIVE) return false;
+        Gate gate = gates.get(key);
+        if (stage != Stage.ACTIVE || gate == null || !gate.enabled) return false;
         synchronized (completed) { return completed.get(key) == RpcDispatcher.Result.SUCCESS; }
     }
 }
