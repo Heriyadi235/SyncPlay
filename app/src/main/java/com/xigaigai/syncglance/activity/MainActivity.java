@@ -61,6 +61,7 @@ public class MainActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     // 状态卡片控件
+    private boolean details;
     private View dotConn;
     private TextView tvConnState;
     private TextView tvConnDetail;
@@ -79,12 +80,18 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
+        details = getIntent().getBooleanExtra("vehicleDetails", false);
+        setContentView(details ? R.layout.activity_vehicle_details : R.layout.activity_main);
         Log2.init(this);
 
-        bindViews();
-        applyBackground();
-        wireActions();
+        if (!details) {
+            bindHome();
+        } else {
+            bindViews();
+            applyBackground();
+            wireActions();
+            return;
+        }
         requestRuntimePermissions();
 
         /*
@@ -100,6 +107,66 @@ public class MainActivity extends AppCompatActivity {
         if (!com.xigaigai.syncglance.receiver.SdlReceiver.pokeIfBluetoothConnected(this)) {
             Log2.w(TAG, "探测已连接车机失败（不影响后续 ACL_CONNECTED 链路）");
         }
+    }
+
+    private void bindHome() {
+        getWindow().setStatusBarColor(Color.rgb(0, 79, 136));
+        new VehiclePhoto(this);
+        tvTimerValue = findViewById(R.id.tvTimerValue);
+        tvTimerHint = findViewById(R.id.tvTimerHint);
+        cardTimer = findViewById(R.id.cardTimer);
+        cardTimer.setOnClickListener(v -> cycleTimer());
+        cardTimer.setOnLongClickListener(v -> { showCountdownDialog(); return true; });
+        findViewById(R.id.details).setOnClickListener(v -> startActivity(
+                new Intent(this, MainActivity.class).putExtra("vehicleDetails", true)));
+        findViewById(R.id.btnGoHome).setOnClickListener(v -> navigateTo("home", "回家"));
+        findViewById(R.id.btnGoWork).setOnClickListener(v -> navigateTo("work", "去公司"));
+        View.OnClickListener music = v -> {
+            NowPlaying song = SyncPlayCore.get().song();
+            if (song == null || !song.hasData()) NeteaseControl.startPlayback(this);
+            else NeteaseControl.toggle(this);
+        };
+        findViewById(R.id.playCard).setOnClickListener(music);
+        findViewById(R.id.playToggle).setOnClickListener(music);
+    }
+
+    private void bubble(int id, String value, boolean active) {
+        TextView view = findViewById(id);
+        view.setText(value);
+        view.setTextColor(active ? 0xff87f6c8 : 0xffb8e6ff);
+    }
+
+    private void refreshHome() {
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int hour = now.get(java.util.Calendar.HOUR_OF_DAY);
+        ((TextView) findViewById(R.id.greeting)).setText(hour < 5 ? "夜深了" :
+                hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好");
+        ((TextView) findViewById(R.id.today)).setText(
+                new java.text.SimpleDateFormat("M月d日  EEEE", java.util.Locale.CHINA).format(now.getTime()));
+        SyncPlayCore core = SyncPlayCore.get();
+        NowPlaying song = core.song();
+        boolean hasSong = song != null && song.hasData();
+        boolean playing = hasSong && song.playing;
+        bubble(R.id.musicBubble, playing ? "播放中" : hasSong ? "已暂停" : "未播放", playing);
+        ((TextView) findViewById(R.id.trackTitle)).setText(hasSong ? emptyToDash(song.title) : "未在播放");
+        ((TextView) findViewById(R.id.playToggle)).setText(playing ? "暂停" : "播放");
+        Navigation nav = core.renderer().getNavigation();
+        boolean guiding = nav != null && nav.hasData();
+        boolean map = AmapLinkClient.get(this).isConnected();
+        bubble(R.id.navBubble, guiding ? "导航中" : map ? "已连接" : "未连接", guiding || map);
+        String state = "未连接";
+        if (core.lifecycle() != null) {
+            switch (core.lifecycle().getState()) {
+                case CONNECTING: state = "连接中"; break;
+                case NONE: state = "待激活"; break;
+                case BACKGROUND: state = "后台"; break;
+                case LIMITED: state = "受限"; break;
+                case FULL: state = "已连接"; break;
+                default: break;
+            }
+        }
+        bubble(R.id.linkBubble, state, core.lifecycle() != null && core.lifecycle().canSendRpc());
+        refreshTimerCard();
     }
 
     private void bindViews() {
@@ -185,7 +252,10 @@ public class MainActivity extends AppCompatActivity {
 
     private void wireActions() {
         // ---- 齿轮 → 设置 ----
-        findViewById(R.id.btnSettings).setOnClickListener(v ->
+        findViewById(R.id.backHome).setOnClickListener(v -> finish());
+        findViewById(R.id.performance).setOnClickListener(v ->
+                startActivity(new Intent(this, RpcPerformanceActivity.class)));
+        findViewById(R.id.openSettings).setOnClickListener(v ->
                 startActivity(new Intent(this, SettingsActivity.class)));
 
         // ---- 媒体卡：点卡片任意处也能切播放暂停 ----
@@ -222,7 +292,7 @@ public class MainActivity extends AppCompatActivity {
     // ---------------- 状态刷新 ----------------
 
     /** 主界面状态刷新间隔 */
-    private static final long STATE_TICK_MS = 2000;
+    private static final long STATE_TICK_MS = 1000;
 
     private final Runnable stateTicker = new Runnable() {
         @Override
@@ -240,6 +310,7 @@ public class MainActivity extends AppCompatActivity {
      *   服务退出（没连车机时 SDL 5.x 会这样）也照样能看到手机侧状态。
      */
     private void refreshState() {
+        if (!details) { refreshHome(); return; }
         refreshConnCard();
         refreshMediaCard();
         refreshNavCard();
@@ -571,7 +642,7 @@ public class MainActivity extends AppCompatActivity {
          *   于是新选的图根本不显示。这是实测踩到的坑：
          *   日志里「自定义背景已保存」有了，文件也写了 378KB，界面却还是旧的。
          */
-        applyBackground();
+        if (details) applyBackground();
 
         refreshState();
         // 只在页面可见时刷新状态；onPause 会停掉
