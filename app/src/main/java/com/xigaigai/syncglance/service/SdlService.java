@@ -32,6 +32,8 @@ import com.xigaigai.syncglance.lyric.LyricManager;import com.xigaigai.syncglance
 import com.xigaigai.syncglance.model.NowPlaying;
 import com.xigaigai.syncglance.receiver.SdlRouterService;
 import com.xigaigai.syncglance.util.Log2;
+import com.xigaigai.syncglance.sdl.SessionTrace;
+import android.os.SystemClock;
 
 import java.util.Vector;
 
@@ -105,7 +107,15 @@ public class SdlService extends Service {
     private volatile boolean disposing = false;
     /** 连接代际：每次 startProxy 自增，用来忽略旧连接对象迟到的回调 */
     private volatile long generation = 0;
-    private int corrId = 1;
+    private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
+    private volatile SessionTrace trace;
+
+    private void closeTrace() {
+        SessionTrace current = trace;
+        if (current == null) return;
+        String summary = current.close(SystemClock.elapsedRealtime());
+        if (summary != null) Log2.i(TAG, summary);
+    }
 
     private final Handler main = new Handler(Looper.getMainLooper());
     /** 渲染器与生命周期都来自 SyncPlayCore（应用级），这里只是引用 */
@@ -185,7 +195,7 @@ public class SdlService extends Service {
         if (np == null || !np.hasData()) return null;
         return np.toString();
     }
-    public int nextCorr() { return corrId++; }
+    public int nextCorr() { return corrId.getAndIncrement(); }
 
     /** 兼容旧调用：是否 FULL */
     public boolean isHmiFull() { return lifecycle.canSendRpc(); }
@@ -450,6 +460,7 @@ public class SdlService extends Service {
 
     @Override
     public void onDestroy() {
+        closeTrace();
         stopDiagnostic("服务停止");
         Log2.i(TAG, "服务销毁");
         unregisterRouterWatcher();
@@ -635,16 +646,30 @@ public class SdlService extends Service {
             final long gen = ++generation;      // 本次连接的代际，旧 connection 的回调会被它过滤掉
             proxyStartedAt = android.os.SystemClock.elapsedRealtime();   // 诊断用，见 handleConnectionClosed
 
+            trace = new SessionTrace(gen, proxyStartedAt);
+            everGotHmiStatus = false;
+            Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
             Vector<AppHMIType> appTypes = new Vector<>();
             appTypes.add(AppHMIType.MEDIA);
 
             java.util.Map<FunctionID, OnRPCNotificationListener> listeners = new java.util.HashMap<>();
-            listeners.put(FunctionID.ON_HMI_STATUS, notified(n -> onHmiStatus((OnHMIStatus) n)));
-            listeners.put(FunctionID.ON_COMMAND, notified(n -> onCommand((OnCommand) n)));
-            listeners.put(FunctionID.ON_BUTTON_PRESS, notified(n -> onButtonPress((OnButtonPress) n)));
-            listeners.put(FunctionID.ON_BUTTON_EVENT, notified(n -> onButtonEvent((OnButtonEvent) n)));
-            listeners.put(FunctionID.ON_DRIVER_DISTRACTION, notified(n -> onDriverDistraction((OnDriverDistraction) n)));
-            listeners.put(FunctionID.ON_PERMISSIONS_CHANGE, notified(n -> onPermissionsChange((OnPermissionsChange) n)));
+            listeners.put(FunctionID.ON_HMI_STATUS, notified(gen, n -> onHmiStatus((OnHMIStatus) n)));
+            listeners.put(FunctionID.ON_COMMAND, notified(gen, n -> onCommand((OnCommand) n)));
+            listeners.put(FunctionID.ON_BUTTON_PRESS, notified(gen, n -> onButtonPress((OnButtonPress) n)));
+            listeners.put(FunctionID.ON_BUTTON_EVENT, notified(gen, n -> onButtonEvent((OnButtonEvent) n)));
+            listeners.put(FunctionID.ON_DRIVER_DISTRACTION, notified(gen, n -> onDriverDistraction((OnDriverDistraction) n)));
+            listeners.put(FunctionID.ON_PERMISSIONS_CHANGE, notified(gen, n -> onPermissionsChange((OnPermissionsChange) n)));
+
+            listeners.put(FunctionID.ON_APP_INTERFACE_UNREGISTERED, notified(gen, n ->
+                    Log2.i(TAG, "注销原因 gen=" + gen + " " + ((OnAppInterfaceUnregistered) n).getReason())));
+            listeners.put(FunctionID.ON_HASH_CHANGE, notified(gen, n ->
+                    Log2.i(TAG, "恢复哈希变化 gen=" + gen + " 有值="
+                            + !android.text.TextUtils.isEmpty(((OnHashChange) n).getHashID()))));
+            listeners.put(FunctionID.ON_LANGUAGE_CHANGE, notified(gen, n -> {
+                OnLanguageChange change = (OnLanguageChange) n;
+                Log2.i(TAG, "车机语言变化 gen=" + gen + " " + change.getLanguage()
+                        + "/" + change.getHmiDisplayLanguage());
+            }));
 
             SdlManager.Builder builder = new SdlManager.Builder(
                     this, APP_ID, APP_NAME, newManagerListener(gen));
@@ -776,6 +801,7 @@ public class SdlService extends Service {
             sdlManager.start();
             Log2.i(TAG, "SdlManager 启动（" + APP_NAME + " / " + APP_ID + "）");
         } catch (Exception e) {
+            closeTrace();
             Log2.e(TAG, "创建 SdlManager 失败", e);
             sdlManager = null;
             lifecycle.onProxyClosed();
@@ -786,12 +812,12 @@ public class SdlService extends Service {
      * 小工具：5.x 的 {@link OnRPCNotificationListener} 是抽象类不是接口，
      * 不能直接写 lambda，这里包一层。参数用 Consumer 只是为了让调用处保持简洁。
      */
-    private static OnRPCNotificationListener notified(
+    private OnRPCNotificationListener notified(long gen,
             java.util.function.Consumer<RPCNotification> handler) {
         return new OnRPCNotificationListener() {
             @Override
             public void onNotified(RPCNotification notification) {
-                handler.accept(notification);
+                if (gen == generation && !disposing && trace.active()) handler.accept(notification);
             }
         };
     }
@@ -817,6 +843,7 @@ public class SdlService extends Service {
     public void resetProxy() {
         Log2.i(TAG, "重置连接");
         stopDiagnostic("重建连接");
+        closeTrace();
         disposing = true;                 // 告诉 onDestroy()：这是我们主动拆的，别重复收尾
         SdlManager old = sdlManager;
         sdlManager = null;
@@ -875,7 +902,9 @@ public class SdlService extends Service {
 
     private void sendRpcInternal(RPCRequest req, Runnable onDone,
                                  java.util.function.Consumer<RPCResponse> result, boolean test) {
-        if (sdlManager == null) {
+        SessionTrace current = trace;
+        SdlManager manager = sdlManager;
+        if (manager == null || current == null || !current.active()) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
             if (result != null) result.accept(null);
             finish(onDone);
@@ -888,41 +917,45 @@ public class SdlService extends Service {
             finish(onDone);
             return;
         }
-        final java.util.concurrent.atomic.AtomicBoolean fired =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-        final Runnable once = () -> {
-            if (fired.compareAndSet(false, true)) finish(onDone);
+        SessionTrace.Request attempt = current.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
+        if (attempt == null) {
+            if (result != null) result.accept(null);
+            finish(onDone);
+            return;
+        }
+        java.util.function.Consumer<RPCResponse> complete = response -> {
+            boolean success = response != null && Boolean.TRUE.equals(response.getSuccess());
+            if (current != trace || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
+            try {
+                if (response != null) {
+                    Log2.rawMsg("←", response);
+                    if (!success) {
+                        Log2.w(TAG, response.getFunctionName() + " ← " + response.getResultCode()
+                                + (response.getInfo() == null ? "" : " " + response.getInfo()));
+                        if (!test) onClockEndTimeRejected(req, response);
+                    }
+                }
+                if (result != null) result.accept(response);
+            } finally {
+                finish(onDone);
+            }
         };
         try {
-            /*
-             * ★ 5.x 没有全局的"响应回调"了（4.x 是一个巨长的 IProxyListenerALM 接口）。
-             *   这里给每条请求挂一个通用 OnRPCResponseListener：
-             *     · 保住原来的日志能力（看到每条 RPC 的结果码）
-             *     · 同时作为时钟队列的"这一条发完了"信号
-             */
             req.setOnRPCResponseListener(new OnRPCResponseListener() {
-                @Override
-                public void onResponse(int correlationId, RPCResponse response) {
-                    if (response != null) {
-                        Log2.rawMsg("←", response);
-                        if (!response.getSuccess()) {
-                            Log2.w(TAG, response.getFunctionName() + " ← " + response.getResultCode()
-                                    + (response.getInfo() == null ? "" : " " + response.getInfo()));
-                            // 带 endTime 的歌曲正计时被拒 → 关掉该特性并重推（降级）
-                            if (!test) onClockEndTimeRejected(req, response);
-                        }
+                @Override public void onResponse(int correlationId, RPCResponse response) {
+                    if (!java.util.Objects.equals(req.getCorrelationID(), correlationId)) {
+                        Log2.w(TAG, "忽略响应编号不符 " + req.getFunctionName());
+                        return;
                     }
-                    if (result != null) result.accept(response);
-                    once.run();
+                    complete.accept(response);
                 }
             });
-            sdlManager.sendRPC(req);
+            manager.sendRPC(req);
             Log2.i(TAG, "→ " + req.getFunctionName() + " #" + req.getCorrelationID());
             logRawJson("→", req);
         } catch (Exception e) {
             Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
-            if (result != null) result.accept(null);
-            once.run();
+            complete.accept(null);
         }
     }
 
@@ -1197,58 +1230,40 @@ public class SdlService extends Service {
         final int corr = nextCorr();
         rpc.setCorrelationID(corr);
 
-        /*
-         * ★ PerformInteraction 的响应用独立的监听器接：它是唯一一个
-         *   "响应里带着用户选择结果"的 RPC（choiceID / triggerSource）。
-         *
-         *   注意通用路径（sendRpc）挂的那种监听器只记日志，
-         *   不会把 choiceID 交给业务层，所以这里必须单独挂。
-         *
-         *   文档 §6.21.3：交互结束的四种情形 —— 用户选了、超时、
-         *   用户按 PTT/Menu 打断、系统事件（来电等）。
-         *   只有"用户选了"才带 choiceID；其余情况 choiceID 为 null。
-         */
+        // 用户选择不占用批量初始化队列，仍经过统一的响应校验与统计。
         long gen = generation;
-        rpc.setOnRPCResponseListener(new OnRPCResponseListener() {
-            @Override
-            public void onResponse(int correlationId, RPCResponse response) {
-                if (response == null) return;
-                Log2.rawMsg("←", response);
-
-                if (gen != generation || !lifecycle.canSendRpc()) return;
-                if (withScreenHelp && helpRejected(response)) {
-                    Log2.w(TAG, "倒计时屏幕帮助被拒，回退到原选择列表");
-                    performCountdown(fromVoice, false);
-                    return;
-                }
-                if (!(response instanceof PerformInteractionResponse)) {
-                    return;
-                }
-                PerformInteractionResponse r = (PerformInteractionResponse) response;
-                if (!r.getSuccess()) {
-                    Log2.w(TAG, "倒计时选择结束（无选择）: " + r.getResultCode());
-                    return;
-                }
-                Integer choiceId = r.getChoiceID();
-                /*
-                 * ★ 用响应里的 triggerSource 决定要不要反馈，而不是"发起方式"。
-                 *
-                 *   它表示**用户是怎么选时长的**（MENU 按键 / VR 说话），
-                 *   比"命令从哪来"更贴近当下的意图：
-                 *     语音说「倒计时」+ 按键选时长 → 这会儿他在按，别出声
-                 *     语音说「倒计时」+ 语音说时长 → 全程语音，该复述
-                 *
-                 *   实车证据（2026-11-30）：菜单点「开始倒计时」再按键选时长，
-                 *   却照样 Speak + Alert，就是因为这里原来没判来源。
-                 */
-                TriggerSource selectedBy = r.getTriggerSource();
-                Log2.i(TAG, "倒计时选择 ← choiceID=" + choiceId + " 选择方式=" + selectedBy);
-                CommandRouter.handleCountdownChoice(SdlService.this, choiceId, selectedBy);
+        sendRpcInternal(rpc, null, response -> {
+            if (response == null) return;
+            if (gen != generation || !lifecycle.canSendRpc()) return;
+            if (withScreenHelp && helpRejected(response)) {
+                Log2.w(TAG, "倒计时屏幕帮助被拒，回退到原选择列表");
+                performCountdown(fromVoice, false);
+                return;
             }
+            if (!(response instanceof PerformInteractionResponse)) {
+                return;
+            }
+            PerformInteractionResponse r = (PerformInteractionResponse) response;
+            if (!r.getSuccess()) {
+                Log2.w(TAG, "倒计时选择结束（无选择）: " + r.getResultCode());
+                return;
+            }
+            Integer choiceId = r.getChoiceID();
+            /*
+             * ★ 用响应里的 triggerSource 决定要不要反馈，而不是"发起方式"。
+             *
+             *   它表示**用户是怎么选时长的**（MENU 按键 / VR 说话），
+             *   比"命令从哪来"更贴近当下的意图：
+             *     语音说「倒计时」+ 按键选时长 → 这会儿他在按，别出声
+             *     语音说「倒计时」+ 语音说时长 → 全程语音，该复述
+             *
+             *   实车证据（2026-11-30）：菜单点「开始倒计时」再按键选时长，
+             *   却照样 Speak + Alert，就是因为这里原来没判来源。
+             */
+            TriggerSource selectedBy = r.getTriggerSource();
+            Log2.i(TAG, "倒计时选择 ← choiceID=" + choiceId + " 选择方式=" + selectedBy);
+            CommandRouter.handleCountdownChoice(SdlService.this, choiceId, selectedBy);
         });
-
-        sdlManager.sendRPC(rpc);
-        logRawJson("→", rpc);
         Log2.i(TAG, "PerformInteraction（倒计时时长）corr=" + corr);
     }
 
@@ -1590,6 +1605,7 @@ public class SdlService extends Service {
         renderer.onLifecycleChanged();
 
         if (lifecycle.justBecameFull(prev)) {
+            trace.full(SystemClock.elapsedRealtime());
             Log2.i(TAG, "进入 FULL");
             initializeForConnection();
         } else if (lifecycle.justLostFocus(prev)) {
@@ -1840,7 +1856,8 @@ public class SdlService extends Service {
         return new SdlManagerListener() {
             @Override
             public void onStart() {
-                if (gen != generation) return;
+                if (gen != generation || !trace.active()) return;
+                trace.registered(SystemClock.elapsedRealtime());
                 Log2.i(TAG, "RAI 成功，等 HMI");
                 managerStarted = true;
                 updateNotification();
@@ -1878,8 +1895,7 @@ public class SdlService extends Service {
 
             /**
              * 车机回报的语言与请求不符时，5.x 会问我们要不要改注册信息。
-             * 我们硬写 ZH_CN（本车实测就是 ZH-CN），返回 null 表示"不改"，
-             * 让 SDK 走它自己的 ChangeRegistration 流程。
+             * 5.8.0 的 BaseSdlManager 在返回 null 时跳过该次 ChangeRegistration。
              */
             @Override
             public LifecycleConfigurationUpdate managerShouldUpdateLifecycle(Language language, Language hmiLanguage) {
@@ -1910,6 +1926,7 @@ public class SdlService extends Service {
      *   但「断开即退出、靠广播链路重新拉起」这条语义没变。
      */
     private void handleConnectionClosed() {
+        closeTrace();
         stopDiagnostic("连接关闭");
         /*
          * 诊断信息（2026-11-21 加，纯日志）：实车上出现过「onSdlEnabled → 服务创建
