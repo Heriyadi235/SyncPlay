@@ -8,9 +8,7 @@ import com.smartdevicelink.proxy.rpc.SubscribeButton;
 import com.xigaigai.syncglance.sdl.HeadUnitProfile;
 import com.xigaigai.syncglance.sdl.rpc.RpcDispatcher;
 import com.xigaigai.syncglance.service.CommandRouter;
-import java.util.Collections;
 import java.util.function.BiConsumer;
-import static com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.*;
 
 /** 每次注册只构造一次。失焦保留进度，断开废弃整组状态。 */
 public final class Initialization implements AutoCloseable {
@@ -23,8 +21,7 @@ public final class Initialization implements AutoCloseable {
         dispatcher = new RpcDispatcher<>(3000, sender,
                 (rpc, result) -> report.accept(resource(rpc), result));
         registry = new FeatureRegistry(dispatcher, report,
-                plan -> plan.add(Feature.Resource.CHOICES, INITIALIZATION,
-                        Collections.singletonList(MenuFeature.choices()), false),
+                new CountdownFeature(),
                 new ButtonFeature(profile, keys), menu);
     }
 

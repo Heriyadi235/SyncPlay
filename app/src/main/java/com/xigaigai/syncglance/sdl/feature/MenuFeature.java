@@ -71,24 +71,6 @@ public final class MenuFeature implements Feature {
         return c;
     }
 
-    public static CreateInteractionChoiceSet choices() {
-        java.util.Vector<Choice> choices = new java.util.Vector<>();
-        for (com.xigaigai.syncglance.voice.CountdownChoices.Slot s
-                : com.xigaigai.syncglance.voice.CountdownChoices.SLOTS) {
-            Choice ch = new Choice();
-            ch.setChoiceID(s.choiceId);
-            ch.setMenuName(s.label);
-            java.util.Vector<String> vr = new java.util.Vector<>(s.vr);
-            ch.setVrCommands(vr);
-            choices.add(ch);
-        }
-
-        CreateInteractionChoiceSet rpc = new CreateInteractionChoiceSet();
-        rpc.setInteractionChoiceSetID(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
-        rpc.setChoiceSet(choices);
-        return rpc;
-    }
-
     private int addAboutField(int startId, String label, String... values) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         lines.add(label);

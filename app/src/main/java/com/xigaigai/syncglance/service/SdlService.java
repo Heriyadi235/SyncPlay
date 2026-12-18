@@ -29,6 +29,9 @@ import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
 import com.xigaigai.syncglance.sdl.feature.Initialization;
 import com.xigaigai.syncglance.sdl.feature.MenuFeature;
+import com.xigaigai.syncglance.sdl.feature.CountdownFeature;
+import com.xigaigai.syncglance.sdl.feature.VoiceFeature;
+import com.xigaigai.syncglance.sdl.feature.MessageFeature;
 import com.xigaigai.syncglance.util.AppInfo;
 import com.xigaigai.syncglance.display.SyncLifecycle;
 import com.xigaigai.syncglance.lyric.LyricManager;import com.xigaigai.syncglance.model.Navigation;
@@ -763,7 +766,7 @@ public class SdlService extends Service {
              *   结构是 TTSChunk[]（1~100 个），不是 String。
              */
             java.util.Vector<TTSChunk> ttsNames = new java.util.Vector<>();
-            ttsNames.add(tts(VoiceCommandTable.SPOKEN_NAME));
+            ttsNames.add(VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME));
             builder.setTtsName(ttsNames);
 
             builder.setRPCNotificationListeners(listeners);       // 注册前预挂，避免漏掉早期通知
@@ -1047,21 +1050,6 @@ public class SdlService extends Service {
     }
 
     /**
-     * 构造一个 TTSChunk。
-     *
-     * <p>★ 5.8.0 里<b>没有</b> {@code TTSChunkFactory}（那是旧 SyncProxy 时代的工具类），
-     * 必须手工 {@code new} 并显式 setType —— 缺 {@code type} 会被车机判
-     * {@code INVALID_DATA: A mandatory label in the json message is missing: .type}
-     * （官方文档 FAQ 4.2.2.12 专门提到过这个坑）。</p>
-     */
-    private static TTSChunk tts(String text) {
-        TTSChunk c = new TTSChunk();
-        c.setType(SpeechCapabilities.TEXT);
-        c.setText(text);
-        return c;
-    }
-
-    /**
      * 设置帮助提示词与超时提示词（{@code SetGlobalProperties}）。
      *
      * <h3>为什么必须在 AddCommand 之前调用</h3>
@@ -1080,34 +1068,12 @@ public class SdlService extends Service {
         sendGlobalHelp(true);
     }
 
-    private static boolean helpRejected(RPCResponse response) {
-        if (response == null || Boolean.TRUE.equals(response.getSuccess())) return false;
-        Result result = response.getResultCode();
-        return result == Result.INVALID_DATA || result == Result.UNSUPPORTED_RESOURCE
-                || result == Result.REJECTED;
-    }
-
     private void sendGlobalHelp(boolean withScreenHelp) {
-        SetGlobalProperties c = new SetGlobalProperties();
-        java.util.Vector<TTSChunk> help = new java.util.Vector<>();
-        java.util.List<String> examples = VoiceCommandTable.HELP;
-        help.add(tts(VoiceCommandTable.SPOKEN_HELP));
-        c.setHelpPrompt(help);
-        if (withScreenHelp) {
-            Vector<VrHelpItem> items = new Vector<>();
-            for (String example : examples) items.add(new VrHelpItem(example, items.size() + 1));
-            c.setVrHelpTitle("您可以说");
-            c.setVrHelp(items);
-        }
-
-        java.util.Vector<TTSChunk> timeout = new java.util.Vector<>();
-        timeout.add(tts("没听清，请再说一次"));
-        c.setTimeoutPrompt(timeout);
-
+        SetGlobalProperties c = VoiceFeature.help(withScreenHelp);
         c.setCorrelationID(nextCorr());
         long gen = generation;
         sendRpcInternal(c, null, response -> {
-            if (withScreenHelp && gen == generation && lifecycle.canSendRpc() && helpRejected(response)) {
+            if (withScreenHelp && gen == generation && lifecycle.canSendRpc() && VoiceFeature.helpRejected(response)) {
                 Log2.w(TAG, "车机拒绝屏幕帮助，回退到语音提示");
                 sendGlobalHelp(false);
             }
@@ -1165,38 +1131,7 @@ public class SdlService extends Service {
             Log2.w(TAG, "倒计时选择集尚未确认，跳过交互");
             return;
         }
-        PerformInteraction rpc = new PerformInteraction();
-        // 显示在第 1 行（会被「正在聆听」之类的提示覆盖，仅作占位）
-        rpc.setInitialText("选择倒计时");
-
-        java.util.Vector<TTSChunk> prompt = new java.util.Vector<>();
-        prompt.add(tts("请选择倒计时时长"));
-        rpc.setInitialPrompt(prompt);
-
-        rpc.setInteractionMode(fromVoice ? InteractionMode.BOTH : InteractionMode.MANUAL_ONLY);
-        if (withScreenHelp) {
-            Vector<VrHelpItem> items = new Vector<>();
-            for (com.xigaigai.syncglance.voice.CountdownChoices.Slot slot
-                    : com.xigaigai.syncglance.voice.CountdownChoices.SLOTS) {
-                items.add(new VrHelpItem(slot.vr.get(0), items.size() + 1));
-            }
-            rpc.setVrHelp(items);
-        }
-
-        java.util.Vector<Integer> ids = new java.util.Vector<>();
-        ids.add(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
-        rpc.setInteractionChoiceSetIDList(ids);
-
-        java.util.Vector<TTSChunk> help = new java.util.Vector<>();
-        help.add(tts("可选：" + com.xigaigai.syncglance.voice.CountdownChoices.allLabelsSpoken()));
-        rpc.setHelpPrompt(help);
-
-        java.util.Vector<TTSChunk> timeout = new java.util.Vector<>();
-        timeout.add(tts("没听清，请再说一次"));
-        rpc.setTimeoutPrompt(timeout);
-
-        rpc.setTimeout(10000);
-
+        PerformInteraction rpc = CountdownFeature.interaction(fromVoice, withScreenHelp);
         final int corr = nextCorr();
         rpc.setCorrelationID(corr);
 
@@ -1205,7 +1140,7 @@ public class SdlService extends Service {
         sendRpcInternal(rpc, null, response -> {
             if (response == null) return;
             if (gen != generation || !lifecycle.canSendRpc()) return;
-            if (withScreenHelp && helpRejected(response)) {
+            if (withScreenHelp && VoiceFeature.helpRejected(response)) {
                 Log2.w(TAG, "倒计时屏幕帮助被拒，回退到原选择列表");
                 performCountdown(fromVoice, false);
                 return;
@@ -1267,8 +1202,7 @@ public class SdlService extends Service {
 
     /** Speak */
     public void doSpeak(String text) {
-        Speak s = new Speak();
-        s.setTtsChunks(chunks(text));
+        Speak s = MessageFeature.speak(text);
         s.setCorrelationID(nextCorr());
         sendRpc(s);
     }
@@ -1291,22 +1225,13 @@ public class SdlService extends Service {
      * @param text 要显示的文字（长度受 RegisterAppInterface 响应的能力表约束）
      */
     public void doAlert(String text) {
-        if (text == null || text.trim().isEmpty()) return;
-        Alert a = new Alert();
-        a.setAlertText1(text.trim());
-        a.setDuration(3000);
-        a.setPlayTone(false);        // 只显示，不出提示音
+        Alert a = MessageFeature.alert(text);
+        if (a == null) return;
         a.setCorrelationID(nextCorr());
         sendRpc(a);
     }
 
     /** 构造一段 TTS 文本（多行会合成一条，逗号处自然停顿） */
-    private static java.util.Vector<TTSChunk> chunks(String text) {
-        java.util.Vector<TTSChunk> v = new java.util.Vector<>();
-        v.add(tts(text));
-        return v;
-    }
-
     // ---------------- 数据入口 ----------------
 
     /*
