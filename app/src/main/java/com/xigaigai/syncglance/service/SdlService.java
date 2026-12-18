@@ -122,7 +122,7 @@ public class SdlService extends Service {
         if (old != null) old.close();
         RegistrationSession session = registration;
         if (session == null) return;
-        String summary = session.trace.close(SystemClock.elapsedRealtime());
+        String summary = session.close(SystemClock.elapsedRealtime());
         if (summary != null) Log2.i(TAG, summary);
     }
 
@@ -784,13 +784,13 @@ public class SdlService extends Service {
         RegistrationSession session = registration;
         SessionTrace current = session == null ? null : session.trace;
         SdlConnection manager = sdlManager;
-        if (manager == null || current == null || !current.active()) {
+        if (manager == null || current == null || !session.live()) {
             Log2.w(TAG, "✗ 未连接，丢弃 " + req.getFunctionName());
             if (result != null) result.accept(null);
             finish(onDone);
             return;
         }
-        if (!lifecycle.canSendRpc()) {
+        if (!lifecycle.canSendRpc() || session.state() != RegistrationSession.State.FULL) {
             Log2.w(TAG, "✗ 当前 " + lifecycle.describe() + "，不能发 "
                     + req.getFunctionName() + "（需 HMI_FULL）");
             if (result != null) result.accept(null);
@@ -813,7 +813,7 @@ public class SdlService extends Service {
         }
         java.util.function.Consumer<RPCResponse> complete = response -> {
             boolean success = response != null && Boolean.TRUE.equals(response.getSuccess());
-            if (session != registration || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
+            if (session != registration || !session.live() || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
             try {
                 if (response != null) {
                     Log2.rawMsg("←", response);
@@ -1028,7 +1028,7 @@ public class SdlService extends Service {
 
     private synchronized void startInitialization() {
         RegistrationSession owner = registration;
-        if (owner == null || !owner.trace.active() || initialization != null) return;
+        if (owner == null || !owner.live() || initialization != null) return;
         long start = SystemClock.elapsedRealtime();
         for (String duplicate : VoiceCommandTable.findDuplicates()) {
             Log2.w(TAG, "语音说法重复 " + duplicate);
@@ -1038,7 +1038,7 @@ public class SdlService extends Service {
         initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
                 (request, ticket) -> main.post(() -> {
                     Initialization current = initialization;
-                    if (current == null || registration != owner || !owner.trace.active()) return;
+                    if (current == null || registration != owner || !owner.live()) return;
                     if (!lifecycle.canSendRpc()) {
                         current.pause();
                         // HMI 通知与主线程交错时，避免漏掉刚到的 FULL。
@@ -1121,6 +1121,8 @@ public class SdlService extends Service {
      *   - 从 FULL 掉出去时，车机会自动终止我们正在进行的操作
      */
     public void onHmiStatus(OnHMIStatus n) {
+        RegistrationSession owner = registration;
+        if (owner == null || !owner.live()) return;
         Log2.rawMsg("←", n);
         // 收到任何 HMI 报文 = 传输层真的通了；重置秒失败计数（连接不是"秒失败"）
         everGotHmiStatus = true;
@@ -1128,6 +1130,7 @@ public class SdlService extends Service {
         SyncLifecycle.State prev = lifecycle.onHmiStatus(
                 n.getHmiLevel(), n.getFirstRun(),
                 n.getSystemContext(), n.getAudioStreamingState());
+        owner.focus(lifecycle.canSendRpc(), SystemClock.elapsedRealtime());
         if (testing()) {
             diagnostic.hmi();
             if (!lifecycle.canSendRpc()) stopDiagnostic("离开 FULL");
@@ -1148,7 +1151,6 @@ public class SdlService extends Service {
         renderer.onLifecycleChanged();
 
         if (lifecycle.justBecameFull(prev)) {
-            registration.trace.full(SystemClock.elapsedRealtime());
             Log2.i(TAG, "进入 FULL");
             initializeForConnection();
         } else if (lifecycle.justLostFocus(prev)) {
@@ -1386,7 +1388,11 @@ public class SdlService extends Service {
         }
     }
 
-    private void registerNotifications(SdlSdk.Notifications events, RegistrationSession session) {
+    private void registerNotifications(SdlSdk.Notifications source, RegistrationSession session) {
+        // 注销后只保留管理器销毁回调，不再处理该会话的按键和命令。
+        SdlSdk.Notifications events = (id, handler) -> source.on(id, notification -> {
+            if (session.live()) handler.accept(notification);
+        });
         long gen = session.generation;
         events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
         events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
@@ -1396,7 +1402,11 @@ public class SdlService extends Service {
         events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange(session, (OnPermissionsChange) n));
 
         events.on(FunctionID.ON_APP_INTERFACE_UNREGISTERED, n -> {
-            session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
+            synchronized (this) {
+                if (session != registration) return;
+                session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
+                if (initialization != null) initialization.close();
+            }
             Log2.i(TAG, "注销原因 gen=" + gen + " " + session.exitReason());
         });
         events.on(FunctionID.ON_HASH_CHANGE, n -> {
@@ -1414,7 +1424,7 @@ public class SdlService extends Service {
     private ConnectionListener newManagerListener(RegistrationSession owner) {
         return new ConnectionListener() {
             @Override public void registered() {
-                owner.trace.registered(SystemClock.elapsedRealtime());
+                if (!owner.managerStarted(SystemClock.elapsedRealtime())) return;
                 Log2.i(TAG, "RAI 成功，等 HMI");
                 managerStarted = true;
                 updateNotification();
