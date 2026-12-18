@@ -22,7 +22,8 @@ import com.smartdevicelink.proxy.RPCResponse;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.*;
 import com.smartdevicelink.proxy.rpc.listeners.OnRPCNotificationListener;
-import com.smartdevicelink.proxy.rpc.listeners.OnRPCResponseListener;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Transport;
+import com.xigaigai.syncglance.sdl.sdk.RpcTransport;
 import com.smartdevicelink.transport.MultiplexTransportConfig;
 import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
@@ -966,16 +967,9 @@ public class SdlService extends Service {
             }
         };
         try {
-            req.setOnRPCResponseListener(new OnRPCResponseListener() {
-                @Override public void onResponse(int correlationId, RPCResponse response) {
-                    if (!java.util.Objects.equals(req.getCorrelationID(), correlationId)) {
-                        Log2.w(TAG, "忽略响应编号不符 " + req.getFunctionName());
-                        return;
-                    }
-                    complete.accept(response);
-                }
-            });
-            manager.sendRPC(req);
+            RpcTransport<RPCRequest, RPCResponse> transport = new Sdl58Transport(
+                    manager::sendRPC, name -> Log2.w(TAG, "忽略响应编号不符 " + name));
+            transport.send(req, complete);
             Log2.i(TAG, "→ " + req.getFunctionName() + " #" + req.getCorrelationID());
             logRawJson("→", req);
         } catch (Exception e) {
