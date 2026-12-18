@@ -1,0 +1,26 @@
+# SDL 注册与恢复机制研究
+
+## 当前身份与责任
+
+保持 SyncPlay 名称和应用 ID、MEDIA、ZH_CN、现有 TTS 和语音别名。5.8.0 在传输配置中显式关闭音频输出前置要求，注册与音频检查分别验证。正式注册由 SDK 发起，不能再从业务队列补发一次。
+
+| 事件 | 需要观察的内容 | 不应推断 |
+|---|---|---|
+| 创建管理器 | 期望语言、应用类型、是否配置哈希 | Builder 配置等于线上完整请求 |
+| 注册响应 | 结果、实际语言、协议和屏幕 | SUCCESS 就会进 FULL |
+| OnPermissionsChange | 按会话更新授权 | 有某项 RPC 就支持所有参数 |
+| OnHashChange | 只记录事件和是否有值 | 收到哈希就能恢复前台 |
+| OnLanguageChange | 记录语言变化 | 立即改名或重复注册 |
+| OnAppInterfaceUnregistered | 注销原因 | 没收到就必定是蓝牙故障 |
+
+## 注册变更
+
+[5.8.0 BaseSdlManager](https://github.com/smartdevicelink/sdl_java_suite/blob/v5.8.0/base/src/main/java/com/smartdevicelink/managers/BaseSdlManager.java#L192-L237) 在语言不一致时调用 managerShouldUpdateLifecycle。返回 null 时这条路径不会发送 ChangeRegistration。保持当前策略，先记录差异。将来按车机支持语言构造更新，核实成功响应后再切换本地文案。不得同时由 SDK 和业务代码重复发送。
+
+FordPass 的本地化名称变更不能直接套用。当前固定名称受车机策略约束。RPC 2.0 上应分别核实语言、短名称、语音别名和 TTS 的字段支持，不能仅凭有 ChangeRegistration 权限判定。
+
+## 恢复
+
+[历史代码与实测](连接恢复问题分析.md)已区分数据恢复与前台激活。固定 resumeHash 尚未建立与车机下发值之间的对应。当前阶段不改变它。后续先明确是否有真实哈希通知，验证恢复失败和资源残留，再考虑按车机及资源版本保存。服务注销、失焦、手机断开需分开记录。评估自动恢复时同时保留关机方式、人工操作时刻和 SDL Enabled 到 FULL 的间隔。
+
+报告核对中，前缀 42baba60 的标识用于 Trace 和编解码内部标识，前缀 936DA01F 对应报告中蓝牙服务监听。不要把日志标识当成 SDP 记录。
