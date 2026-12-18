@@ -14,6 +14,9 @@ import android.os.Build;
  * （项目没开 {@code buildFeatures.buildConfig}，所以不用 BuildConfig。）</p>
  */
 public final class AppInfo {
+    /** 打包时固定的北京时间和源码提交号，重装同一 APK 不改变。 */
+    public static final String BUILD_TIME = BuildInfo.TIME;
+    public static final String GIT_REVISION = BuildInfo.REVISION;
 
     /** 车机标题栏 / 应用列表里显示的名字，与 {@code SdlService.APP_NAME} 保持一致 */
     public static final String APP_NAME = "SyncPlay";

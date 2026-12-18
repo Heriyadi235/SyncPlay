@@ -1309,6 +1309,10 @@ public class SdlService extends Service {
         nextId = addAboutField(nextId, "作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
         nextId = addAboutField(nextId, "开源地址", com.xigaigai.syncglance.util.AppInfo.SOURCE);
         nextId = addAboutField(nextId, "开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
+        // 追加一页，原菜单 ID 不变。日期、时间和提交号各占一行。
+        String buildTime = com.xigaigai.syncglance.util.AppInfo.BUILD_TIME;
+        nextId = addAboutField(nextId, "编译时间", buildTime.substring(0, 10),
+                buildTime.substring(11), "Git " + com.xigaigai.syncglance.util.AppInfo.GIT_REVISION);
 
         int aboutItems = nextId - CommandRouter.CMD_ABOUT_BASE - 1;
 
@@ -1330,10 +1334,10 @@ public class SdlService extends Service {
      * @param startId 这一组的起始 cmdID
      * @return 下一个可用 cmdID
      */
-    private int addAboutField(int startId, String label, String value) {
+    private int addAboutField(int startId, String label, String... values) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         lines.add(label);
-        lines.addAll(wrapForMenu(value));
+        for (String value : values) lines.addAll(wrapForMenu(value));
 
         // 补齐到整页；每条的 menuName 必须唯一，否则车机会把同名项合并掉
         while (lines.size() % MENU_PAGE_LINES != 0) {

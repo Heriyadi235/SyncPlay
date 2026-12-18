@@ -1,5 +1,47 @@
+import java.io.ByteArrayOutputStream
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 plugins {
     id("com.android.application")
+}
+
+// 在任务执行时取时间和提交号，避免 Gradle 复用配置缓存时沿用上一次的标识。
+abstract class GenerateBuildInfo : DefaultTask() {
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val execOps: ExecOperations
+
+    @TaskAction fun generate() {
+        val now = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
+        val time = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT))
+        val revision = runCatching {
+            val out = ByteArrayOutputStream()
+            execOps.exec {
+                commandLine("git", "rev-parse", "--short=8", "HEAD")
+                standardOutput = out
+                errorOutput = ByteArrayOutputStream()
+            }
+            out.toString().trim().takeIf { it.matches(Regex("[0-9a-f]{8,10}")) }
+        }.getOrNull() ?: "unknown"
+        val file = outputDir.file("com/xigaigai/syncglance/util/BuildInfo.java").get().asFile
+        file.parentFile.mkdirs()
+        file.writeText("""
+            package com.xigaigai.syncglance.util;
+            final class BuildInfo {
+                static final String TIME = "$time";
+                static final String REVISION = "$revision";
+            }
+        """.trimIndent())
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val info = tasks.register<GenerateBuildInfo>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}BuildInfo") {
+        outputs.upToDateWhen { false }
+    }
+    variant.sources.java?.addGeneratedSourceDirectory(info, GenerateBuildInfo::outputDir)
 }
 
 android {
