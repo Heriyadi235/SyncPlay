@@ -24,7 +24,7 @@ public class InitializationTest {
         List<RPCRequest> sent = new ArrayList<>();
         Map<String, RpcDispatcher.Result> groups = new HashMap<>();
         List<String> failed = new ArrayList<>();
-        CountDownLatch done = new CountDownLatch(7);
+        CountDownLatch done = new CountDownLatch(9);
         ButtonName[] keys = {ButtonName.OK, ButtonName.OK, ButtonName.TUNEUP};
         List<String> mismatches = new ArrayList<>();
         Sdl58Transport transport = new Sdl58Transport(rpc -> {
@@ -65,7 +65,10 @@ public class InitializationTest {
             plan.resume();
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(!reject, plan.choicesReady());
-            assertEquals(7, groups.size());
+            assertEquals(9, groups.size());
+            assertEquals(reject ? RpcDispatcher.Result.BLOCKED : RpcDispatcher.Result.SUCCESS,
+                    groups.get(Feature.Resource.COUNTDOWN_ENTRY.label));
+            assertEquals(RpcDispatcher.Result.SUCCESS, groups.get(Feature.Resource.TIMER_COMMANDS.label));
             assertEquals(sent.size(), mismatches.size());
             assertEquals(reject ? 2 : 0, failed.size());
             if (reject) assertTrue(failed.get(1).contains("menuID=" + CommandRouter.MENU_MUSIC));
@@ -94,7 +97,8 @@ public class InitializationTest {
             assertTrue(about >= 20);
             assertEquals(0, about % 4);
             for (VoiceCommandTable.Cmd cmd : VoiceCommandTable.ALL) {
-                boolean omitted = reject && Objects.equals(cmd.parentMenuId, CommandRouter.MENU_MUSIC);
+                boolean omitted = reject && (Objects.equals(cmd.parentMenuId, CommandRouter.MENU_MUSIC)
+                        || cmd.cmdId == CommandRouter.CMD_TIMER_DOWN);
                 assertEquals(!omitted, ids.contains(cmd.cmdId));
             }
         }

@@ -33,7 +33,7 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         }
     }
 
-    public enum Result { SUCCESS, FAILED, TIMEOUT, CANCELLED }
+    public enum Result { SUCCESS, FAILED, TIMEOUT, BLOCKED, CANCELLED }
     public interface Ticket {
         /** 交给 SDK 前领取。若期间失焦，未领取的步骤会留在队列。 */
         boolean claim();
@@ -101,6 +101,20 @@ public final class RpcDispatcher<T> implements AutoCloseable {
         queue.add(group);
         schedule();
         return group.progress;
+    }
+
+    /** 必需依赖已终止且无法恢复，只结束尚未启动的从属组。 */
+    public synchronized void block(Progress progress) {
+        if (closed) return;
+        for (java.util.Iterator<Group> it = queue.iterator(); it.hasNext();) {
+            Group group = it.next();
+            if (group.progress != progress || group.index != 0 || (active != null && active.group == group)) continue;
+            it.remove();
+            progress.remaining(0, Step.BLOCKED);
+            worker.execute(() -> group.done.accept(Result.BLOCKED));
+            schedule();
+            return;
+        }
     }
 
     /** 撤销未领取的投递，保留队列位置和已发送请求。 */

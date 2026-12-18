@@ -16,9 +16,26 @@ public final class MenuFeature implements Feature {
     @Override public void register(Plan plan) {
         parent(plan, Resource.MUSIC, CommandRouter.MENU_MUSIC);
         parent(plan, Resource.NAV, CommandRouter.MENU_NAV);
-        parent(plan, Resource.TIMER, CommandRouter.MENU_TIMER);
+        List<RPCRequest> timer = group(CommandRouter.MENU_TIMER, Resource.TIMER.label);
+        plan.add(Resource.TIMER, Priority.INITIALIZATION, java.util.Collections.singletonList(timer.remove(0)), false);
+        List<RPCRequest> countdown = new ArrayList<>();
+        for (java.util.Iterator<RPCRequest> it = timer.iterator(); it.hasNext();) {
+            RPCRequest request = it.next();
+            if (((AddCommand) request).getCmdID() == CommandRouter.CMD_TIMER_DOWN) {
+                countdown.add(request);
+                it.remove();
+            }
+        }
+        plan.add(Resource.TIMER_COMMANDS, Priority.INITIALIZATION, timer, false);
+        plan.add(Resource.COUNTDOWN_ENTRY, Priority.INITIALIZATION, countdown, false);
         plan.add(Resource.VOICE, Priority.INITIALIZATION, group(null, null), false);
         parent(plan, Resource.ABOUT, CommandRouter.MENU_ABOUT);
+    }
+
+    @Override public java.util.Set<Resource> required(Resource key) {
+        if (key == Resource.TIMER_COMMANDS) return java.util.EnumSet.of(Resource.TIMER);
+        if (key == Resource.COUNTDOWN_ENTRY) return java.util.EnumSet.of(Resource.TIMER, Resource.CHOICES);
+        return Feature.super.required(key);
     }
 
     private void parent(Plan plan, Resource key, int id) {
