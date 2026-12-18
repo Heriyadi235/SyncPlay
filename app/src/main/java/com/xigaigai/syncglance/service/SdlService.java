@@ -98,11 +98,8 @@ public class SdlService extends Service {
     /**
      * RPC 会话恢复标识（{@code SdlManager.Builder.setResumeHash}）。
      *
-     * <p>5.8.0 删掉了 4.x 的 {@code autoActivateID} 整套能力，官方在 5.x 给的
-     * 对应机制就是它：同一个 hash 的会话在断连后可以**恢复**，而不是从零重新注册。</p>
-     *
-     * <p>需要车机支持 resumption（SDL 4.0+）。本车机是 SDL 2.1，
-     * 大概率会忽略这个字段 —— 忽略不影响连接，所以设上没有风险。</p>
+     * 福特 RAPI 2.1B 定义了资源恢复。此固定值未与车机通知匹配验证，
+     * 新会话仍重建资源。是否回到 FULL 由 HMI 事件独立确认。
      */
     public static final String RESUME_HASH = "syncplay-session";
 
@@ -705,20 +702,6 @@ public class SdlService extends Service {
             lifecycle.onProxyClosed();
         }
     }
-
-    // ---------------- 关于 autoActivateID（迁移版缺失项）----------------
-
-    /*
-     * 4.12.2 时我们持久化并回传 autoActivateID，让车机能凭它把 App 直接重新激活到
-     * HMILevel=FULL（不用用户再去车机菜单里点一次）。
-     *
-     * 5.8.0 的 SdlManager.Builder 里<b>没有</b>对应 API —— 只有 setResumeHash，
-     * 而那是 RPC 会话恢复（resumption）机制，需要车机支持 SDL 4.0+ 的 resumption，
-     * SYNC 1.1（SDL 2.1）基本不可能支持。
-     *
-     * 所以迁移版暂时放弃这个能力；如果上车验证发现"杀掉 App 后车机不再自动激活"
-     * 影响使用，得考虑退回 4.12.2 或自定义 RAI。
-     */
 
     /**
      * 重置连接。
