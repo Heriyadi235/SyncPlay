@@ -14,7 +14,7 @@ import android.os.Looper;
 
 import com.smartdevicelink.managers.SdlManager;
 import com.smartdevicelink.managers.SdlManagerListener;
-import com.smartdevicelink.managers.lifecycle.LifecycleConfigurationUpdate;
+import com.xigaigai.syncglance.sdl.sdk.ConnectionListener;
 import com.smartdevicelink.protocol.enums.FunctionID;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.RPCResponse;
@@ -23,7 +23,6 @@ import com.smartdevicelink.proxy.rpc.enums.*;
 import com.xigaigai.syncglance.sdl.sdk.SdlConnection;
 import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
 import com.xigaigai.syncglance.sdl.sdk.Sdl58Events;
-import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
 import com.xigaigai.syncglance.sdl.feature.Initialization;
@@ -663,8 +662,9 @@ public class SdlService extends Service {
             registration = session;
             everGotHmiStatus = false;
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
-            Sdl58Events events = new Sdl58Events(() ->
-                    gen == generation && !disposing && registration == session && session.trace.active());
+            java.util.function.BooleanSupplier currentSession = () ->
+                    gen == generation && !disposing && registration == session && session.trace.active();
+            Sdl58Events events = new Sdl58Events(currentSession);
             events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
             events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
             events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
@@ -688,7 +688,8 @@ public class SdlService extends Service {
             });
 
             sdlManager = Sdl58Connection.create(this, APP_ID, APP_NAME, SHORT_APP_NAME,
-                    RESUME_HASH, VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME), newManagerListener(gen), events,
+                    RESUME_HASH, VoiceFeature.tts(VoiceCommandTable.SPOKEN_NAME), newManagerListener(session),
+                    currentSession, events,
                     name -> Log2.w(TAG, "忽略响应编号不符 " + name));
             lifecycle.onProxyCreated();
             // 把发送通道挂到 SyncPlayCore（渲染器与数据采集都在那边）
@@ -1400,27 +1401,10 @@ public class SdlService extends Service {
         }
     }
 
-    // ---------------- SdlManagerListener（5.x 的连接生命周期）----------------
-
-    /**
-     * 5.x 要求把连接回调挂到一个 {@link SdlManagerListener} 上。
-     *
-     * ★ 必须用内部类，<b>不能</b>让 SdlService 直接 implement 这个接口：
-     *   它的回调叫 {@code onDestroy()}，和 Service 自己的 {@code onDestroy()}
-     *   同名同签名 —— 一个类里只有一个方法，两套语义会打架
-     *   （连接一断开就误跑 Service 的销毁逻辑，把 instance 置空，UI 就找不到服务了）。
-     *
-     * ★ 每次 startProxy() 都新建一个，并带上「代际」：
-     *   dispose() 是异步的，旧 manager 的 onDestroy 可能在新 manager 建好之后才到，
-     *   届时如果照单全收，会把刚建好的连接和 sender 一起清掉。
-     *   所以回调里先比对代际，过期的直接忽略。
-     */
-    private SdlManagerListener newManagerListener(final long gen) {
-        return new SdlManagerListener() {
-            @Override
-            public void onStart() {
-                if (gen != generation || !registration.trace.active()) return;
-                registration.trace.registered(SystemClock.elapsedRealtime());
+    private ConnectionListener newManagerListener(RegistrationSession owner) {
+        return new ConnectionListener() {
+            @Override public void registered() {
+                owner.trace.registered(SystemClock.elapsedRealtime());
                 Log2.i(TAG, "RAI 成功，等 HMI");
                 managerStarted = true;
                 updateNotification();
@@ -1435,35 +1419,16 @@ public class SdlService extends Service {
                 dumpRaiResponse();
             }
 
-            @Override
-            public void onDestroy() {
-                if (gen != generation) {
-                    Log2.i(TAG, "忽略过期连接对象的 onDestroy（代际 " + gen
-                            + " ≠ 当前 " + generation + "）");
-                    return;
-                }
-                if (disposing) return;      // 我们自己 dispose 的，收尾已在调用处做过
+            @Override public void closed() {
                 handleConnectionClosed();
             }
 
-            @Override
-            public void onError(String info, Exception e) {
+            @Override public void error(String info, Exception e) {
                 Log2.e(TAG, "onError: " + info, e);
             }
 
-            @Override
-            public boolean onSystemInfoReceived(SystemInfo systemInfo) {
-                return true;                // 不做系统信息拦截
-            }
-
-            /**
-             * 车机回报的语言与请求不符时，5.x 会问我们要不要改注册信息。
-             * 5.8.0 的 BaseSdlManager 在返回 null 时跳过该次 ChangeRegistration。
-             */
-            @Override
-            public LifecycleConfigurationUpdate managerShouldUpdateLifecycle(Language language, Language hmiLanguage) {
-                Log2.w(TAG, "车机语言与请求不符：language=" + language + " hmi=" + hmiLanguage);
-                return null;
+            @Override public void languageMismatch(String voice, String screen) {
+                Log2.w(TAG, "车机语言与请求不符：language=" + voice + " hmi=" + screen);
             }
         };
     }

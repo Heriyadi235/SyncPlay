@@ -2,7 +2,7 @@ package com.xigaigai.syncglance.sdl.sdk;
 
 import android.content.Context;
 import com.smartdevicelink.managers.SdlManager;
-import com.smartdevicelink.managers.SdlManagerListener;
+import java.util.function.BooleanSupplier;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.RPCResponse;
 import com.smartdevicelink.proxy.rpc.RegisterAppInterfaceResponse;
@@ -24,9 +24,10 @@ public final class Sdl58Connection implements SdlConnection {
     }
 
     public static Sdl58Connection create(Context context, String id, String name, String shortName,
-                                         String resumeHash, TTSChunk spokenName, SdlManagerListener listener,
+                                         String resumeHash, TTSChunk spokenName, ConnectionListener listener,
+                                         BooleanSupplier current,
                                          Sdl58Events events, Consumer<String> mismatch) throws Exception {
-        SdlManager.Builder builder = new SdlManager.Builder(context, id, name, listener);
+        SdlManager.Builder builder = new SdlManager.Builder(context, id, name, new Sdl58Lifecycle(current, listener));
         // 保留原有自用配置。OFF 不校验 Router 信任性，详见连接可靠性排查。
         MultiplexTransportConfig config = new MultiplexTransportConfig(context.getApplicationContext(),
                 id, MultiplexTransportConfig.FLAG_MULTI_SECURITY_OFF);
