@@ -51,9 +51,7 @@ android {
     }
 
     defaultConfig {
-        // 正式包名。4.12.2 的旧实现完整保留在 legacy/sdl4 分支；
-        // 主线自 2.0 起换用 sdl_android 5.8.0 底座。
-        applicationId = "com.xigaigai.syncglance"
+        applicationId = "com.xigaigai.syncglance.nxt"
         minSdk = 24
         // targetSdk 35（Android 15）。
         // 4.12.2 时代必须锁 32：库内部用老式两参 registerReceiver，33+ 会抛 SecurityException。
@@ -61,7 +59,7 @@ android {
         // 和「Android 14 前台服务类型」(PR #1860)，升到 5.8.0 后可以正常提到 35。
         targetSdk = 35
         versionCode = 3
-        versionName = "2.1"
+        versionName = "2.1-nxt"
     }
 
     buildTypes {

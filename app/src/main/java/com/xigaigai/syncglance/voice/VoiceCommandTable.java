@@ -62,7 +62,7 @@ public final class VoiceCommandTable {
     /** 斜线仅作屏幕分隔符，每个词单独注册。 */
     public static final List<String> HELP = java.util.Collections.unmodifiableList(
             java.util.Arrays.asList("播放/暂停/切歌", "上一首/下一首", "正计时/倒计时", "语音帮助"));
-    public static final String SPOKEN_NAME = "sync play";
+    public static final String SPOKEN_NAME = "sync play next";
     public static final String SPOKEN_HELP = "您好，我是 " + SPOKEN_NAME + "。"
             + "控制音乐，可以说播放、暂停、上一首或下一首。说切歌，也能切到下一首。"
             + "使用计时器，可以说开始正计时、开始倒计时、暂停计时、继续计时或计时清零。"

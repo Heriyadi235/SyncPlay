@@ -69,31 +69,10 @@ public class SdlService extends Service {
     private static final String CHANNEL_ID = "syncglance";
     private static final int NOTIF_ID = 1;
 
-    /**
-     * 车机上显示的应用名 —— 也是车机策略表里认应用的<b>唯一标识</b>。
-     *
-     * ★ 一旦定下就永不改：改了等于换了个 App，车机 AppTable 里会多出一条新记录。
-     *
-     * 迁移期曾临时叫过 SyncPlay5（为了和 4.12.2 版并存做 A/B 对比）；
-     * 现在 SDL5 转正、旧版退回 legacy/sdl4 分支，名字已改回 SyncPlay。
-     *
-     * 手机桌面的图标名由 AndroidManifest 的 android:label 控制（西改改的Sync），与这里无关。
-     */
-    public static final String APP_NAME = "SyncPlay";
-
-    /** 与 APP_NAME 一致；保留这个常量是因为 Builder 仍要显式传一次 */
-    public static final String SHORT_APP_NAME = "SyncPlay";
-
-    /**
-     * 10 位数字 appID（原 SHAID 格式）。
-     *
-     * 它<b>不是</b>车机侧的身份（车机认 {@link #APP_NAME}），
-     * 只用于 MultiplexTransportConfig 给广播通道去重。
-     *
-     * 迁移并存期从 1397139052 换成了 1397139053，转正后沿用 1397139053 —— 
-     * 旧版已不在设备上，改回历史值没有收益，反而多一次通道状态变化。
-     */
-    public static final String APP_ID = "1397139053";
+    /** NXT 使用独立车机身份，避免与稳定版共用应用记录。 */
+    public static final String APP_NAME = "SyncPlay NXT";
+    public static final String SHORT_APP_NAME = APP_NAME;
+    public static final String APP_ID = "1397139054";
 
     /**
      * RPC 会话恢复标识（{@code SdlManager.Builder.setResumeHash}）。

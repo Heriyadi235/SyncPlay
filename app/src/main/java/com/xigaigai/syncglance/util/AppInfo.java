@@ -19,7 +19,7 @@ public final class AppInfo {
     public static final String GIT_REVISION = BuildInfo.REVISION;
 
     /** 车机标题栏 / 应用列表里显示的名字，与 {@code SdlService.APP_NAME} 保持一致 */
-    public static final String APP_NAME = "SyncPlay";
+    public static final String APP_NAME = "SyncPlay NXT";
 
     public static final String AUTHOR = "西改改 by DeepSeek";
 

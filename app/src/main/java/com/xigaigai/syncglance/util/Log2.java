@@ -26,7 +26,7 @@ import java.util.Locale;
  */
 public final class Log2 {
 
-    public static final String ACTION_LOG = "com.xigaigai.syncglance.LOG";
+    public static final String ACTION_LOG = "com.xigaigai.syncglance.nxt.LOG";
 
     /** 界面日志最多保留多少行 */
     private static final int MAX_UI_LINES = 800;

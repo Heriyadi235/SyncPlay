@@ -72,11 +72,11 @@ public class SdlRouterService extends com.smartdevicelink.transport.SdlRouterSer
 
     /** 服务已创建，尚不能据此判断 RFCOMM 是否已开始监听。 */
     public static final String ACTION_ROUTER_ALIVE =
-            "com.xigaigai.syncglance.action.ROUTER_ALIVE";
+            "com.xigaigai.syncglance.nxt.action.ROUTER_ALIVE";
 
     /** RouterService 退了（不再监听，车机连上来也没人接） */
     public static final String ACTION_ROUTER_DEAD =
-            "com.xigaigai.syncglance.action.ROUTER_DEAD";
+            "com.xigaigai.syncglance.nxt.action.ROUTER_DEAD";
 
     @Override
     public void onCreate() {
