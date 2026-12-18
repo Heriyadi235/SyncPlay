@@ -345,11 +345,11 @@ public class MainActivity extends AppCompatActivity {
      * 这里只挑最可能的原因说给用户听。
      */
     private static String shortReason(String describe) {
-        if (describe == null || describe.isEmpty()) return "打开车机上的 SyncPlay 以连接";
+        if (describe == null || describe.isEmpty()) return "打开车机上的 SyncPlay NXT 以连接";
         if (describe.contains("蓝牙")) return "请先连接车机蓝牙";
         if (describe.contains("Router")) return "等待车机连接（蓝牙已通）";
         if (describe.contains("关闭")) return "连接已关闭，稍后自动重试";
-        return "打开车机上的 SyncPlay 以连接";
+        return "打开车机上的 SyncPlay NXT 以连接";
     }
 
     /** ② 媒体卡 */
