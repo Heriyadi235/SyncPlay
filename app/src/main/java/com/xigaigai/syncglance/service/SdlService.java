@@ -27,6 +27,9 @@ import com.smartdevicelink.transport.MultiplexTransportConfig;
 import com.smartdevicelink.util.SystemInfo;
 import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.voice.VoiceCommandTable;
+import com.xigaigai.syncglance.sdl.feature.Initialization;
+import com.xigaigai.syncglance.sdl.feature.MenuFeature;
+import com.xigaigai.syncglance.util.AppInfo;
 import com.xigaigai.syncglance.display.SyncLifecycle;
 import com.xigaigai.syncglance.lyric.LyricManager;import com.xigaigai.syncglance.model.Navigation;
 import com.xigaigai.syncglance.model.NowPlaying;
@@ -113,7 +116,10 @@ public class SdlService extends Service {
     private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
     private volatile RegistrationSession registration;
 
-    private void closeTrace() {
+    private synchronized void closeTrace() {
+        Initialization old = initialization;
+        initialization = null;
+        if (old != null) old.close();
         RegistrationSession session = registration;
         if (session == null) return;
         String summary = session.trace.close(SystemClock.elapsedRealtime());
@@ -124,7 +130,7 @@ public class SdlService extends Service {
     /** 渲染器与生命周期都来自 SyncPlayCore（应用级），这里只是引用 */
     private StateRenderer renderer;
     private SyncLifecycle lifecycle = new SyncLifecycle();
-    private boolean menusBuilt = false;
+    private volatile Initialization initialization;
 
     public static SdlService getInstance() { return instance; }
 
@@ -860,7 +866,6 @@ public class SdlService extends Service {
             try { old.dispose(); } catch (Exception ignored) { }
         }
         lifecycle.onProxyClosed();
-        menusBuilt = false;
         renderer.onDisconnected();
         disposing = false;
         startProxy();
@@ -1108,65 +1113,8 @@ public class SdlService extends Service {
             }
         });
     }
-    /** 纯语音省略 menuParams，纯菜单省略 vrCommands，不能发送空数组。 */
-    public static AddCommand buildCommand(int cmdId, String menuName, Integer parentId,
-                                          java.util.List<String> phrases) {
-        AddCommand c = new AddCommand();
-        c.setCmdID(cmdId);
-        if (menuName != null) {
-            MenuParams mp = new MenuParams();
-            mp.setMenuName(menuName);
-            if (parentId != null) mp.setParentID(parentId);
-            c.setMenuParams(mp);
-        }
-        if (!phrases.isEmpty()) c.setVrCommands(new Vector<>(phrases));
-        return c;
-    }
-
-    private void addCommand(int id, String name, Integer parent, java.util.List<String> phrases) {
-        AddCommand c = buildCommand(id, name, parent, phrases);
-        c.setCorrelationID(nextCorr());
-        sendRpc(c);
-    }
-
-    /** AddSubMenu */
-    public void doAddSubMenu(int menuId, String name) {
-        AddSubMenu c = new AddSubMenu();
-        c.setMenuID(menuId);
-        c.setMenuName(name);
-        c.setCorrelationID(nextCorr());
-        sendRpc(c);
-    }
-
-    // ---------------- 倒计时的时长选择（ChoiceSet + PerformInteraction）----------------
-
-    /**
-     * 创建倒计时选项集（连接建立时建一次，之后复用）。
-     *
-     * <p>文档 §4.1.3.1 建议：列表已知时在初始化阶段建好并复用，
-     * 不要每次用之前现建现删（立刻删刚用过的 ChoiceSet 会有异常行为）。</p>
-     *
-     * <p>文档 §6.10：{@code choices} 数组 1~100 个元素；每个 Choice 必须有
-     * {@code choiceID} 和 {@code menuName}，{@code vrCommands} 可选。</p>
-     */
-    public void doCreateCountdownChoiceSet() {
-        java.util.Vector<Choice> choices = new java.util.Vector<>();
-        for (com.xigaigai.syncglance.voice.CountdownChoices.Slot s
-                : com.xigaigai.syncglance.voice.CountdownChoices.SLOTS) {
-            Choice ch = new Choice();
-            ch.setChoiceID(s.choiceId);
-            ch.setMenuName(s.label);
-            java.util.Vector<String> vr = new java.util.Vector<>(s.vr);
-            ch.setVrCommands(vr);
-            choices.add(ch);
-        }
-
-        CreateInteractionChoiceSet rpc = new CreateInteractionChoiceSet();
-        rpc.setInteractionChoiceSetID(com.xigaigai.syncglance.voice.CountdownChoices.CHOICE_SET_ID);
-        rpc.setChoiceSet(choices);
-        rpc.setCorrelationID(nextCorr());
-        sendRpc(rpc);
-        Log2.i(TAG, "CreateInteractionChoiceSet（倒计时 " + choices.size() + " 档）");
+    public static AddCommand buildCommand(int cmdId, String name, Integer parent, java.util.List<String> vr) {
+        return MenuFeature.buildCommand(cmdId, name, parent, vr);
     }
 
     /**
@@ -1212,6 +1160,11 @@ public class SdlService extends Service {
             return;
         }
 
+        Initialization current = initialization;
+        if (current == null || !current.choicesReady()) {
+            Log2.w(TAG, "倒计时选择集尚未确认，跳过交互");
+            return;
+        }
         PerformInteraction rpc = new PerformInteraction();
         // 显示在第 1 行（会被「正在聆听」之类的提示覆盖，仅作占位）
         rpc.setInitialText("选择倒计时");
@@ -1284,219 +1237,32 @@ public class SdlService extends Service {
         Log2.i(TAG, "PerformInteraction（倒计时时长）corr=" + corr);
     }
 
-    /**
-     * 连上车机后自动建菜单 + 语音命令 + 倒计时选择集。
-     *
-     * <h3>顺序按官方文档 §4.1.4 的推荐</h3>
-     * <pre>
-     *   1. SetGlobalProperties   ← 帮助提示词（要求 5.1.6：必须在任何语音命令之前）
-     *   2. AddSubMenu            ← 父菜单先建，子项才有地方挂
-     *   3. AddCommand            ← 语音命令（顺序见 VoiceCommandTable，常用的在前）
-     *   4. CreateInteractionChoiceSet  ← 倒计时的时长选择集
-     * </pre>
-     *
-     * <p>子项必须带 parentID，否则会挂成顶级项（AppLinkPro 实测过的坑）。</p>
-     */
-    public void buildMenus() {
-        if (menusBuilt) return;
-        menusBuilt = true;
-
-        // ---- ① 帮助提示词（必须在语音命令之前）----
+    private synchronized void startInitialization() {
+        RegistrationSession owner = registration;
+        if (owner == null || !owner.trace.active() || initialization != null) return;
+        long start = SystemClock.elapsedRealtime();
+        for (String duplicate : VoiceCommandTable.findDuplicates()) {
+            Log2.w(TAG, "语音说法重复 " + duplicate);
+        }
         doSetGlobalProperties();
-
-        // ---- ② 父菜单 ----
-        doAddSubMenu(CommandRouter.MENU_MUSIC, "音乐");
-        doAddSubMenu(CommandRouter.MENU_NAV, "导航");
-        doAddSubMenu(CommandRouter.MENU_TIMER, "计时");
-        doAddSubMenu(CommandRouter.MENU_ABOUT, "关于");
-
-        // ---- ③ 语音命令：全部来自 VoiceCommandTable（单一数据源）----
-        java.util.List<String> dup = com.xigaigai.syncglance.voice.VoiceCommandTable.findDuplicates();
-        for (String d : dup) {
-            // 说法重复会让后注册的那条被车机判 DUPLICATE_NAME，实车上只表现为"没反应"
-            Log2.w(TAG, "⚠ 语音说法重复（会被车机拒绝）: " + d);
-        }
-        int menuCount = 0, voiceCount = 0;
-        for (VoiceCommandTable.Cmd cmd : VoiceCommandTable.ALL) {
-            addCommand(cmd.cmdId, cmd.menuName, cmd.parentMenuId, cmd.vr);
-            if (cmd.menuName != null) menuCount++;
-            if (!cmd.vr.isEmpty()) voiceCount++;
-        }
-
-        /*
-         * 关于：字段名单独一项，值按「每行 7 汉字 = 14 半角」折成若干项。
-         *
-         * ★ 项数不固定：字段值长度变了，折出来的行数就变。
-         *   cmdID 从 CMD_ABOUT_BASE 起<b>顺序分配</b>，保证每项各不相同 ——
-         *   共用同一个 cmdID 会让车机菜单注册失败（用户 2026-11-30 实测）。
-         * ★ 点这些项不发任何 RPC（纯展示），处理在 CommandRouter 的 isAboutItem 分支。
-         * ★ 这些项<b>不注册语音</b>（见 addAboutField 里的注释）。
-         */
-        String ver = com.xigaigai.syncglance.util.AppInfo.versionName(this);
-        int code = com.xigaigai.syncglance.util.AppInfo.versionCode(this);
-
-        aboutBlankSeq = 0;      // 占位序号每次重建都从头数
-        int nextId = CommandRouter.CMD_ABOUT_BASE + 1;
-        nextId = addAboutField(nextId, "版本", ver + "（构建 " + code + "）");
-        nextId = addAboutField(nextId, "作者", com.xigaigai.syncglance.util.AppInfo.AUTHOR);
-        nextId = addAboutField(nextId, "开源地址", com.xigaigai.syncglance.util.AppInfo.SOURCE);
-        nextId = addAboutField(nextId, "开源协议", com.xigaigai.syncglance.util.AppInfo.LICENSE);
-        // 追加一页，原菜单 ID 不变。日期、时间和提交号各占一行。
-        String buildTime = com.xigaigai.syncglance.util.AppInfo.BUILD_TIME;
-        nextId = addAboutField(nextId, "编译时间", buildTime.substring(0, 10),
-                buildTime.substring(11), "Git " + com.xigaigai.syncglance.util.AppInfo.GIT_REVISION);
-
-        int aboutItems = nextId - CommandRouter.CMD_ABOUT_BASE - 1;
-
-        // ---- ④ 倒计时的时长选择集 ----
-        doCreateCountdownChoiceSet();
-
-        Log2.i(TAG, "菜单 4 父 + " + (menuCount + aboutItems) + " 子"
-                + "（语音命令 " + voiceCount + "，关于 " + aboutItems + " 项，"
-                + "重复说法 " + dup.size() + "）");
-    }
-
-    /**
-     * 往「关于」父菜单里加一个字段：<b>字段名单独一项</b>，值按 7 汉字/行折成若干项。
-     *
-     * <p>★ 一组正好占满<b>一页</b>（{@link #MENU_PAGE_LINES} 行）：字段名 + 折行值
-     * 不够一页时用空白项补齐，这样下一组一定从新的一页开始，
-     * 不会出现「作者的第二行跟开源的字段名挤在同一屏」。</p>
-     *
-     * @param startId 这一组的起始 cmdID
-     * @return 下一个可用 cmdID
-     */
-    private int addAboutField(int startId, String label, String... values) {
-        java.util.List<String> lines = new java.util.ArrayList<>();
-        lines.add(label);
-        for (String value : values) lines.addAll(wrapForMenu(value));
-
-        // 补齐到整页；每条的 menuName 必须唯一，否则车机会把同名项合并掉
-        while (lines.size() % MENU_PAGE_LINES != 0) {
-            aboutBlankSeq++;
-            lines.add(blankMenuLine(aboutBlankSeq));
-        }
-
-        int id = startId;
-        for (String line : lines) {
-            // ★ 不注册语音：版本号/作者/地址/协议这些纯展示项，
-            //   注册成语音命令只会白占说法、还容易跟别的东西撞车。
-            //   文档 §6.5：没有 vrCommands 的命令语音不可达，菜单仍可点。
-            addCommand(id++, line, CommandRouter.MENU_ABOUT, java.util.Collections.emptyList());
-        }
-        return id;
-    }
-
-    /**
-     * 车机菜单每页几行。
-     *
-     * <p>实车按 4 行一页翻（用户 2026-12-01 确认）。「关于」的每个字段组都补齐到这个
-     * 行数，保证一组独占一页。</p>
-     */
-    private static final int MENU_PAGE_LINES = 4;
-
-    /**
-     * 补齐到整页用的占位串：<b>{@code -} + 60 个空格 + 序号</b>。
-     *
-     * <p>三次实测后剩下的唯一可行形状（2026-12-01）：</p>
-     * <pre>
-     *   " "              → REJECTED Provided menu text is invalid.（纯空白）
-     *   "      …     1"  → REJECTED（以空白开头也不行）
-     *   "____"           → SUCCESS，但同名被车机合并成一条
-     * </pre>
-     *
-     * <p>所以必须<b>可见字符开头</b>（{@code -}）才能过校验，序号负责让 menuName 唯一。
-     * 中间塞 60 个空格，把序号推到一屏之外 —— 车机菜单行比正文宽，
-     * 20 个空格时序号还会露出来，所以加到 60。</p>
-     */
-    private static String blankMenuLine(int seq) {
-        return BLANK_MENU_LINE_PREFIX + seq;
-    }
-
-    /** 占位前缀：一个短横线 + 60 个空格（短横线过校验，空格把序号推出屏幕） */
-    private static final String BLANK_MENU_LINE_PREFIX = "-" + " ".repeat(60);
-
-    /** 占位项的全局序号，每次 buildMenus 从 1 重新开始 */
-    private int aboutBlankSeq = 0;
-
-    /** 菜单一行能放几个半角单位 = 7 个汉字（车机屏幕容量，见 AGENTS.md 6.2） */
-    private static final int MENU_LINE_HALF = 14;
-
-    /**
-     * 按车机菜单宽度折行。
-     *
-     * <p>优先在空格 / `/` / `,` 处断开，避免把单词或网址切得莫名其妙；
-     * 没有可断点时才硬切（比如一长串没有分隔符的域名）。</p>
-     */
-    private static java.util.List<String> wrapForMenu(String text) {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        String rest = text == null ? "" : text.trim();
-
-        while (!rest.isEmpty()) {
-            int used = 0;
-            int cut = 0;
-            int lastBreak = -1;
-
-            for (int i = 0; i < rest.length(); i++) {
-                char c = rest.charAt(i);
-                int w = c < 0x80 ? 1 : 2;
-                if (used + w > MENU_LINE_HALF) break;
-                used += w;
-                cut = i + 1;
-                if (c == ' ' || c == '/' || c == ',' || c == '·') lastBreak = i;
-            }
-            if (cut == 0) cut = 1;
-
-            int take = cut;
-            if (cut < rest.length() && lastBreak > 0 && lastBreak + 1 < cut) {
-                take = lastBreak + 1;          // 断在分隔符之后
-            }
-
-            String line = rest.substring(0, take).trim();
-            if (!line.isEmpty()) out.add(line);
-            rest = rest.substring(take).trim();
-        }
-        return out;
-    }
-
-    /**
-     * 订阅按键 —— 只订阅车机声明支持的。
-     *
-     * 之前踩过的坑：
-     *   - OK 订阅了两次 → 第二次返回 IGNORED
-     *   - TUNEUP / TUNEDOWN 车机不支持 → UNSUPPORTED_RESOURCE
-     *
-     * 现在从 RegisterAppInterfaceResponse 里读 buttonCapabilities，
-     * 只发车机确实支持的，换车机也不用改代码。
-     */
-    public void subscribeAllKeys() {
-        com.xigaigai.syncglance.sdl.HeadUnitProfile profile = registration.headUnit();
-        java.util.Set<ButtonName> sent = new java.util.HashSet<>();
-        int ok = 0, skipped = 0;
-
-        for (ButtonName b : KeyMap.ALL_SUBSCRIBE) {
-            if (sent.contains(b)) {           // 去重
-                Log2.w(TAG, "跳过重复的按键 " + b);
-                continue;
-            }
-            if (!profile.maySubscribe(b.name())) {
-                Log2.i(TAG, "跳过 " + b + "（不支持）");
-                skipped++;
-                continue;
-            }
-            sent.add(b);
-            doSubscribe(b);
-            ok++;
-        }
-        Log2.i(TAG, "SubscribeButton " + ok + (skipped > 0 ? "（跳过 " + skipped + "）" : ""));
-    }
-
-    /** SubscribeButton */
-    public void doSubscribe(ButtonName name) {
-        SubscribeButton s = new SubscribeButton();
-        s.setButtonName(name);
-        s.setCorrelationID(nextCorr());
-        sendRpc(s);
+        MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this));
+        initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
+                (request, ticket) -> main.post(() -> {
+                    Initialization current = initialization;
+                    if (current == null || registration != owner || !owner.trace.active()) return;
+                    if (!lifecycle.canSendRpc()) {
+                        current.pause();
+                        // HMI 通知与主线程交错时，避免漏掉刚到的 FULL。
+                        if (lifecycle.canSendRpc()) current.resume();
+                        return;
+                    }
+                    if (!ticket.claim()) return;
+                    request.setCorrelationID(nextCorr());
+                    sendRpcInternal(request, null, response ->
+                            ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())));
+                }), (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
+                        + (SystemClock.elapsedRealtime() - start) + "ms"));
+        if (lifecycle.canSendRpc()) initialization.resume();
     }
 
     /** Speak */
@@ -1726,7 +1492,7 @@ public class SdlService extends Service {
     private void initializeForConnection() {
         if (lifecycle.isInitialized()) {
             /*
-             * 本次连接已经初始化过（菜单/订阅都在），但那只是"连接层"的初始化。
+             * 本次连接已经创建初始化计划（可能还有待发项），但那只是"连接层"的初始化。
              *
              * ★ 车机那边**已经把时钟格清空了** —— 掉出 FULL 时它会丢弃
              *   SetMediaClockTimer 建立的定时器（文档 3.4.4.4：FULL/LIMITED
@@ -1736,30 +1502,21 @@ public class SdlService extends Service {
              *   以前这里只是 markDirty("reFULL")，结果就是：
              *   导航中切走再切回来 → 到达时刻一直不显示（用户 2026-11-21 报告）。
              */
+            Initialization current = initialization;
+            if (current != null) current.resume();
             Log2.i(TAG, "回到 FULL，重推时钟");
             renderer.markDirty("reFULL");
             com.xigaigai.syncglance.core.SyncPlayCore.get().pushClockForce();
             return;
         }
-        lifecycle.markInitialized();
-
-        // 0. dump 车机能力清单（只在第一次）
+        // dump 车机能力清单（只在第一次）
         dumpRaiResponse();
 
-        // 1. 建菜单（父菜单 + 子项）
-        buildMenus();
-
-        // 2. 订阅按键
-        subscribeAllKeys();
-
-        // 3. ★ 按当前状态强制重推一次时钟
-        //     覆盖：计时器在跑 / 暂停（按本地记录重算读数）、倒计时已到期（保留 00:00）、
-        //     以及导航 ETA / 播放时间 / CLEAR。
-        //     车机那边的格子刚被清空，指纹会误判"不用发" —— 这里是<b>唯一</b>的补发路径
-        //     （App 没连车机时设的计时器、失焦期间被车机终止的计时器，都在这一步重投）。
+        startInitialization();
+        if (initialization != null) lifecycle.markInitialized();
         com.xigaigai.syncglance.core.SyncPlayCore.get().pushClockForce();
 
-        // 4. 画初始界面
+        // 画初始界面
         renderer.markDirty("init");
     }
 
@@ -1769,7 +1526,8 @@ public class SdlService extends Service {
      */
     private void onLostFocus() {
         com.xigaigai.syncglance.core.SyncPlayCore.get().endClockSession();
-        menusBuilt = false;   // 下次回到 FULL 需要重建
+        Initialization current = initialization;
+        if (current != null && !lifecycle.canSendRpc()) current.pause();
         // 清掉显示缓存，回到 FULL 时强制重绘
         renderer.onDisconnected();
         // 计时器状态在本地保留 —— 车机侧的表会被 HMI 掉级终止，
@@ -1996,7 +1754,6 @@ public class SdlService extends Service {
         // 断开了，导航数据不用解码了（省 CPU）
         com.xigaigai.syncglance.nav.AmapLinkClient.setHeadUnitConnected(false);
         // 车机侧所有菜单/订阅都已被删除，重连要全量重建
-        menusBuilt = false;
         renderer.onDisconnected();
         com.xigaigai.syncglance.core.SyncPlayCore.get().detachSender();
 
