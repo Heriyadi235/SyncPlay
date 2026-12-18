@@ -28,3 +28,27 @@
 ## 证据边界
 
 FordPass 2.8.5 的 VCS 标签决定车辆健康业务资格。根据本次报告核对，连接后另有品牌、屏幕和协议检查，协议主版本小于 3 被识别为 Gen1 并退出。其功能调用点仅作工程参考。本车实测优先，尤其不能根据商业应用中存在某个类推断本车可用。
+
+## Feature 与 SDK 适配层实现
+
+每次注册进入首次 FULL 后，服务创建一份 Initialization。它显式装配 CountdownFeature、ButtonFeature 和 MenuFeature。各自通过 Feature.Plan 声明资源键、优先级、请求列表和父项依赖。FeatureRegistry 校验重复资源，复制请求列表，按声明顺序提交，记录各组结果。空列表跳过。倒计时交互使用 CHOICES 的成功状态作为前提。
+
+新增需要初始化的功能时，先在 Feature.Resource 定义稳定的键和中文标签，实现 register，再在 Initialization 明确加入该功能。涉及车辆信息时，还要在组装和发送时分别核实权限与能力。权限未知不能作为开启新车辆功能的依据。
+
+VoiceFeature 和 MessageFeature 只构造按需发送的请求，不参与批量初始化。CountdownFeature 同时提供选择集与交互构造。服务继续处理焦点、交互结果、帮助降级、权限、会话统计和日志。Show 差分和时钟顺序仍由原有显示模块维护。
+
+### SDK 版本边界
+
+| 入口 | 责任 |
+|---|---|
+| SdlSdk.defaultSdk | 选择实现，当前唯一实现为 5.8 |
+| SdlSdk.Identity | 应用 ID、名称、短名称、恢复哈希和带空格的发音名称 |
+| Sdl58Connection | 传输配置、注册参数、管理器构建和释放 |
+| Sdl58Events / Sdl58Lifecycle | 注册前绑定通知，按会话筛选通知与生命周期回调 |
+| RpcTransport / Sdl58Transport | 安装响应监听，核对 correlationID，过滤重复响应 |
+
+切换 SDK 时仍需核对共用的 RPCRequest、RPCResponse、FunctionID、各类消息字段和 getProxy 暴露的 SdlManager 类型。4.x 还涉及独立依赖、目标平台版本、Router 和自动激活机制。仅替换 defaultSdk 不能完成降级。当前没有构建或验证 4.x。
+
+### 回放范围
+
+InitializationTest 使用合成车机回复走 Sdl58Transport 和请求对象上真实挂载的监听器，覆盖全成功和部分拒绝，每一步先回错号，再回正确编号并重复一次。Sdl58LifecycleTest 回放新管理器启动后旧管理器才销毁的顺序。测试不启动 Android 服务或蓝牙 Router，无法验证真实连接时序、车机策略或屏幕显示。

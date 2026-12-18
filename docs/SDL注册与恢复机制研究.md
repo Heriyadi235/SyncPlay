@@ -24,3 +24,9 @@ FordPass 的本地化名称变更不能直接套用。当前固定名称受车�
 [历史代码与实测](连接恢复问题分析.md)已区分数据恢复与前台激活。固定 resumeHash 尚未建立与车机下发值之间的对应。当前阶段不改变它。后续先明确是否有真实哈希通知，验证恢复失败和资源残留，再考虑按车机及资源版本保存。服务注销、失焦、手机断开需分开记录。评估自动恢复时同时保留关机方式、人工操作时刻和 SDL Enabled 到 FULL 的间隔。
 
 报告核对中，前缀 42baba60 的标识用于 Trace 和编解码内部标识，前缀 936DA01F 对应报告中蓝牙服务监听。不要把日志标识当成 SDP 记录。
+
+## SDK 适配后的核对入口
+
+注册配置已集中到 Sdl58Connection。保留 MEDIA、ZH_CN、原有短名称、固定恢复哈希、Multiplex 和 requiresAudioSupport=false。语音别名与 TTS 使用同一份带空格的名称。沿用项目已有的 SECURITY_OFF 自用配置，未增加 Router 信任校验。
+
+语言不一致时 Sdl58Lifecycle 仅通知服务记录差异并返回 null。另有 SdlService.doChangeName 可显式构造 ChangeRegistration，本次查找 app/src 未发现调用方。保留该公共入口，不在自动恢复中调用。排查时分别看语言通知、SDK 回调和实际发出的 RPC。
