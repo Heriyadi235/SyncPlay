@@ -25,7 +25,15 @@ FordPass 的本地化名称变更不能直接套用。当前固定名称受车�
 
 报告核对中，前缀 42baba60 的标识用于 Trace 和编解码内部标识，前缀 936DA01F 对应报告中蓝牙服务监听。不要把日志标识当成 SDP 记录。
 
-## SDK 适配后的核对入口
+## 注册会话状态
+
+每次创建管理器生成独立的 RegistrationSession。STARTING 收到管理器启动确认后进入 REGISTERED。收到 FULL 可直接进入 FULL，后到的注册回复只补充档案。离开 FULL 进入 SUSPENDED，重入时沿用同一份初始化进度。
+
+OnAppInterfaceUnregistered 使会话进入 UNREGISTERED，保留首次注销原因，关闭初始化队列并停止处理该会话的业务事件。管理器销毁时完成 CLOSED 收尾。没有注销通知也可以直接关闭。新管理器重新建立资源，权限和请求进度均不跨会话继承。
+
+这里的资源恢复仅覆盖应用内初始化队列。车机是否自动激活应用、是否凭 resumeHash 恢复资源，需分别核对实车事件和响应。
+
+## SDK 配置
 
 注册配置已集中到 Sdl58Connection。保留 MEDIA、ZH_CN、原有短名称、固定恢复哈希、Multiplex 和 requiresAudioSupport=false。语音别名与 TTS 使用同一份带空格的名称。沿用项目已有的 SECURITY_OFF 自用配置，未增加 Router 信任校验。
 
