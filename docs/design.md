@@ -66,7 +66,8 @@
 ```
 
 **关键约束**：`mediaTrack` 是**全局唯一字段，两屏共用同一个值**，
-无法给两屏设不同内容。第 3 行右侧的时钟由 `SetMediaClockTimer` 控制。
+无法给两屏设不同内容。第 3 行右侧的时钟由 `Show.mediaClock`（文本，`CLOCKTEXT4`）或
+`SetMediaClockTimer`（数值走时，`CLOCK3`）驱动；项目当前使用后者。
 
 ### 2.3 四种状态
 
@@ -256,7 +257,8 @@
 
 ### 2.8 时钟格：显示什么（优先级矩阵）
 
-位置：第 3 行右侧，由 `SetMediaClockTimer` 渲染。
+位置：第 3 行右侧，由 `Show.mediaClock`（文本）或 `SetMediaClockTimer`（数值走时）渲染；
+项目当前使用 `SetMediaClockTimer`。
 
 **优先级（唯一口径）**：
 
