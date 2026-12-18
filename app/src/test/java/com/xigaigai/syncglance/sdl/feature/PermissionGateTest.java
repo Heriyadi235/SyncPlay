@@ -13,6 +13,49 @@ import static com.xigaigai.syncglance.sdl.feature.Feature.Resource.*;
 import static com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.INITIALIZATION;
 
 public class PermissionGateTest {
+    @Test public void revokeWhileParentInFlightAndRestoreDuringPause() throws Exception {
+        BlockingQueue<RpcDispatcher.Ticket> tickets = new LinkedBlockingQueue<>();
+        BlockingQueue<String> done = new LinkedBlockingQueue<>();
+        List<String> sent = new CopyOnWriteArrayList<>();
+        Feature menu = new Feature() {
+            public boolean acceptUnknownPermissions() { return true; }
+            public void register(Plan plan) {
+                plan.add(MUSIC, INITIALIZATION, Arrays.asList(
+                        new com.smartdevicelink.proxy.rpc.AddSubMenu(),
+                        new com.smartdevicelink.proxy.rpc.AddCommand()), true);
+            }
+        };
+        try (RpcDispatcher<RPCRequest> d = new RpcDispatcher<>(3000, (request, ticket) -> {
+            sent.add(request.getFunctionName());
+            tickets.add(ticket);
+        })) {
+            FeatureRegistry registry = new FeatureRegistry(d, (k,v) -> done.add(k), menu);
+            registry.resume();
+            RpcDispatcher.Ticket parent = tickets.poll(2, TimeUnit.SECONDS);
+            assertNotNull(parent);
+            assertTrue(parent.claim());
+            registry.permissionsChanged(snapshot("AddCommand", false));
+            parent.finish(true);
+            assertEquals(Arrays.asList(RpcDispatcher.Step.CONFIRMED, RpcDispatcher.Step.PENDING),
+                    registry.progress(MUSIC));
+            assertTrue(registry.summary().contains(MUSIC.label));
+            registry.pause();
+            registry.permissionsChanged(snapshot("AddCommand", true));
+            assertFalse(registry.ready(MUSIC));
+            assertTrue(tickets.isEmpty());
+            registry.resume();
+            RpcDispatcher.Ticket child = tickets.poll(2, TimeUnit.SECONDS);
+            assertNotNull(child);
+            assertTrue(child.claim());
+            child.finish(true);
+            assertEquals(MUSIC.label, done.poll(2, TimeUnit.SECONDS));
+            assertTrue(registry.ready(MUSIC));
+            assertEquals(Arrays.asList("AddSubMenu", "AddCommand"), sent);
+            registry.close();
+            assertFalse(registry.ready(MUSIC));
+        }
+    }
+
     private PermissionProfile snapshot(String rpc, boolean allowed) {
         return new PermissionProfile(Collections.singletonMap(rpc, new PermissionProfile.Rule(
                 allowed ? Collections.singleton("FULL") : Collections.emptySet(), null, null, null)));
