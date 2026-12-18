@@ -778,8 +778,8 @@ OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel
 | APIM 侧（`startTime` 参数） | `hours ∈ 0~9`，`10` 起 **ABORTED** → 起点/倒计时最大 `9:59:59` |
 | 车机内部走表 | 16 位字段 `0x0000~0xFFFF`，**正计时继续涨到 `18:10:35`**（65535−100 秒） |
 
+时钟格显示格式为 `H:MM:SS`；起点 / 倒计时上限 `9:59:59`，内部走表上限 `18:10:35`。
 六条 `COUNTDOWN` 实测表与固件结论见 `docs/development.md` §8.4.1。
-旧结论「只有 `mm:ss`、`hours` 必须为 0、倒计时上限 59:59」全部作废。
 
 #### 1. 计时器 / 倒计时（小时位本身）
 

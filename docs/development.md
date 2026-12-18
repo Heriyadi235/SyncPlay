@@ -1257,22 +1257,22 @@ builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 
 **解决**：`adb shell pm uninstall --user 900 <包名>`
 
-### 8.3 `Show` 不需要限流（曾经以为是 1 秒）
+### 8.3 `Show` 不需要限流
 
-旧文档写「4.2 秒硬限流」，实测这台车机 1 秒一次也没问题，
-**2026-11-26 起连 1 秒间隔也取消了** —— 只保留「内容没变就不发」。
-详见 §4.6。
+`Show` 只保留「内容没变就不发」，不需要固定间隔限流。详见 §4.6。
 
-### 8.4 `mediaClock` 参数无效
+### 8.4 媒体时钟格：`Show.mediaClock` 与 `SetMediaClockTimer`
 
-`Show.mediaClock` 传了没用——它被系统时钟占用。
+第 3 行右侧的媒体时钟格有两种驱动方式，二者互斥：
 
-**真正能显示时间的是 `SetMediaClockTimer` RPC**，输出在**第 3 行右侧**。
+- **文本模式**：`Show.mediaClock` 传入按 `CLOCKTEXT4` 格式化的文本（格式见 `docs/车机能力说明.md` §3.3）。设置该字段后，此前由 `SetMediaClockTimer` 设置的自动更新会停止。本项目尚未在实车验证文本模式。
+- **数值走时模式**：`SetMediaClockTimer` 的 `COUNTUP`/`COUNTDOWN`/`PAUSE`/`RESUME`/`CLEAR`，格式 `CLOCK3`（`h:mm:ss`）；项目所有时钟指令走这一条。
 
-### 8.4.1 媒体时钟格：**有**小时位，而且有**两个上限**（11-27 更正 / 11-30 固件分析）
+顶部 `SyncPlay 20:18` 是状态栏系统时钟（`statusBar` 区域），与媒体时钟格不是同一个字段。
 
-> ⚠️ 本节旧结论（"那一格只有 `mm:ss`、`hours` 必须为 0、否则 REJECTED"）**已被推翻**。
-> 2026-11-27 上车重测：`startTime.hours` 生效，车机能渲染 `1:23:45`。
+### 8.4.1 媒体时钟格：**有**小时位，而且有**两个上限**（2026-11-27 实测 / 2026-11-30 固件分析）
+
+`startTime.hours` 生效，车机能渲染 `1:23:45`（2026-11-27 实测）。
 
 #### 两个上限，别混
 
@@ -1310,10 +1310,7 @@ builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 {10,5,0} → ABORTED    {5,5,0} → SUCCESS    {9,59,59} → SUCCESS  ← 参数天花板
 ```
 
-旧结论怎么来的：早期测的是 `StartTime(16, 21, 0)`（hours=16）被拒，
-但那时的写法是**单条 `PAUSE + startTime`** —— 车机根本不看时间参数，拒绝与 hours 无关。
-后来改成两步法（`COUNTUP` + `PAUSE`）才发现 hours 一直是好的。
-教训：**一条指令被拒时，先怀疑"这条指令的语义对不对"，再怀疑参数范围。**
+测量参数范围须用 `COUNTUP`/`COUNTDOWN` 带 `startTime`；`PAUSE` 带 `startTime` 会被拒，与 `hours` 取值无关。
 
 #### 对实现的影响
 
