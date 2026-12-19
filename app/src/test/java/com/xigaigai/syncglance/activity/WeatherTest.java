@@ -4,6 +4,12 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class WeatherTest {
+    @Test public void recentLocationOnly() {
+        org.junit.Assert.assertFalse(Weather.recent(-1));
+        org.junit.Assert.assertTrue(Weather.recent(1800000));
+        org.junit.Assert.assertFalse(Weather.recent(1800001));
+    }
+
     @Test public void roundsBeforeSending() {
         assertEquals("-12.3", Weather.coordinate(-12.345));
         assertEquals("8.0", Weather.coordinate(7.99));

@@ -35,7 +35,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private final TextView icon, temperature, note;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ActivityResultLauncher<String> permission;
-    private CancellationSignal signal;
+    private final java.util.List<CancellationSignal> signals = new java.util.ArrayList<>();
     private int generation;
 
     WeatherCard(MainActivity activity) {
@@ -103,8 +103,8 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private void cancel() {
         generation++;
         main.removeCallbacksAndMessages(null);
-        if (signal != null) signal.cancel();
-        signal = null;
+        for (CancellationSignal signal : signals) signal.cancel();
+        signals.clear();
     }
 
     private void fail(String message) {
@@ -128,26 +128,45 @@ final class WeatherCard implements DefaultLifecycleObserver {
             return;
         }
         LocationManager manager = host.getSystemService(LocationManager.class);
-        try {
-            String provider = android.os.Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled("fused")
-                    ? "fused" : LocationManager.NETWORK_PROVIDER;
-            if (!manager.isProviderEnabled(provider)) {
-                fail("请开启定位或填城市");
-                return;
-            }
-            signal = new CancellationSignal();
-            int request = generation;
-            main.postDelayed(() -> fail("定位超时，点按重试"), 15000);
-            LocationManagerCompat.getCurrentLocation(manager, provider, signal,
-                    ContextCompat.getMainExecutor(host), location -> {
-                        if (request != generation) return;
-                        main.removeCallbacksAndMessages(null);
-                        if (location == null) fail("无法定位，点按重试");
-                        else fetch(request, "", location.getLatitude(), location.getLongitude());
-                    });
-        } catch (RuntimeException unavailable) {
-            fail("定位不可用，可填城市");
+        if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
+            fail("请开启定位或填城市");
+            return;
         }
+        android.location.Location newest = null;
+        for (String provider : manager.getProviders(true)) {
+            try {
+                android.location.Location last = manager.getLastKnownLocation(provider);
+                if (last != null && (newest == null ||
+                        last.getElapsedRealtimeNanos() > newest.getElapsedRealtimeNanos())) newest = last;
+            } catch (RuntimeException ignored) { /* 部分来源要求精确位置 */ }
+        }
+        if (newest != null && Weather.recent((android.os.SystemClock.elapsedRealtimeNanos()
+                - newest.getElapsedRealtimeNanos()) / 1000000L)) {
+            fetch(generation, "", newest.getLatitude(), newest.getLongitude());
+            return;
+        }
+        int request = generation;
+        note.setText("正在获取大致位置");
+        for (String provider : new String[]{LocationManager.NETWORK_PROVIDER, "fused", LocationManager.PASSIVE_PROVIDER}) {
+            if (request != generation) return;
+            CancellationSignal signal = new CancellationSignal();
+            try {
+                if (!manager.isProviderEnabled(provider)) continue;
+                signals.add(signal);
+                LocationManagerCompat.getCurrentLocation(manager, provider, signal,
+                        ContextCompat.getMainExecutor(host), location -> {
+                            if (request != generation || location == null) return;
+                            cancel();
+                            note.setText("正在查询天气");
+                            fetch(generation, "", location.getLatitude(), location.getLongitude());
+                        });
+            } catch (RuntimeException unavailable) {
+                signals.remove(signal);
+            }
+        }
+        if (request != generation) return;
+        if (signals.isEmpty()) fail("定位不可用，可填城市");
+        else main.postDelayed(() -> fail("未定位，点按可填城市"), 25000);
     }
 
     private void fetch(int id, String city, double latitude, double longitude) {
@@ -177,7 +196,9 @@ final class WeatherCard implements DefaultLifecycleObserver {
                 });
             } catch (Exception error) {
                 main.post(() -> {
-                    if (generation == id) fail("查询失败，点按重试");
+                    if (generation == id) fail(error instanceof java.net.SocketTimeoutException ? "天气接口超时" :
+                            error instanceof java.io.IOException ? "天气网络不可用" :
+                            city.isEmpty() ? "天气数据异常" : "请核对城市名称");
                 });
             }
         }, "Weather").start();

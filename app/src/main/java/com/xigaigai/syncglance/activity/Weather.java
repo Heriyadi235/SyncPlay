@@ -3,6 +3,10 @@ package com.xigaigai.syncglance.activity;
 import java.util.Locale;
 
 final class Weather {
+    static boolean recent(long ageMillis) {
+        return ageMillis >= 0 && ageMillis <= 30 * 60_000L;
+    }
+
     static String coordinate(double value) {
         return String.format(Locale.ROOT, "%.1f", value);
     }
