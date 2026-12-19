@@ -58,24 +58,39 @@
 
 ## 数据流
 
-```
-┌─ SyncPlayCore（应用级单例，主进程一份）──────────────────────────┐
-│                                                                  │
-│  NotificationCatcher ─→ NowPlaying    （网易云等 MediaSession）   │
-│  AmapLinkClient      ─→ Navigation    （高德 AIDL + AES-GCM）     │
-│  LyricManager        ─→ 歌词           （music.163.com / lrclib）  │
-│                          ↓                                       │
-│  StateRenderer（四状态 + 内容去重，变了就上屏）                    │
-│  SyncLifecycle（只有 HMI_FULL 才允许发 RPC）                      │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │ attachSender() 挂上 / detachSender() 摘除
-                                ▼
-                           SdlService ──Show / SetMediaClockTimer──▶ 车机
+### 手机如何生成画面
+
+`SyncPlayCore` 在主进程中维护播放、歌词、导航和计时状态。手机「查看详情」直接预览当前排版。车机断开时，`SdlService` 通过 `detachSender()` 摘掉发送通道，手机仍能预览和更新歌词。新连接通过 `attachSender()` 接回通道。
+
+```text
+MediaSession → NotificationCatcher → NowPlaying（曲目信息）
+                                      └─ LyricManager → 歌词
+高德 AIDL    → AmapLinkClient      → Navigation
+
+SyncPlayCore 汇总播放、歌词、导航和计时状态
+├─ StateRenderer → ScreenFrame ─┬─ 手机预览
+│                              └─ 字段差分 → Show
+└─ ClockState → ClockPlanner → ClockDispatcher → SetMediaClockTimer
 ```
 
-**关键解耦**：数据采集与渲染都在 `SyncPlayCore`，`SdlService`（连接层）只是「借用」
-一个出站通道。所以**车机断开、服务 `stopSelf` 之后，手机端的屏幕预览和歌词照常工作**
-—— 这也是为什么 `MainActivity` 不依赖 `SdlService` 实例。
+画面和时钟独立更新。曲名滚动时，若只有 `mediaTrack` 变化，`Show` 只带这个字段。时钟按 **计时器 > 导航到达时间 > 播放时间 > 清空** 选择内容，`ClockDispatcher` 等上一条指令完成后再发下一条，保证定格读数时先起表、再暂停。
+
+### 车机如何建立会话和加载功能
+
+1. **注册。** `SdlService` 通过 `SdlSdk` 创建连接，默认使用 SDL 5.8 适配器。每次新连接独立维护一个 `RegistrationSession`。`SdlProfiles` 从注册响应提取车机能力（`HeadUnitProfile`），从 `OnPermissionsChange` 更新权限（`PermissionProfile`）。注册成功后仍需等到 `HMI_FULL` 才发送业务 RPC。
+2. **加载。** 首次进入 FULL 时，`Initialization` 将倒计时选择集、按键订阅和菜单交给 `FeatureRegistry`。注册表检查依赖与权限。例如倒计时入口同时依赖计时菜单和选择集，选择集不可用时，其他计时命令仍可加载。已有功能在权限未知时允许尝试，明确拒绝时暂停对应资源。
+3. **调度。** `RpcDispatcher` 在后台按优先级选择待发请求组，组内按顺序推进，单条初始化请求超时为 3 秒。「关于」菜单排在普通初始化任务之后。优先级不抢占在途请求。`Show`、时钟和等待用户选择的 `PerformInteraction` 各走独立路径，不占用初始化队列。
+4. **恢复。** 离开 FULL 时暂停初始化。同一会话重新进入 FULL 或权限恢复时，继续发送符合条件的未发项，已确认或超时的项不重复提交。会话结束时释放初始化资源，新会话重新建立进度。
+
+### 请求、回调与性能统计
+
+```text
+画面 / 时钟 / 功能初始化 / 交互 → SdlService → SdlConnection → SDL 5.8 → 车机
+车机菜单、语音命令和按键事件   → SDL 5.8 → SdlService → CommandRouter → 对应操作
+请求发出与响应结果             → SessionTrace → 手机详情页 / RPC 性能分析
+```
+
+`SessionTrace` 记录从会话开始到注册、首次 FULL、首次 `Show` 成功响应的耗时，以及各类 RPC 的成功率和响应耗时。手机读取当前或最近一次会话的内存快照，刷新面板不会向车机发请求。首次 `Show` 确认只代表车机已成功响应，屏幕实际亮出画面的时间仍需实测。
 
 ## 构建
 
@@ -136,11 +151,15 @@ $pkg = "com.xigaigai.syncglance"
 ```
 app/src/main/java/com/xigaigai/syncglance/
 ├── SyncGlanceApp 应用入口（进程名过滤、崩溃日志兜底、启动补连接探测）
-├── activity/   MainActivity（控制面板）、LogActivity（日志 + 屏幕预览）
+├── activity/   MainActivity（首页与车辆详情）、SettingsActivity、LogActivity、RpcPerformanceActivity
 ├── core/       SyncPlayCore（应用级单例：数据采集/渲染与连接层解耦）
-├── service/    SdlService（连接/菜单/按键）、NotificationCatcher、CommandRouter、KeyMap
+├── service/    SdlService（会话与收发）、NotificationCatcher、CommandRouter、KeyMap
+├── sdl/        RegistrationSession、HeadUnitProfile、PermissionProfile、SessionTrace
+│   ├── feature/ FeatureRegistry、Initialization、菜单、按键、倒计时、语音帮助与消息
+│   ├── rpc/     RpcDispatcher（异步调度、优先级、分组与超时）
+│   └── sdk/     SdlSdk、SdlConnection、RpcTransport 与 SDL 5.8 适配器
 ├── display/    StateRenderer（四状态渲染）、SyncLifecycle、ConnectionStatus、ScreenFrame、
-│               ScreenPreviewView、ClockInstruction、Glyphs
+│               ScreenPreviewView、ClockState、ClockPlanner、ClockDispatcher、ClockRpc
 ├── lyric/      LyricManager（降级链 + 四级缓存）、SyncLyric（成品歌词）、Romaji（假名转写）、NeteaseLyric、TitleNorm、Lrc
 ├── nav/        AmapLinkClient（高德 AIDL）、LinkEnvelope（信封解密）
 ├── receiver/   SdlReceiver、BootReceiver、SdlRouterService（SDL 官方链路）
