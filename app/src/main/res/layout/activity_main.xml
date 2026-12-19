@@ -4,46 +4,46 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_horizontal" android:orientation="vertical" android:paddingBottom="22dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/home_sky" android:paddingTop="18dp" android:paddingBottom="144dp">
+            android:orientation="vertical" android:background="@drawable/home_sky" android:paddingTop="18dp" android:paddingBottom="120dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingLeft="22dp" android:paddingRight="22dp">
-                <ImageView android:layout_width="64dp" android:layout_height="32dp" android:src="@drawable/ic_ford_oval" android:contentDescription="福特"/>
-                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="SyncPlay NXT" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
-                <TextView android:id="@+id/editCar" android:layout_width="wrap_content" android:layout_height="48dp" android:gravity="center" android:text="更换车图" android:textColor="#DCEDFF" android:textSize="13sp"/>
+
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:text="SyncPlay NXT" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
+
             </LinearLayout>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="22dp" android:layout_marginEnd="22dp" android:background="#44FFFFFF" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingLeft="8dp" android:paddingRight="8dp" android:layout_marginTop="22dp">
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="88dp" android:layout_height="88dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="27dp" android:layout_height="27dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="82dp" android:layout_height="82dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
+        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
         <TextView android:id="@+id/navBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="108dp" android:layout_height="108dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="27dp" android:layout_height="27dp" android:src="@drawable/home_link" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="116dp" android:layout_height="116dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
+        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/sdl_tray_icon" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AppLink" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
         <TextView android:id="@+id/linkBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="88dp" android:layout_height="88dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="27dp" android:layout_height="27dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="82dp" android:layout_height="82dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
+        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
         <TextView android:id="@+id/musicBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
-        <ImageView android:id="@+id/vehicle" android:layout_width="match_parent" android:layout_height="208dp"
-            android:layout_marginTop="-132dp" android:layout_marginStart="16dp" android:layout_marginEnd="16dp" android:scaleType="fitCenter"
-            android:contentDescription="车辆照片，点按更换或恢复" android:src="@drawable/vehicle_default" />
+        <ImageView android:id="@+id/vehicle" android:layout_width="match_parent" android:layout_height="174dp"
+            android:layout_marginTop="-118dp" android:layout_marginStart="56dp" android:layout_marginEnd="56dp" android:scaleType="fitCenter"
+            android:contentDescription="车辆照片" android:src="@drawable/vehicle_default" />
         <TextView android:id="@+id/details" android:layout_width="248dp" android:layout_height="52dp" android:layout_marginTop="8dp"
             android:gravity="center" android:text="查看详情" android:textSize="17sp" android:textColor="#FFFFFF" android:background="@drawable/home_action"
             android:foreground="?android:attr/selectableItemBackground"/>
-        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:scrollbars="none">
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="16dp">
-                <LinearLayout android:id="@+id/weatherCard" android:layout_width="166dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="3dp" android:foreground="?android:attr/selectableItemBackground">
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:scrollbars="none" android:clipToPadding="false" android:paddingBottom="6dp">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false" android:padding="16dp">
+                <LinearLayout android:id="@+id/weatherCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
     <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#162D65" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView android:id="@+id/greeting" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="你好" android:textSize="17sp" android:textColor="#172E57" android:textStyle="bold" />
@@ -53,7 +53,7 @@
                     <TextView android:id="@+id/weatherNote" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="点按获取天气" android:textSize="12sp" android:textColor="#526787"  />
     </LinearLayout>
 </LinearLayout>
-                <LinearLayout  android:layout_width="166dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="3dp" android:foreground="?android:attr/selectableItemBackground">
+                <LinearLayout  android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
     <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#162D65" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="智能提示" android:textSize="17sp" android:textColor="#172E57" android:textStyle="bold" />
@@ -62,17 +62,17 @@
                     <TextView android:id="@+id/btnGoWork" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航去公司" android:textSize="14sp" android:textColor="#15528C" android:background="@drawable/home_chip" android:minHeight="48dp" android:gravity="center" android:layout_marginTop="8dp" android:foreground="?android:attr/selectableItemBackground" />
     </LinearLayout>
 </LinearLayout>
-                <LinearLayout android:id="@+id/cardTimer" android:layout_width="166dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="3dp" android:foreground="?android:attr/selectableItemBackground">
+                <LinearLayout android:id="@+id/cardTimer" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
     <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#169E91" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="计时器" android:textSize="17sp" android:textColor="#172E57" android:textStyle="bold" />
-        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="轻触计时 · 长按倒计时" android:textSize="12sp" android:textColor="#60708A" android:layout_marginTop="4dp" />
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="行程计时" android:textSize="12sp" android:textColor="#60708A" android:layout_marginTop="4dp" />
         <ImageView android:layout_width="38dp" android:layout_height="38dp" android:layout_marginTop="9dp" android:layout_marginBottom="9dp" android:importantForAccessibility="no" android:src="@drawable/home_clock"/>
                     <TextView android:id="@+id/tvTimerValue" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textSize="23sp" android:textColor="#172E57"  />
                     <TextView android:id="@+id/tvTimerHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="13sp" android:textColor="#526787"  />
     </LinearLayout>
 </LinearLayout>
-                <LinearLayout android:id="@+id/playCard" android:layout_width="166dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="3dp" android:foreground="?android:attr/selectableItemBackground">
+                <LinearLayout android:id="@+id/playCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
     <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#1986BE" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="17sp" android:textColor="#172E57" android:textStyle="bold" />

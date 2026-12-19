@@ -32,11 +32,17 @@ final class VehiclePhoto {
         picker = host.registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
             if (uri != null) IO.execute(() -> save(uri));
         });
-        image.setOnClickListener(v -> choose());
-        host.findViewById(R.id.editCar).setOnClickListener(v -> choose());
+        android.view.View edit = host.findViewById(R.id.editCar);
+        if (edit != null) edit.setOnClickListener(v -> choose());
+        if (image != null) host.getLifecycle().addObserver(new androidx.lifecycle.DefaultLifecycleObserver() {
+            @Override public void onStart(androidx.lifecycle.LifecycleOwner owner) { reload(); }
+        });
+    }
+
+    private void reload() {
         IO.execute(() -> {
             try (InputStream in = file.openRead()) { display(BitmapFactory.decodeStream(in)); }
-            catch (IOException ignored) { /* 初次使用内置车图 */ }
+            catch (IOException ignored) { display(null); }
         });
     }
 
@@ -50,6 +56,10 @@ final class VehiclePhoto {
 
     private void display(Bitmap bitmap) {
         host.runOnUiThread(() -> {
+            if (image == null) {
+                Toast.makeText(host, "首页车辆图片已更新", Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (host.isDestroyed() || host.isFinishing()) return;
             if (bitmap == null) image.setImageResource(R.drawable.vehicle_default);
             else image.setImageBitmap(bitmap);

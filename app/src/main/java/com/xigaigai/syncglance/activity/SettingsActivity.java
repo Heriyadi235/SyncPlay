@@ -47,8 +47,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private Button softBtn;
 
-    /** 选背景图的文件选择器（SAF）启动器（必须在 onCreate 之前注册） */
-    private ActivityResultLauncher<String[]> pickBackgroundLauncher;
+
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -58,59 +57,7 @@ public class SettingsActivity extends AppCompatActivity {
         softBtn = findViewById(R.id.btnSoftButton);
         updateSoftButtonLabel(currentSoftKeyCount());
 
-        // ==================== 外观 ====================
-
-        /*
-         * 更换背景图 —— 走系统文件选择器 SAF（ActivityResultContracts.OpenDocument）。
-         *
-         * <h3>★ 为什么不用 Photo Picker</h3>
-         * 一开始用的是 {@code PickVisualMedia}（Photo Picker），实测发现它
-         * <b>只显示它认为是"用户相册"的内容</b>：B 站保存的
-         * {@code Pictures/Bilibili/bili_poster-*.png}、酷安的
-         * {@code Pictures/CoolMarket/<哈希>.jpeg} 全都看不见 ——
-         * 明明文件在、也没 .nomedia、媒体库也正常（17186 张）。
-         * Photo Picker 把这些当成"App 缓存目录"过滤掉了。
-         *
-         * SAF 则是真正的文件浏览器，能翻任意目录，用户选哪个就授权哪个。
-         *
-         * <h3>依然零权限</h3>
-         * SAF 走的是存储访问框架：用户选中一个文件，系统就把那一个 URI
-         * 临时授权给本应用，<b>不需要 READ_EXTERNAL_STORAGE / READ_MEDIA_IMAGES</b>。
-         * 读完立刻转存到私有目录（见 BackgroundStore），之后再也不碰原文件。
-         */
-        pickBackgroundLauncher = registerForActivityResult(
-                new ActivityResultContracts.OpenDocument(),
-                uri -> {
-                    if (uri == null) {
-                        Log2.i(TAG, "用户取消选择背景图");
-                        return;
-                    }
-                    if (BackgroundStore.importFrom(this, uri)) {
-                        toast("背景已更新，返回主界面查看");
-                    } else {
-                        toast("这个文件不是图片，或无法解析");
-                    }
-                });
-
-        findViewById(R.id.btnPickBackground).setOnClickListener(v -> {
-            try {
-                // "image/*" 让系统文件选择器只列图片（含 png/jpg/webp 等）
-                pickBackgroundLauncher.launch(new String[]{"image/*"});
-            } catch (Exception e) {
-                Log2.w(TAG, "打开文件选择器失败: " + e.getMessage());
-                toast("无法打开文件选择器");
-            }
-        });
-
-        findViewById(R.id.btnResetBackground).setOnClickListener(v -> {
-            if (!BackgroundStore.hasCustom(this)) {
-                Log2.i(TAG, "恢复默认背景：当前本来就没有自定义背景");
-                toast("当前用的就是默认背景");
-                return;
-            }
-            BackgroundStore.clear(this);
-            toast("已恢复默认背景");
-        });
+        new VehiclePhoto(this);
 
         // ==================== 空闲界面 ====================
 
@@ -312,7 +259,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void openNotifSettings() {
         try {
-            toast("请在列表里找到 SyncPlay 并打开");
+            toast("请在列表里找到 SyncPlay NXT 并打开");
             startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
         } catch (Exception e) {
             toast("无法打开设置");
