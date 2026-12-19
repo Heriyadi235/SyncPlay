@@ -3,13 +3,7 @@
 把 Android 手机变成 **福特 SYNC 1.1 车机信息面板**的 AppLink 应用：
 歌名 / 歌词 / 导航指令 / 计时器，全部推送到 4 寸非触摸屏上，开车时不用掏手机。
 
-## SYNC 1.1 车机实拍
-
-| MFD3 台架 · 高德导航 | MFD4 实车 · 音乐播放 |
-| :---: | :---: |
-| ![MFD3 显示剩余距离、预计到达时间和导航指令](docs/images/mfd3-bench.jpg) | ![MFD4 显示歌名、歌手和播放进度](docs/images/mfd4-car.jpg) |
-
-## SyncPlay NXT 实机预览
+## SyncPlay NXT 手机预览
 
 | 浅色 · 天气与快捷导航 | 车机预览 · 歌词与曲目 | 深色 · 计时与音乐 |
 | :---: | :---: | :---: |
@@ -18,6 +12,12 @@
 在首页左右滑动切换卡片。点「查看详情」，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
 
 本分支的 [SyncPlay NXT](docs/SyncPlay-NXT.md)（`com.xigaigai.syncglance.nxt`）可与稳定版 SyncPlay（`com.xigaigai.syncglance`）并存。两版使用独立的车机注册身份，项目目录均为 `SyncGlance`。
+
+## SYNC 1.1 车机实拍
+
+| MFD3 台架 · 高德导航 | MFD4 实车 · 音乐播放 |
+| :---: | :---: |
+| ![MFD3 显示剩余距离、预计到达时间和导航指令](docs/images/mfd3-bench.jpg) | ![MFD4 显示歌名、歌手和播放进度](docs/images/mfd4-car.jpg) |
 
 ## 目标环境
 
@@ -62,15 +62,24 @@
 
 `SyncPlayCore` 在主进程中维护播放、歌词、导航和计时状态。手机「查看详情」直接预览当前排版。车机断开时，`SdlService` 通过 `detachSender()` 摘掉发送通道，手机仍能预览和更新歌词。新连接通过 `attachSender()` 接回通道。
 
-```text
-MediaSession → NotificationCatcher → NowPlaying（曲目信息）
-                                      └─ LyricManager → 歌词
-高德 AIDL    → AmapLinkClient      → Navigation
-
-SyncPlayCore 汇总播放、歌词、导航和计时状态
-├─ StateRenderer → ScreenFrame ─┬─ 手机预览
-│                              └─ 字段差分 → Show
-└─ ClockState → ClockPlanner → ClockDispatcher → SetMediaClockTimer
+```mermaid
+flowchart TB
+    M["MediaSession · NotificationCatcher"] -->|NowPlaying| C["SyncPlayCore"]
+    M -->|曲目信息| L["LyricManager"]
+    L -->|同步歌词| C
+    A["高德 AIDL · AmapLinkClient"] -->|Navigation| C
+    T["计时器"] --> C
+    C --> R["StateRenderer"]
+    R --> F["ScreenFrame"]
+    F --> P["手机预览"]
+    F --> D["ShowBuilder · 字段差分"]
+    C --> K["ClockState"]
+    K --> H["ClockPlanner · 选择时钟"]
+    H --> Q["ClockDispatcher · 串行发送"]
+    D -->|Show| S["SdlService"]
+    Q -->|SetMediaClockTimer| S
+    classDef local fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class C,P local
 ```
 
 画面和时钟独立更新。曲名滚动时，若只有 `mediaTrack` 变化，`Show` 只带这个字段。时钟按 **计时器 > 导航到达时间 > 播放时间 > 清空** 选择内容，`ClockDispatcher` 等上一条指令完成后再发下一条，保证定格读数时先起表、再暂停。
@@ -82,13 +91,49 @@ SyncPlayCore 汇总播放、歌词、导航和计时状态
 3. **调度。** `RpcDispatcher` 在后台按优先级选择待发请求组，组内按顺序推进，单条初始化请求超时为 3 秒。「关于」菜单排在普通初始化任务之后。优先级不抢占在途请求。`Show`、时钟和等待用户选择的 `PerformInteraction` 各走独立路径，不占用初始化队列。
 4. **恢复。** 离开 FULL 时暂停初始化。同一会话重新进入 FULL 或权限恢复时，继续发送符合条件的未发项，已确认或超时的项不重复提交。会话结束时释放初始化资源，新会话重新建立进度。
 
+```mermaid
+flowchart TB
+    A["注册响应 · HeadUnitProfile"] --> R["RegistrationSession"]
+    B["权限变更 · PermissionProfile"] --> R
+    R -->|首次 FULL| I["Initialization"]
+    I --> F["FeatureRegistry · 检查权限和依赖"]
+    F --> D["RpcDispatcher · 分组调度"]
+    D -->|按优先级出队| S["SdlService"]
+    U["画面、时钟、语音交互"] --> S
+    S -->|校验会话、FULL 和权限| T["SdlConnection · SDL 5.8"]
+    T --> V["SYNC 1.1"]
+    V -.->|命令与按键事件经 SDK 回传| X["SdlService → CommandRouter"]
+    S -.->|请求与响应耗时| P["SessionTrace → 手机性能面板"]
+    classDef dispatch fill:#dcfce7,stroke:#16a34a,color:#14532d
+    class F,D dispatch
+```
+
+### 播放中切走再返回 FULL
+
+```mermaid
+sequenceDiagram
+    participant HU as 车机
+    participant S as SdlService
+    participant R as StateRenderer
+    participant M as 手机播放状态
+    HU->>S: 离开 FULL
+    S->>R: 清除已确认帧和在途帧引用
+    loop 播放继续
+        M->>R: 更新播放位置
+        R->>R: 更新手机预览
+    end
+    HU->>S: 回到 FULL
+    S->>R: 请求重绘
+    R->>R: 按最新位置选取歌词
+    R->>S: 完整 Show
+    S->>HU: 显示当前画面
+```
+
+**歌词不会逐句补发。** 渲染器只跟踪一条在途 `Show`。等待响应时，新的变化只标记需要刷新，下一次发送时重新计算画面。失焦前的迟到响应无法覆盖新帧。恢复 FULL 时，时钟重投和未完成的初始化请求也可能紧接着发出。
+
 ### 请求、回调与性能统计
 
-```text
-画面 / 时钟 / 功能初始化 / 交互 → SdlService → SdlConnection → SDL 5.8 → 车机
-车机菜单、语音命令和按键事件   → SDL 5.8 → SdlService → CommandRouter → 对应操作
-请求发出与响应结果             → SessionTrace → 手机详情页 / RPC 性能分析
-```
+车机菜单、语音命令和按键事件经 SDK 回到 `SdlService`，由 `CommandRouter` 分派到对应操作。
 
 `SessionTrace` 记录从会话开始到注册、首次 FULL、首次 `Show` 成功响应的耗时，以及各类 RPC 的成功率和响应耗时。手机读取当前或最近一次会话的内存快照，刷新面板不会向车机发请求。首次 `Show` 确认只代表车机已成功响应，屏幕实际亮出画面的时间仍需实测。
 
@@ -134,7 +179,7 @@ $pkg = "com.xigaigai.syncglance"
 | 约束 | 原因 |
 |---|---|
 | `targetSdk` 现在是 **35** | 4.12.2 时代只能锁 32：库内部老式两参 `registerReceiver` 会抛 `SecurityException`；sdl_android 5.7.0 修好后才允许提高（`legacy/sdl4` 分支仍是 32） |
-| 主题必须 `Theme.AppCompat.*` | 否则 Activity 启动即崩 |
+| 手机页面需使用兼容 AppCompat 的主题 | 当前各页继承 `AppCompatActivity`。自定义主题可通过父主题继承所需属性，名称不限，见 [themes.xml](app/src/main/res/values/themes.xml) |
 | 只有 `HMI_FULL` 能发 RPC | 其他等级发出去直接抛「没有有效连接」 |
 | `mediaTrack` 两屏共用一个值 | SYNC 协议限制，无法分屏 |
 | 一行只有 **7 个汉字 = 14 半角** | 实车照片实测（字段声明的 width=40 是假的） |
