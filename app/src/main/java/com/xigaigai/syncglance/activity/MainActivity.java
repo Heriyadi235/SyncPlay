@@ -117,7 +117,7 @@ public class MainActivity extends AppCompatActivity {
     private void bubble(int id, String value, boolean active) {
         TextView view = findViewById(id);
         view.setText(value);
-        view.setTextColor(active ? 0xff87f6c8 : 0xffb8e6ff);
+        view.setTextColor(getColor(active ? R.color.bubble_active : R.color.bubble_idle));
     }
 
     private void refreshHome() {

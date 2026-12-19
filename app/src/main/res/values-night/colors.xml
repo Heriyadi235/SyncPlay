@@ -1,11 +1,19 @@
 <resources>
-    <color name="settings_bg">#0D1729</color>
-    <color name="text_primary">#EDF5FF</color>
-    <color name="text_secondary">#C4D5E9</color>
-    <color name="text_tertiary">#ABC1DA</color>
-    <color name="accent">#80CCFF</color>
-    <color name="tile_surface">#192A43</color>
-    <color name="tile_action">#243E60</color>
+    <color name="settings_bg">#191A1C</color>
+    <color name="text_primary">#F5F5F5</color>
+    <color name="text_secondary">#CCCCCE</color>
+    <color name="text_tertiary">#B4B4B6</color>
+    <color name="accent">#E0E2E6</color>
+    <color name="tile_surface">#222326</color>
+    <color name="tile_action">#343235</color>
     <color name="sky_start">#052844</color>
     <color name="sky_end">#07527F</color>
+    <color name="bubble_active">#32CE91</color>
+    <color name="bubble_idle">#D1D2D4</color>
+    <color name="stripe_main">#55575B</color>
+    <color name="stripe_timer">#399E80</color>
+    <color name="stripe_music">#687681</color>
+    <color name="toolbar_surface">#222326</color>
+    <color name="system_bottom">#191A1C</color>
+    <color name="system_top">#191A1C</color>
 </resources>

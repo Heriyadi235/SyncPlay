@@ -16,21 +16,21 @@
     <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
         <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
-        <TextView android:id="@+id/navBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
+        <TextView android:id="@+id/navBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
     <LinearLayout android:layout_width="116dp" android:layout_height="116dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
         <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/sdl_tray_icon" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AppLink" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
-        <TextView android:id="@+id/linkBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
+        <TextView android:id="@+id/linkBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
     <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
         <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
-        <TextView android:id="@+id/musicBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
+        <TextView android:id="@+id/musicBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
             </LinearLayout>
@@ -44,7 +44,7 @@
         <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:scrollbars="none" android:clipToPadding="false" android:paddingBottom="6dp">
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false" android:padding="16dp">
                 <LinearLayout android:id="@+id/weatherCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
-    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#162D65" />
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_main" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView android:id="@+id/greeting" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="你好" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
         <TextView android:id="@+id/today" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
@@ -54,7 +54,7 @@
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout  android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
-    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#162D65" />
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_main" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="智能提示" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="高德地图" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
@@ -63,7 +63,7 @@
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:id="@+id/cardTimer" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
-    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#169E91" />
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_timer" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="计时器" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="行程计时" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
@@ -73,7 +73,7 @@
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:id="@+id/playCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
-    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="#1986BE" />
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_music" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
         <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="网易云音乐" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />

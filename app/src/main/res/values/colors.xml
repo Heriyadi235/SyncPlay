@@ -34,4 +34,12 @@
     <color name="tile_action">#EFF5FC</color>
     <color name="sky_start">#004F88</color>
     <color name="sky_end">#008ACA</color>
+    <color name="bubble_active">#87F6C8</color>
+    <color name="bubble_idle">#B8E6FF</color>
+    <color name="stripe_main">#162D65</color>
+    <color name="stripe_timer">#169E91</color>
+    <color name="stripe_music">#1986BE</color>
+    <color name="toolbar_surface">#006FA7</color>
+    <color name="system_bottom">#0A0E1A</color>
+    <color name="system_top">#004F88</color>
 </resources>
