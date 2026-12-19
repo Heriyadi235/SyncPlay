@@ -62,20 +62,10 @@ public class MainActivity extends AppCompatActivity {
 
     // 状态卡片控件
     private boolean details;
-    private View dotConn;
-    private TextView tvConnState;
-    private TextView tvConnDetail;
-    private TextView tvSongTitle;
-    private TextView tvSongArtist;
-    private TextView tvLyricLine;
-    private TextView tvNavState;
-    private TextView tvNavDetail;
+    private com.xigaigai.syncglance.display.ScreenPreviewView preview;
     private TextView tvTimerValue;
     private TextView tvTimerHint;
-    private android.widget.FrameLayout cardMedia;
-    private LinearLayout cardNav;
     private LinearLayout cardTimer;
-    private android.widget.ImageButton btnPlayPause;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -88,8 +78,7 @@ public class MainActivity extends AppCompatActivity {
             bindHome();
         } else {
             bindViews();
-            applyBackground();
-            wireActions();
+
             return;
         }
         requestRuntimePermissions();
@@ -171,123 +160,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindViews() {
-        dotConn     = findViewById(R.id.dotConn);
-        tvConnState = findViewById(R.id.tvConnState);
-        tvConnDetail= findViewById(R.id.tvConnDetail);
-        tvSongTitle = findViewById(R.id.tvSongTitle);
-        tvSongArtist= findViewById(R.id.tvSongArtist);
-        tvLyricLine = findViewById(R.id.tvLyricLine);
-        tvNavState  = findViewById(R.id.tvNavState);
-        tvNavDetail = findViewById(R.id.tvNavDetail);
-        tvTimerValue= findViewById(R.id.tvTimerValue);
-        tvTimerHint = findViewById(R.id.tvTimerHint);
-        cardMedia   = findViewById(R.id.cardMedia);
-        cardNav     = findViewById(R.id.cardNav);
-        cardTimer   = findViewById(R.id.cardTimer);
-        btnPlayPause= findViewById(R.id.btnPlayPause);
-    }
-
-    /**
-     * 当前背景的来源指纹（自定义文件的长度 + 修改时间，或 "default"）。
-     *
-     * <p>为什么要记它：{@link #applyBackground()} 现在每次 {@code onResume} 都跑，
-     * 但绝大多数返回都是「用户什么都没改」—— 没必要每次都重新解码一张 1MB 的位图。
-     * 指纹没变就直接返回。</p>
-     */
-    private String lastBgKey;
-
-    /**
-     * 铺背景图，给毛玻璃卡片做底。
-     *
-     * <h3>两个来源，优先级明确</h3>
-     * <ol>
-     *   <li><b>用户在设置里选的自定义图</b>（{@link BackgroundStore}，私有目录副本）</li>
-     *   <li>都没有 → 内置的 {@code R.drawable.bg_default}</li>
-     * </ol>
-     * 加载失败时 ImageView 保持空，露出根布局的深色渐变 —— 永远不会白屏。
-     *
-     * <h3>★ 为什么每次 onResume 都要调（而不只是 onCreate）</h3>
-     * 用户去设置页换完背景再返回时，MainActivity 实例<b>还活着</b>
-     * （只是 onPause → onResume），onCreate 不会再跑，新图就永远不显示。
-     * 这是实测踩到的坑：日志「自定义背景已保存」有、文件也写了，界面却没变。
-     *
-     * <h3>为什么不用系统壁纸</h3>
-     * 试过 {@link WallpaperManager#getDrawable()}，实机日志报
-     * {@code Permission android.permission.READ_EXTERNAL_STORAGE denied} ——
-     * 这个接口<b>并不零权限</b>，在 Android 13+ 上还要打交道已废弃的存储模型。
-     * 所以改成「用户在设置页从相册选一张」（Photo Picker，零权限）。
-     *
-     * <h3>模糊</h3>
-     * Android 12+ 用 {@code RenderEffect} 做真模糊 —— 毛玻璃卡片是半透明白，
-     * 直接叠在清晰照片上会糊成一片、文字读不清。低版本靠
-     * {@code bg_wallpaper_scrim} 那层遮罩硬压。
-     */
-    private void applyBackground() {
-        ImageView bg = findViewById(R.id.ivWallpaper);
-        if (bg == null) return;
-        try {
-            // 指纹：文件换了才重新解码
-            java.io.File f = BackgroundStore.file(this);
-            String key = (f.exists() && f.length() > 0)
-                    ? ("custom:" + f.length() + ":" + f.lastModified())
-                    : "default";
-            if (key.equals(lastBgKey)) return;
-            lastBgKey = key;
-
-            android.graphics.Bitmap custom = BackgroundStore.load(this);
-            if (custom != null) {
-                bg.setImageBitmap(custom);
-                Log2.i(TAG, "使用自定义背景（" + custom.getWidth() + "x" + custom.getHeight() + "）");
-            } else {
-                bg.setImageResource(R.drawable.bg_default);
-                Log2.i(TAG, "使用内置默认背景");
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                bg.setRenderEffect(RenderEffect.createBlurEffect(
-                        28f, 28f, Shader.TileMode.CLAMP));
-            }
-        } catch (Exception e) {
-            Log2.w(TAG, "背景图加载失败，使用深色渐变兜底: " + e.getMessage());
-        }
-    }
-
-    private void wireActions() {
-        // ---- 齿轮 → 设置 ----
+        preview = new com.xigaigai.syncglance.display.ScreenPreviewView(findViewById(R.id.previewInclude));
         findViewById(R.id.backHome).setOnClickListener(v -> finish());
-        findViewById(R.id.performance).setOnClickListener(v ->
-                startActivity(new Intent(this, RpcPerformanceActivity.class)));
-        findViewById(R.id.openSettings).setOnClickListener(v ->
-                startActivity(new Intent(this, SettingsActivity.class)));
+        findViewById(R.id.performance).setOnClickListener(v -> startActivity(new Intent(this, RpcPerformanceActivity.class)));
+        findViewById(R.id.openSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        findViewById(R.id.openLog).setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
+    }
 
-        // ---- 媒体卡：点卡片任意处也能切播放暂停 ----
-        cardMedia.setOnClickListener(v -> {
-            NeteaseControl.toggle(this);
-            toast("切换播放状态");
-        });
-
-        // ---- 媒体卡右下角的圆形播放键（与点卡片等效）----
-        btnPlayPause.setOnClickListener(v -> {
-            NeteaseControl.toggle(this);
-            refreshMediaCard();
-        });
-
-        // ---- 计时卡：短按 = 正计时/暂停/清零 三态循环；长按 = 设置倒计时 ----
-        cardTimer.setOnClickListener(v -> cycleTimer());
-        cardTimer.setOnLongClickListener(v -> {
-            showCountdownDialog();
-            return true;      // ★ 消费掉，避免长按后再触发短按的循环
-        });
-
-        // ---- 导航卡：点一下 = 打开高德（已连接就只跳转）----
-        cardNav.setOnClickListener(v -> launchAmapAndConnect());
-
-        // ---- 快速操作 ----
-        findViewById(R.id.btnPlayNetease).setOnClickListener(v -> {
-            NeteaseControl.startPlayback(this);
-            toast("已唤起网易云");
-        });
-        findViewById(R.id.btnGoHome).setOnClickListener(v -> navigateTo("home", "回家"));
-        findViewById(R.id.btnGoWork).setOnClickListener(v -> navigateTo("work", "去公司"));
+    @Override protected void onDestroy() {
+        if (preview != null) preview.release();
+        super.onDestroy();
     }
 
     // ---------------- 状态刷新 ----------------
@@ -303,110 +185,23 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
-    /**
-     * 刷新四张卡片。
-     *
-     * ★ 状态不依赖 SdlService 是否存活：连接状态、媒体、导航分别来自
-     *   SyncPlayCore.lifecycle() / renderer / AmapLinkClient，
-     *   服务退出（没连车机时 SDL 5.x 会这样）也照样能看到手机侧状态。
-     */
     private void refreshState() {
         if (!details) { refreshHome(); return; }
-        refreshConnCard();
-        refreshMediaCard();
-        refreshNavCard();
-        refreshTimerCard();
-    }
-
-    /** ① 连接卡：圆点 + 一句话状态 */
-    private void refreshConnCard() {
-        if (tvConnState == null) return;
-
-        SyncPlayCore core = SyncPlayCore.get();
-        boolean connected = core.lifecycle() != null && core.lifecycle().canSendRpc();
-
-        tvConnState.setText(connected ? "已连接 SYNC" : "未连接 SYNC");
-        dotConn.setBackgroundTintList(ColorStateList.valueOf(
-                ContextCompat.getColor(this, connected ? R.color.status_ok : R.color.status_off)));
-
-        // 详细原因放小字里（技术描述不再占主标题的位置）
-        if (connected) {
-            tvConnDetail.setText("");
-        } else {
-            tvConnDetail.setText(shortReason(core.lifecycle() == null
-                    ? null : core.lifecycle().describe()));
+        preview.render(SyncPlayCore.get().renderer().getLastFrame());
+        com.xigaigai.syncglance.sdl.SessionTrace.Snapshot s =
+                com.xigaigai.syncglance.service.SdlService.rpcPerformance();
+        String summary = "等待车机连接";
+        if (s != null) {
+            summary = (s.closed ? "最近会话" : "当前会话") + "   ·   发送 " + s.total.sent
+                    + "   成功 " + s.total.success + "   失败 " + s.total.failed
+                    + "\n平均耗时 " + (s.total.averageMs < 0 ? "—" : s.total.averageMs + " ms")
+                    + "   ·   待确认 " + s.total.pending;
         }
-    }
-
-    /**
-     * 把 lifecycle 的技术描述翻译成一句人话。
-     *
-     * 原文形如「未连接（Router 服务运行中）」，直接显示会吓人；
-     * 这里只挑最可能的原因说给用户听。
-     */
-    private static String shortReason(String describe) {
-        if (describe == null || describe.isEmpty()) return "打开车机上的 SyncPlay NXT 以连接";
-        if (describe.contains("蓝牙")) return "请先连接车机蓝牙";
-        if (describe.contains("Router")) return "等待车机连接（蓝牙已通）";
-        if (describe.contains("关闭")) return "连接已关闭，稍后自动重试";
-        return "打开车机上的 SyncPlay NXT 以连接";
-    }
-
-    /** ② 媒体卡 */
-    private void refreshMediaCard() {
-        if (tvSongTitle == null) return;
-        NowPlaying np = SyncPlayCore.get().song();
-        if (np == null || !np.hasData()) {
-            tvSongTitle.setText("未在播放");
-            tvSongArtist.setText("在网易云里播放后这里会显示");
-            tvLyricLine.setText("");
-            // 没歌时按钮显示「播放」，点了会去唤起网易云
-            btnPlayPause.setImageResource(R.drawable.ic_play);
-            return;
-        }
-        tvSongTitle.setText(emptyToDash(np.title));
-        tvSongArtist.setText(emptyToDash(np.artist));
-        tvLyricLine.setText(np.playing ? "正在播放" : "已暂停");
-        // ★ 正在播 → 显示「暂停」图标；否则显示「播放」图标
-        btnPlayPause.setImageResource(np.playing ? R.drawable.ic_pause : R.drawable.ic_play);
-    }
-
-    /** ③ 导航卡 */
-    private void refreshNavCard() {
-        if (tvNavState == null) return;
-        AmapLinkClient amap = AmapLinkClient.get(this);
-        Navigation nav = SyncPlayCore.get().renderer().getNavigation();
-        boolean hasNav = nav != null && nav.hasData();
-
-        if (hasNav) {
-            // 有导航数据：标题就直接给指令，这才是用户关心的
-            String instr = nav.instruction == null ? "" : nav.instruction;
-            String dist  = nav.remainDistance == null ? "" : nav.remainDistance;
-            tvNavState.setText(instr.isEmpty() ? "导航中" : instr);
-            String detail = (nav.road == null ? "" : nav.road) + "  " + dist;
-            tvNavDetail.setText(detail.trim());
-        } else {
-            /*
-             * 没导航数据：区分「连上了但没开始导航」和「压根没连上」。
-             *
-             * ★ 以前两种情况都写「点击打开高德地图」，于是出现过
-             *   「已连接」+「点击打开高德地图」这种自相矛盾的显示。
-             */
-            String status = amap.displayStatus();
-            if (amap.isConnected()) {
-                tvNavState.setText("已连接");
-                tvNavDetail.setText("未在导航 · 点击打开高德");
-            } else if (status.startsWith("⚠")) {
-                tvNavState.setText("连接已失效");
-                tvNavDetail.setText("去设置里重新连接");
-            } else if (status.contains("尝试重连")) {
-                tvNavState.setText("重连中");
-                tvNavDetail.setText(status);
-            } else {
-                tvNavState.setText("未连接");
-                tvNavDetail.setText("点击打开高德地图");
-            }
-        }
+        ((TextView)findViewById(R.id.rpcSummary)).setText(summary);
+        String log = Log2.getUiLog().trim();
+        int start = log.length();
+        for (int i = 0; i < 3 && start > 0; i++) start = log.lastIndexOf('\n', start - 1);
+        ((TextView)findViewById(R.id.logSummary)).setText(log.isEmpty() ? "暂无日志" : log.substring(Math.max(0, start + 1)));
     }
 
     /** 计时卡 */
@@ -416,7 +211,7 @@ public class MainActivity extends AppCompatActivity {
 
         if (!r.isTimerActive()) {
             tvTimerValue.setText("—");
-            tvTimerHint.setText("点击正计时 · 长按倒计时");
+            tvTimerHint.setText("轻触开始 · 长按倒计时");
             return;
         }
         tvTimerValue.setText(r.timerDisplayText());
@@ -635,15 +430,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
 
-        /*
-         * ★ 背景图必须在这里刷，不能只在 onCreate 里刷。
-         *
-         *   用户去设置页换完背景再返回时，MainActivity 实例**还活着**
-         *   （只是走了 onPause → onResume），onCreate 不会再跑 ——
-         *   于是新选的图根本不显示。这是实测踩到的坑：
-         *   日志里「自定义背景已保存」有了，文件也写了 378KB，界面却还是旧的。
-         */
-        if (details) applyBackground();
+        if (details) SettingsActivity.bindSwitches(this);
 
         refreshState();
         // 只在页面可见时刷新状态；onPause 会停掉

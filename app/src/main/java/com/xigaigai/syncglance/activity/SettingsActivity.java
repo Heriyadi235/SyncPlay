@@ -47,6 +47,29 @@ public class SettingsActivity extends AppCompatActivity {
 
     private Button softBtn;
 
+    static void bindSwitches(AppCompatActivity host) {
+        com.xigaigai.syncglance.voice.VoiceFeedback.init(host);
+
+        android.widget.Switch preheat = host.findViewById(R.id.swRouterPreheat);
+        preheat.setChecked(RouterPreheater.isEnabled(host));
+        preheat.setOnCheckedChangeListener((btn, checked) ->
+                RouterPreheater.setEnabled(host, checked));
+
+        android.widget.Switch swSpeak = host.findViewById(R.id.swVoiceSpeak);
+        swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());
+        swSpeak.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setSpeakEnabled(checked);
+            Log2.i(TAG, "语音复述: " + (checked ? "开" : "关"));
+        });
+
+        android.widget.Switch swAlert = host.findViewById(R.id.swVoiceAlert);
+        swAlert.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled());
+        swAlert.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setAlertEnabled(checked);
+            Log2.i(TAG, "屏幕提示: " + (checked ? "开" : "关"));
+        });
+    }
+
 
 
     @Override
@@ -79,26 +102,7 @@ public class SettingsActivity extends AppCompatActivity {
          *
          * 状态存在 VoiceFeedback 里（SharedPreferences），车机侧读它决定发不发。
          */
-        com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
-
-        android.widget.Switch preheat = findViewById(R.id.swRouterPreheat);
-        preheat.setChecked(RouterPreheater.isEnabled(this));
-        preheat.setOnCheckedChangeListener((btn, checked) ->
-                RouterPreheater.setEnabled(this, checked));
-
-        android.widget.Switch swSpeak = findViewById(R.id.swVoiceSpeak);
-        swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());
-        swSpeak.setOnCheckedChangeListener((btn, checked) -> {
-            com.xigaigai.syncglance.voice.VoiceFeedback.setSpeakEnabled(checked);
-            Log2.i(TAG, "语音复述: " + (checked ? "开" : "关"));
-        });
-
-        android.widget.Switch swAlert = findViewById(R.id.swVoiceAlert);
-        swAlert.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled());
-        swAlert.setOnCheckedChangeListener((btn, checked) -> {
-            com.xigaigai.syncglance.voice.VoiceFeedback.setAlertEnabled(checked);
-            Log2.i(TAG, "屏幕提示: " + (checked ? "开" : "关"));
-        });
+        bindSwitches(this);
 
         // ==================== 连接与权限 ====================
 
