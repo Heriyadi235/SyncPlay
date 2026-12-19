@@ -355,21 +355,17 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /**
-     * 用 amapuri 协议让高德直接开始导航。
-     *
-     * @param type "home" 或 "work"（高德内置的常用地址）
-     */
     private void navigateTo(String type, String label) {
+        Destination destination = SavedPlaces.read(this, "home".equals(type));
+        if (destination == null) {
+            startActivity(new Intent(this, SettingsActivity.class).putExtra("place", type));
+            return;
+        }
         try {
-            String uri = "amapuri://route/plan/?sourceApplication=SyncPlay&keyword="
-                    + ("home".equals(type) ? "家" : "公司");
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setData(Uri.parse(uri));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-            toast("正在导航" + label + "…");
-            Log2.i(TAG, "导航到" + label + ": " + uri);
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(destination.navigationUri()));
+            intent.setPackage("com.autonavi.minimap");
+            startActivity(intent);
+            toast("已请求高德导航" + label);
             main.postDelayed(() -> AmapLinkClient.get(this).wakeUp(), 6000);
         } catch (Exception e) {
             toast("启动高德导航失败，请确认装了高德");

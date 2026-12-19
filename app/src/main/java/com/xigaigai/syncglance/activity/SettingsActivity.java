@@ -46,6 +46,12 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String TAG = "Settings";
 
     private Button softBtn;
+    private SavedPlaces places;
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        places.saveState(out);
+    }
 
     static void bindSwitches(AppCompatActivity host) {
         com.xigaigai.syncglance.voice.VoiceFeedback.init(host);
@@ -81,6 +87,7 @@ public class SettingsActivity extends AppCompatActivity {
         updateSoftButtonLabel(currentSoftKeyCount());
 
         new VehiclePhoto(this);
+        places = new SavedPlaces(this, savedInstanceState);
 
         // ==================== 空闲界面 ====================
 
