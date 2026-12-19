@@ -33,27 +33,7 @@ import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
-/**
- * SyncPlay 主界面 —— 毛玻璃卡片风格（2026-11-29 重做）。
- *
- * <h3>设计意图</h3>
- * 像旧版 CarPlay 连接后手机端的样子：只显示<b>关键状态</b>，不放一堆按钮。
- * 以前这一屏什么都有（播放、计时、软键测试、字符测试…），正式使用时很乱。
- *
- * <h3>现在的结构</h3>
- * <pre>
- *   ① 品牌卡   福特椭圆标 + 连接状态圆点 + 一句话状态
- *   ② 媒体卡   歌名 / 歌手 / 歌词预览，点卡片切播放暂停
- *   ③ 导航卡   导航状态与当前指令
- *      计时卡   剩余时间与状态
- *   ④ 快速操作 网易云 / 回家 / 去公司
- *   ⑤ 齿轮     进 {@link SettingsActivity}（全部调试功能在那）
- * </pre>
- *
- * <h3>★ 业务逻辑一行没变</h3>
- * 每个入口的行为与以前完全一致，只是换了触发方式（按钮 → 卡片点击）。
- * 真正被删掉的只有「暂停/继续」按钮 —— 它的功能并进了媒体卡点击。
- */
+/** 车辆首页和连接详情共用可见时刷新机制。 */
 public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "UI";
@@ -187,7 +167,11 @@ public class MainActivity extends AppCompatActivity {
 
     private void refreshState() {
         if (!details) { refreshHome(); return; }
-        preview.render(SyncPlayCore.get().renderer().getLastFrame());
+        com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
+        preview.render(frame);
+        boolean second = frame != null && (!android.text.TextUtils.isEmpty(frame.f3)
+                || !android.text.TextUtils.isEmpty(frame.f4));
+        findViewById(R.id.canvas2).setVisibility(second ? View.VISIBLE : View.GONE);
         com.xigaigai.syncglance.sdl.SessionTrace.Snapshot s =
                 com.xigaigai.syncglance.service.SdlService.rpcPerformance();
         String summary = "等待车机连接";
@@ -200,8 +184,8 @@ public class MainActivity extends AppCompatActivity {
         ((TextView)findViewById(R.id.rpcSummary)).setText(summary);
         String log = Log2.getUiLog().trim();
         int start = log.length();
-        for (int i = 0; i < 3 && start > 0; i++) start = log.lastIndexOf('\n', start - 1);
-        ((TextView)findViewById(R.id.logSummary)).setText(log.isEmpty() ? "暂无日志" : log.substring(Math.max(0, start + 1)));
+        for (int i = 0; i < 3 && start >= 0; i++) start = log.lastIndexOf('\n', start - 1);
+        ((TextView)findViewById(R.id.logSummary)).setText(log.isEmpty() ? "暂无日志" : log.substring(start + 1));
     }
 
     /** 计时卡 */

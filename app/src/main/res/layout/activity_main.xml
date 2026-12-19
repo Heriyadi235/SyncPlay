@@ -4,8 +4,8 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_horizontal" android:orientation="vertical" android:paddingBottom="22dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/home_sky" android:paddingTop="18dp" android:paddingBottom="120dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingLeft="22dp" android:paddingRight="22dp">
+            android:orientation="vertical" android:background="@drawable/home_sky" android:paddingTop="8dp" android:paddingBottom="120dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:gravity="center_vertical" android:paddingLeft="22dp" android:paddingRight="22dp">
 
                 <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:text="SyncPlay NXT" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
 
@@ -13,23 +13,23 @@
             <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="22dp" android:layout_marginEnd="22dp" android:background="#44FFFFFF" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingLeft="8dp" android:paddingRight="8dp" android:layout_marginTop="22dp">
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="82dp" android:layout_height="82dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
-        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
+    <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
         <TextView android:id="@+id/navBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="116dp" android:layout_height="116dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/sdl_tray_icon" android:importantForAccessibility="no"/>
-        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AppLink" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
+    <LinearLayout android:layout_width="116dp" android:layout_height="116dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/sdl_tray_icon" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AppLink" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
         <TextView android:id="@+id/linkBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
-    <LinearLayout android:layout_width="82dp" android:layout_height="82dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble" android:elevation="5dp">
-        <ImageView android:layout_width="23dp" android:layout_height="23dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
-        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="3dp" />
+    <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
         <TextView android:id="@+id/musicBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="#B8E6FF" android:gravity="center" />
     </LinearLayout>
 </LinearLayout>
