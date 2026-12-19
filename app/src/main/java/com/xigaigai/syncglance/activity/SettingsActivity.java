@@ -87,6 +87,26 @@ public class SettingsActivity extends AppCompatActivity {
         updateSoftButtonLabel(currentSoftKeyCount());
 
         new VehiclePhoto(this);
+        Button theme = findViewById(R.id.themeMode);
+        String[] labels = {"跟随系统", "浅色", "深色"};
+        int[] modes = {androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+                androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO,
+                androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES};
+        android.content.SharedPreferences prefs = getSharedPreferences("appearance", MODE_PRIVATE);
+        int current = prefs.getInt("mode", modes[0]);
+        int selected = current == modes[1] ? 1 : current == modes[2] ? 2 : 0;
+        theme.setText("显示模式 · " + labels[selected]);
+        theme.setOnClickListener(v -> {
+            int active = prefs.getInt("mode", modes[0]);
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("显示模式").setSingleChoiceItems(labels, active == modes[1] ? 1 : active == modes[2] ? 2 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (active == modes[index]) return;
+                    theme.setText("显示模式 · " + labels[index]);
+                    prefs.edit().putInt("mode", modes[index]).apply();
+                    androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(modes[index]);
+                }).show();
+        });
         places = new SavedPlaces(this, savedInstanceState);
 
         // ==================== 空闲界面 ====================

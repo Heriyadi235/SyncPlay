@@ -13,9 +13,9 @@
       将来要正式适配 edge-to-edge 时：把这个 item 删掉，
       再给两个 Activity 的根布局做 insets 处理。
     -->
-    <style name="Theme.SyncGlance" parent="Theme.AppCompat.Light.DarkActionBar">
+    <style name="Theme.SyncGlance" parent="Theme.AppCompat.DayNight.DarkActionBar">
         <item name="colorPrimary">#006FA7</item>
-        <item name="colorPrimaryDark">#004F88</item>
+        <item name="colorPrimaryDark">@color/sky_start</item>
         <item name="colorAccent">@color/accent</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
     </style>
@@ -23,7 +23,7 @@
     <!-- ============ 毛玻璃界面样式（2026-11-29）============ -->
 
     <!-- 手机端蓝白主题 -->
-    <style name="Theme.SyncGlance.Glass" parent="Theme.AppCompat.Light.NoActionBar">
+    <style name="Theme.SyncGlance.Glass" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
         <item name="android:statusBarColor">#004F88</item>
         <item name="android:navigationBarColor">@color/bg_gradient_bottom</item>

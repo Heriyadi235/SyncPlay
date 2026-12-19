@@ -1,0 +1,11 @@
+<resources>
+    <color name="settings_bg">#0D1729</color>
+    <color name="text_primary">#EDF5FF</color>
+    <color name="text_secondary">#C4D5E9</color>
+    <color name="text_tertiary">#ABC1DA</color>
+    <color name="accent">#80CCFF</color>
+    <color name="tile_surface">#192A43</color>
+    <color name="tile_action">#243E60</color>
+    <color name="sky_start">#052844</color>
+    <color name="sky_end">#07527F</color>
+</resources>

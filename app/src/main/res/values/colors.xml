@@ -30,4 +30,8 @@
 
     <!-- 设置页背景（不透明，避免卡片叠卡片看不清） -->
     <color name="settings_bg">#FFF3F6FA</color>
+    <color name="tile_surface">#FFFFFF</color>
+    <color name="tile_action">#EFF5FC</color>
+    <color name="sky_start">#004F88</color>
+    <color name="sky_end">#008ACA</color>
 </resources>
