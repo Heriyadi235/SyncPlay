@@ -42,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
 
     // 状态卡片控件
     private boolean details;
+    private boolean mediaAccess;
     private com.xigaigai.syncglance.display.ScreenPreviewView preview;
     private TextView tvTimerValue;
     private TextView tvTimerHint;
@@ -92,10 +93,23 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnGoHome).setOnClickListener(v -> navigateTo("home", "回家"));
         findViewById(R.id.btnGoWork).setOnClickListener(v -> navigateTo("work", "去公司"));
         View.OnClickListener music = v -> {
+            if (!mediaAccess) {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (android.content.ActivityNotFoundException e) {
+                    toast("请在系统设置中开启 SyncPlay NXT 的通知使用权");
+                }
+                return;
+            }
             NowPlaying song = SyncPlayCore.get().song();
             if (song == null || !song.hasData()) NeteaseControl.startPlayback(this);
             else NeteaseControl.toggle(this);
         };
+        ((View) findViewById(R.id.musicBubble).getParent()).setOnClickListener(v -> {
+            if (!mediaAccess) music.onClick(v);
+            else findViewById(R.id.playCard).requestRectangleOnScreen(
+                    new android.graphics.Rect(0, 0, findViewById(R.id.playCard).getWidth(), 1));
+        });
         findViewById(R.id.playCard).setOnClickListener(music);
         findViewById(R.id.playToggle).setOnClickListener(music);
     }
@@ -117,9 +131,9 @@ public class MainActivity extends AppCompatActivity {
         NowPlaying song = core.song();
         boolean hasSong = song != null && song.hasData();
         boolean playing = hasSong && song.playing;
-        bubble(R.id.musicBubble, playing ? "播放中" : hasSong ? "已暂停" : "未播放", playing);
-        ((TextView) findViewById(R.id.trackTitle)).setText(hasSong ? emptyToDash(song.title) : "未在播放");
-        ((TextView) findViewById(R.id.playToggle)).setText(playing ? "暂停" : "播放");
+        bubble(R.id.musicBubble, !mediaAccess ? "未授权" : playing ? "播放中" : hasSong ? "已暂停" : "未播放", playing);
+        ((TextView) findViewById(R.id.trackTitle)).setText(!mediaAccess ? "需开启通知使用权" : hasSong ? emptyToDash(song.title) : "未在播放");
+        ((TextView) findViewById(R.id.playToggle)).setText(!mediaAccess ? "前往授权" : playing ? "暂停" : "播放");
         Navigation nav = core.renderer().getNavigation();
         boolean guiding = nav != null && nav.hasData();
         boolean map = AmapLinkClient.get(this).isConnected();
@@ -409,6 +423,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        mediaAccess = com.xigaigai.syncglance.service.NotificationCatcher.isEnabled(this);
 
         if (details) SettingsActivity.bindSwitches(this);
 
