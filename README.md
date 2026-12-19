@@ -3,16 +3,15 @@
 把 Android 手机变成 **福特 SYNC 1.1 车机信息面板**的 AppLink 应用：
 歌名 / 歌词 / 导航指令 / 计时器，全部推送到 4 寸非触摸屏上，开车时不用掏手机。
 
-> **命名有点乱，先说明白**
->
-> | 位置 | 名字 |
-> |---|---|
-> | GitHub 仓库 / 车机标题栏 / 车机应用列表 | **SyncPlay** |
-> | Android 工程目录 / 包名 | `SyncGlance` / `com.xigaigai.syncglance` |
-> | 手机桌面图标 | 西改改的Sync |
->
-> 包名和仓库名不统一是历史原因，**不要**为了统一去改 `appName`——
-> 车机按 `appName` 做策略查表和授权记录，改一次等于换了个 App。
+## SyncPlay NXT 实机预览
+
+| 浅色 · 天气与快捷导航 | 车机预览 · 歌词与曲目 | 深色 · 计时与音乐 |
+| :---: | :---: | :---: |
+| ![浅色首页，显示连接状态、天气和回家、去公司快捷键](docs/images/nxt-home.png) | ![连接详情，在手机上预览车机两屏歌词和曲目信息](docs/images/nxt-preview.png) | ![深色首页，横滑查看计时器和网易云音乐播放卡片](docs/images/nxt-media.png) |
+
+在首页左右滑动切换卡片。点「查看详情」，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
+
+本分支的 [SyncPlay NXT](docs/SyncPlay-NXT.md)（`com.xigaigai.syncglance.nxt`）可与稳定版 SyncPlay（`com.xigaigai.syncglance`）并存。两版使用独立的车机注册身份，项目目录均为 `SyncGlance`。
 
 ## 目标环境
 
