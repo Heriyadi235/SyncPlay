@@ -29,6 +29,15 @@
 | SDK | `sdl_android:5.8.0` + `MultiplexTransportConfig`（4.12.2 的旧实现见 `legacy/sdl4` 分支） |
 | 构建 | AGP 9.5.1 / Gradle 9.6.0 / `compileSdk 37`、`minSdk 24`、**`targetSdk 35`**；Java 源/目标级别 11 |
 
+## 支持的数据源
+
+| 手机应用 | 车机显示 | 如何启用 |
+|---|---|---|
+| **高德地图** | 转向指令、路名、剩余距离和预计到达时间 | 在手机高德地图中开始导航，SyncPlay 通过 AmapLink 接收引导信息。仅选好目的地时还没有导航指令。 |
+| **网易云音乐** | 歌名、歌手、播放进度和同步歌词 | 在系统设置中为正在使用的 SyncPlay 版本开启「通知使用权」，再播放歌曲。播放信息来自 Android MediaSession，歌词按曲目单独匹配。 |
+
+两者可以同时使用。没有匹配到歌词时仍可显示曲目信息。其他播放器若提供兼容的媒体会话，也可能显示歌名和进度，歌词和控制能力以实际表现为准。
+
 ## 能做什么
 
 四种状态由「有没有导航数据」×「有没有歌曲数据」决定，两屏各两行文本 + 一行 `mediaTrack`：
@@ -108,28 +117,7 @@ flowchart TB
     class F,D dispatch
 ```
 
-### 播放中切走再返回 FULL
-
-```mermaid
-sequenceDiagram
-    participant HU as 车机
-    participant S as SdlService
-    participant R as StateRenderer
-    participant M as 手机播放状态
-    HU->>S: 离开 FULL
-    S->>R: 清除已确认帧和在途帧引用
-    loop 播放继续
-        M->>R: 更新播放位置
-        R->>R: 更新手机预览
-    end
-    HU->>S: 回到 FULL
-    S->>R: 请求重绘
-    R->>R: 按最新位置选取歌词
-    R->>S: 完整 Show
-    S->>HU: 显示当前画面
-```
-
-**歌词不会逐句补发。** 渲染器只跟踪一条在途 `Show`。等待响应时，新的变化只标记需要刷新，下一次发送时重新计算画面。失焦前的迟到响应无法覆盖新帧。恢复 FULL 时，时钟重投和未完成的初始化请求也可能紧接着发出。
+详细流程见[设计文档中的连接生命周期、RPC 调度和功能依赖](docs/design.md#五生命周期)，以及[时钟管理](docs/design.md#时钟管理流程)。
 
 ### 请求、回调与性能统计
 
@@ -172,7 +160,7 @@ $pkg = "com.xigaigai.syncglance"
 1. 打开 App →「权限检查」授予蓝牙权限
 2. 系统设置 → 通知使用权 → 打开「SyncGlance 通知读取」
 3. 车机蓝牙连上 `SYNC`，App 会自动启动（也可手动开一次）
-4. 手机打开高德并开始导航 → 车机自动显示导航；播放任意音乐 App → 显示歌名与歌词
+4. 在高德地图开始导航，或用网易云音乐播放歌曲。可先在「查看详情」核对手机预览。
 
 ## 改代码前必须知道的硬约束
 
