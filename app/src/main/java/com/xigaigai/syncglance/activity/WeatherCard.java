@@ -53,10 +53,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private CharSequence previousNote;
 
     private void manualRefresh() {
-        if (!prefs.contains("city")) {
-            Toast.makeText(host, "请在「查看详情 → 设置 → 首页天气」中开启天气", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (missingLocation()) return;
         if (refreshing) return;
         long now = System.currentTimeMillis();
         long wait = Weather.manualWait(now, prefs.getLong("manual", 0));
@@ -72,16 +69,24 @@ final class WeatherCard implements DefaultLifecycleObserver {
         refresh();
     }
 
+    private boolean missingLocation() {
+        if (!prefs.getString("city", "").isEmpty()
+                || host.checkSelfPermission(COARSE) == PackageManager.PERMISSION_GRANTED) return false;
+        temperature.setText("—°");
+        note.setText("没有定位权限，请在权限检查中授权或手填城市");
+        return true;
+    }
+
     private void render() {
         icon.setText(prefs.getString("icon", "🌤"));
         temperature.setText(prefs.getString("temp", "—°"));
-        note.setText(prefs.getString("note", prefs.contains("city") ? "点按刷新天气" : "请在设置中开启天气"));
+        note.setText(prefs.getString("note", "点按刷新天气"));
     }
 
     @Override public void onStart(LifecycleOwner owner) {
         render();
         long now = System.currentTimeMillis();
-        if (prefs.contains("city") && Weather.autoDue(now, prefs.getLong("time", 0))
+        if (!missingLocation() && Weather.autoDue(now, prefs.getLong("time", 0))
                 && Weather.manualWait(now, prefs.getLong("lastAttempt", 0)) == 0) refresh();
     }
 

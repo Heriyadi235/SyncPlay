@@ -144,15 +144,6 @@ public class SettingsActivity extends AppCompatActivity {
 
         findViewById(R.id.btnPermCheck).setOnClickListener(v -> checkAllPermissions());
 
-        findViewById(R.id.btnReset).setOnClickListener(v -> {
-            SdlService s = SdlService.getInstance();
-            if (s != null) {
-                s.resetProxy();
-                toast("已重置连接");
-            } else {
-                toast("服务未启动（车机没连时这是正常的）");
-            }
-        });
 
         /*
          * 「重新连接高德」：探活，死了就重置预算重绑。
@@ -263,6 +254,8 @@ public class SettingsActivity extends AppCompatActivity {
         boolean notifOk = com.xigaigai.syncglance.service.NotificationCatcher.isEnabled(this);
         sb.append("通知读取：").append(notifOk ? "✓" : "✗").append('\n');
 
+        sb.append("大致定位：").append(hasLocation() ? "✓" : "✗").append('\n');
+
         // 4. 高德关联启动（只能提示）
         sb.append("高德关联启动：需在系统设置里手动开启\n");
         sb.append("电池优化白名单：建议开启\n");
@@ -271,9 +264,14 @@ public class SettingsActivity extends AppCompatActivity {
                 .setTitle("权限检查")
                 .setMessage(sb.toString())
                 .setPositiveButton("申请权限", (d, w) -> requestRuntimePermissions())
-                .setNeutralButton("开通知读取", (d, w) -> openNotifSettings())
+                .setNeutralButton("开通知读取", (d, w) -> openNotifSettings(this))
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    private boolean hasLocation() {
+        return checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     private void requestRuntimePermissions() {
@@ -293,16 +291,17 @@ public class SettingsActivity extends AppCompatActivity {
                 need.add(android.Manifest.permission.POST_NOTIFICATIONS);
             }
         }
+        if (!hasLocation()) need.add(android.Manifest.permission.ACCESS_COARSE_LOCATION);
         if (need.isEmpty()) { toast("权限都已授予"); return; }
         requestPermissions(need.toArray(new String[0]), 1001);
     }
 
-    private void openNotifSettings() {
+    static void openNotifSettings(android.app.Activity host) {
         try {
-            toast("请在列表里找到 SyncPlay 并打开");
-            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
-        } catch (Exception e) {
-            toast("无法打开设置");
+            host.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            android.widget.Toast.makeText(host, "请在列表里找到 SyncPlay 并打开", android.widget.Toast.LENGTH_SHORT).show();
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(host, "无法打开设置", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 

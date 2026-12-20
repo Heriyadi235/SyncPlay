@@ -96,13 +96,6 @@
             android:layout_marginBottom="10dp"
             android:text="权限检查" />
 
-        <Button
-            android:id="@+id/btnReset"
-            style="@style/PillButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="重置 SYNC 连接" />
 
         <Button
             android:id="@+id/btnReconnectNav"

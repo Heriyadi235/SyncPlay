@@ -92,13 +92,14 @@ public class MainActivity extends AppCompatActivity {
                 new Intent(this, MainActivity.class).putExtra("vehicleDetails", true)));
         findViewById(R.id.btnGoHome).setOnClickListener(v -> navigateTo("home", "回家"));
         findViewById(R.id.btnGoWork).setOnClickListener(v -> navigateTo("work", "去公司"));
+        ((View) findViewById(R.id.navBubble).getParent()).setOnClickListener(v -> {
+            android.widget.HorizontalScrollView cards = findViewById(R.id.homeCards);
+            cards.smoothScrollTo(findViewById(R.id.navCard).getLeft()
+                    - findViewById(R.id.weatherCard).getLeft(), 0);
+        });
         View.OnClickListener music = v -> {
             if (!mediaAccess) {
-                try {
-                    startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                } catch (android.content.ActivityNotFoundException e) {
-                    toast("请在系统设置中开启 SyncPlay 的通知使用权");
-                }
+                SettingsActivity.openNotifSettings(this);
                 return;
             }
             NowPlaying song = SyncPlayCore.get().song();

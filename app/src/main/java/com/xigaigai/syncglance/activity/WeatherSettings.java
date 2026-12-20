@@ -31,8 +31,8 @@ final class WeatherSettings {
     }
 
     private void updateLabel() {
-        String city = prefs.getString("city", null);
-        button.setText("首页天气 · " + (city == null ? "已关闭" : city.isEmpty() ? "大致位置" : city));
+        String city = prefs.getString("city", "");
+        button.setText("首页天气 · " + (city.isEmpty() ? "大致位置" : city));
     }
 
     private void show() {
@@ -44,7 +44,7 @@ final class WeatherSettings {
                     else permission.launch(coarse);
                 })
                 .setNeutralButton("手填城市", (d, i) -> cityDialog())
-                .setNegativeButton("关闭天气", (d, i) -> select(null)).show();
+                .setNegativeButton("取消", null).show();
     }
 
     private void cityDialog() {
@@ -60,9 +60,9 @@ final class WeatherSettings {
     }
 
     private void select(String city) {
-        if (city != null && city.equals(prefs.getString("city", null))) return;
+        if (city.equals(prefs.getString("city", ""))) return;
         SharedPreferences.Editor edit = prefs.edit().clear();
-        if (city != null) edit.putString("city", city);
+        edit.putString("city", city);
         edit.apply();
         updateLabel();
     }
