@@ -3,6 +3,15 @@ package com.xigaigai.syncglance.activity;
 import java.util.Locale;
 
 final class Weather {
+    static boolean autoDue(long now, long success) {
+        return success == 0 || now < success || now - success > 60 * 60_000L;
+    }
+
+    static long manualWait(long now, long lastTap) {
+        if (lastTap == 0 || now < lastTap) return 0;
+        return Math.max(0L, 3 * 60_000L - (now - lastTap));
+    }
+
     static boolean recent(long ageMillis) {
         return ageMillis >= 0 && ageMillis <= 30 * 60_000L;
     }

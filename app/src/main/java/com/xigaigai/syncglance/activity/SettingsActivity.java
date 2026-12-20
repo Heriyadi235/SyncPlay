@@ -88,6 +88,7 @@ public class SettingsActivity extends AppCompatActivity {
         updateSoftButtonLabel(currentSoftKeyCount());
 
         new VehiclePhoto(this);
+        new WeatherSettings(this);
         Button theme = findViewById(R.id.themeMode);
         String[] labels = {"跟随系统", "浅色", "深色"};
         int[] modes = {androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,

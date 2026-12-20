@@ -52,6 +52,10 @@
             android:layout_height="wrap_content"
             android:text="更换或恢复首页车图" />
 
+        <Button android:id="@+id/weatherSettings" style="@style/PillButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="首页天气" />
+
         <TextView style="@style/SettingsSection" android:text="常用地点 · 高德导航"
             android:layout_width="match_parent" android:layout_height="wrap_content" />
         <Button android:id="@+id/placeHome" style="@style/PillButton"

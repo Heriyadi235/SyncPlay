@@ -4,6 +4,23 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public class WeatherTest {
+    @Test public void autoRefreshOnlyAfterOneHour() {
+        long start = 10_000L;
+        org.junit.Assert.assertTrue(Weather.autoDue(start, 0));
+        org.junit.Assert.assertFalse(Weather.autoDue(start + 3_600_000, start));
+        org.junit.Assert.assertTrue(Weather.autoDue(start + 3_600_001, start));
+        org.junit.Assert.assertTrue(Weather.autoDue(start - 1, start));
+    }
+
+    @Test public void manualRefreshCooldown() {
+        long start = 10_000L;
+        assertEquals(0L, Weather.manualWait(start, 0));
+        assertEquals(180_000L, Weather.manualWait(start, start));
+        assertEquals(1L, Weather.manualWait(start + 179_999, start));
+        assertEquals(0L, Weather.manualWait(start + 180_000, start));
+        assertEquals(0L, Weather.manualWait(start - 1, start));
+    }
+
     @Test public void recentLocationOnly() {
         org.junit.Assert.assertFalse(Weather.recent(-1));
         org.junit.Assert.assertTrue(Weather.recent(1800000));

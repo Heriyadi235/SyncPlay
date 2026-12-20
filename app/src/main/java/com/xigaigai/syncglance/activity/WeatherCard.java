@@ -6,12 +6,9 @@ import android.content.pm.PackageManager;
 import android.location.LocationManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.widget.EditText;
+import android.widget.Toast;
 import android.widget.TextView;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.ContextCompat;
 import androidx.core.location.LocationManagerCompat;
 import androidx.core.os.CancellationSignal;
@@ -34,7 +31,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private final SharedPreferences prefs;
     private final TextView icon, temperature, note;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ActivityResultLauncher<String> permission;
+    private boolean refreshing;
     private final java.util.List<CancellationSignal> signals = new java.util.ArrayList<>();
     private int generation;
 
@@ -44,61 +41,43 @@ final class WeatherCard implements DefaultLifecycleObserver {
         icon = host.findViewById(R.id.weatherIcon);
         temperature = host.findViewById(R.id.weatherTemp);
         note = host.findViewById(R.id.weatherNote);
-        permission = host.registerForActivityResult(new ActivityResultContracts.RequestPermission(),
-                granted -> {
-                    if (granted) select("");
-                    else cityDialog();
-                });
-        host.findViewById(R.id.weatherCard).setOnClickListener(v ->
-                new AlertDialog.Builder(host).setTitle("首页天气")
-                    .setMessage("首页打开时向 Open-Meteo 查询天气。定位仅发送保留一位小数的经纬度，也可直接发送城市名。")
-                    .setPositiveButton("大致位置", (d, i) -> {
-                        if (allowed()) select("");
-                        else permission.launch(COARSE);
-                    })
-                    .setNeutralButton("手填城市", (d, i) -> cityDialog())
-                    .setNegativeButton("关闭天气", (d, i) -> {
-                        cancel();
-                        prefs.edit().clear().apply();
-                        render();
-                    }).show());
+        host.findViewById(R.id.weatherCard).setOnClickListener(v -> manualRefresh());
         host.getLifecycle().addObserver(this);
     }
 
-    private boolean allowed() {
-        return host.checkSelfPermission(COARSE) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void cityDialog() {
-        EditText input = new EditText(host);
-        input.setSingleLine();
-        input.setHint("输入城市名");
-        input.setText(prefs.getString("city", ""));
-        new AlertDialog.Builder(host).setTitle("按城市查询").setView(input)
-                .setPositiveButton("查询", (d, i) -> {
-                    String city = input.getText().toString().trim();
-                    if (!city.isEmpty()) select(city);
-                }).setNegativeButton("取消", null).show();
-    }
-
-    private void select(String city) {
-        prefs.edit().clear().putString("city", city).apply();
+    private void manualRefresh() {
+        if (!prefs.contains("city")) {
+            Toast.makeText(host, "请在「查看详情 → 设置 → 首页天气」中开启天气", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (refreshing) return;
+        long now = System.currentTimeMillis();
+        long wait = Weather.manualWait(now, prefs.getLong("manual", 0));
+        if (wait > 0) {
+            Toast.makeText(host, (wait + 999) / 1000 + " 秒后可再次刷新", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        prefs.edit().putLong("manual", now).apply();
         refresh();
     }
 
     private void render() {
         icon.setText(prefs.getString("icon", "🌤"));
         temperature.setText(prefs.getString("temp", "—°"));
-        note.setText(prefs.getString("note", "点按获取天气"));
+        note.setText(prefs.getString("note", prefs.contains("city") ? "点按刷新天气" : "请在设置中开启天气"));
     }
 
     @Override public void onStart(LifecycleOwner owner) {
         render();
-        long age = System.currentTimeMillis() - prefs.getLong("time", 0);
-        if (prefs.contains("city") && (age < 0 || age >= 1800000L)) refresh();
+        long now = System.currentTimeMillis();
+        if (prefs.contains("city") && Weather.autoDue(now, prefs.getLong("time", 0))
+                && Weather.manualWait(now, prefs.getLong("lastAttempt", 0)) == 0) refresh();
     }
 
-    @Override public void onStop(LifecycleOwner owner) { cancel(); }
+    @Override public void onStop(LifecycleOwner owner) {
+        cancel();
+        refreshing = false;
+    }
 
     private void cancel() {
         generation++;
@@ -109,22 +88,29 @@ final class WeatherCard implements DefaultLifecycleObserver {
 
     private void fail(String message) {
         cancel();
-        temperature.setText("—°");
-        icon.setText("☁️");
-        note.setText(message);
+        refreshing = false;
+        if (prefs.contains("time")) {
+            render();
+            Toast.makeText(host, message + "，保留上次天气", Toast.LENGTH_SHORT).show();
+        } else {
+            temperature.setText("—°");
+            icon.setText("☁️");
+            note.setText(message);
+        }
     }
 
     private void refresh() {
         cancel();
+        refreshing = true;
+        prefs.edit().putLong("lastAttempt", System.currentTimeMillis()).apply();
         String city = prefs.getString("city", "");
-        temperature.setText("—°");
         note.setText("正在查询…");
         if (!city.isEmpty()) {
             fetch(generation, city, 0, 0);
             return;
         }
-        if (!allowed()) {
-            fail("点按授权或填城市");
+        if (host.checkSelfPermission(COARSE) != PackageManager.PERMISSION_GRANTED) {
+            fail("请在设置中授权或填城市");
             return;
         }
         LocationManager manager = host.getSystemService(LocationManager.class);
@@ -166,7 +152,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
         }
         if (request != generation) return;
         if (signals.isEmpty()) fail("定位不可用，可填城市");
-        else main.postDelayed(() -> fail("未定位，点按可填城市"), 25000);
+        else main.postDelayed(() -> fail("未定位，请在设置中填城市"), 25000);
     }
 
     private void fetch(int id, String city, double latitude, double longitude) {
@@ -190,6 +176,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
                 String summary = sky[1] + " · " + name;
                 main.post(() -> {
                     if (generation != id) return;
+                    refreshing = false;
                     prefs.edit().putLong("time", System.currentTimeMillis()).putString("temp", temp)
                             .putString("icon", sky[0]).putString("note", summary).apply();
                     render();
