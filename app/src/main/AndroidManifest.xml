@@ -66,6 +66,11 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SyncGlance">
+        <activity
+            android:name="com.smartdevicelink.managers.lockscreen.SDLLockScreenActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SyncGlance.Glass" />
+
         <!-- 主题见 res/values/themes.xml：
              自带 windowOptOutEdgeToEdgeEnforcement（targetSdk 35 的 edge-to-edge 开关）。
              ★ 这个属性只能写在 style 里，写在本标签上不生效。 -->

@@ -2,6 +2,7 @@ package com.xigaigai.syncglance.activity;
 
 import android.content.Context;
 import com.xigaigai.syncglance.receiver.RouterPreheater;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
@@ -130,6 +131,10 @@ public class SettingsActivity extends AppCompatActivity {
          * 状态存在 VoiceFeedback 里（SharedPreferences），车机侧读它决定发不发。
          */
         bindSwitches(this);
+        android.widget.Switch drivingLock = findViewById(R.id.swDrivingLock);
+        drivingLock.setChecked(Sdl58Connection.drivingLockEnabled(this));
+        drivingLock.setOnCheckedChangeListener((button, enabled) ->
+                Sdl58Connection.setDrivingLockEnabled(this, enabled));
 
         // ==================== 连接与权限 ====================
 

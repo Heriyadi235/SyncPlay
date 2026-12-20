@@ -2,6 +2,7 @@ package com.xigaigai.syncglance.sdl.sdk;
 
 import android.content.Context;
 import com.smartdevicelink.managers.SdlManager;
+import com.smartdevicelink.managers.lockscreen.LockScreenConfig;
 import java.util.function.BooleanSupplier;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.RPCResponse;
@@ -16,6 +17,16 @@ import java.util.Vector;
 import java.util.function.Consumer;
 
 public final class Sdl58Connection implements SdlConnection {
+    private static final String LOCK_KEY = "driving_lock";
+
+    public static boolean drivingLockEnabled(Context context) {
+        return context.getSharedPreferences("driving", Context.MODE_PRIVATE).getBoolean(LOCK_KEY, true);
+    }
+
+    public static void setDrivingLockEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences("driving", Context.MODE_PRIVATE).edit().putBoolean(LOCK_KEY, enabled).apply();
+    }
+
     private final SdlManager manager;
     private final Sdl58Transport transport;
 
@@ -38,6 +49,11 @@ public final class Sdl58Connection implements SdlConnection {
         // 音乐由外部播放器输出，允许在蓝牙音频就绪前建立 RPC 会话。
         config.setRequiresAudioSupport(false);
         builder.setTransportType(config);
+        LockScreenConfig lock = new LockScreenConfig();
+        lock.setDisplayMode(drivingLockEnabled(context)
+                ? LockScreenConfig.DISPLAY_MODE_REQUIRED_ONLY
+                : LockScreenConfig.DISPLAY_MODE_NEVER);
+        builder.setLockScreenConfig(lock);
         builder.setShortAppName(identity.shortName);
         builder.setAppTypes(new Vector<>(Collections.singletonList(AppHMIType.MEDIA)));
         builder.setLanguage(Language.ZH_CN);
