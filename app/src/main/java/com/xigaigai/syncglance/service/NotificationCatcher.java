@@ -11,6 +11,7 @@ import android.media.session.PlaybackState;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
+import com.xigaigai.syncglance.media.MediaSource;
 import com.xigaigai.syncglance.model.NowPlaying;
 import com.xigaigai.syncglance.util.Log2;
 
@@ -23,15 +24,6 @@ import java.util.List;
 public class NotificationCatcher extends NotificationListenerService {
 
     private static final String TAG = "Notif";
-
-    /** 已知音乐播放器在会话排序时加权，不作为过滤条件。 */
-    private static final String[] KNOWN_MUSIC = {
-            "com.netease.cloudmusic",           // 网易云音乐
-            "com.tencent.qqmusic",              // QQ 音乐
-            "com.kugou.android",                // 酷狗
-            "com.spotify.music",
-            "com.google.android.apps.youtube.music",
-    };
 
     public interface MusicListener {
         void onNowPlaying(NowPlaying np);
@@ -296,7 +288,7 @@ public class NotificationCatcher extends NotificationListenerService {
             if (c == null) continue;
             PlaybackState state = c.getPlaybackState();
             boolean playing = state != null && state.getState() == PlaybackState.STATE_PLAYING;
-            int rank = sessionRank(playing, matches(c.getPackageName(), KNOWN_MUSIC),
+            int rank = sessionRank(playing, MediaSource.fromPackage(c.getPackageName()) != MediaSource.UNKNOWN,
                     c.getSessionToken().equals(displayedToken));
             if (rank > bestRank) {
                 best = c;
@@ -506,7 +498,7 @@ public class NotificationCatcher extends NotificationListenerService {
         lastPlayingUpdateAt = android.os.SystemClock.elapsedRealtime();
         lastTitle = np.title;
 
-        String sig = np.title + "|" + np.artist + "|" + np.playing
+        String sig = np.sourcePackage + "|" + np.title + "|" + np.artist + "|" + np.playing
                 + "|" + (np.positionMs / 10_000);
         if (!sig.equals(lastSessionLog)) {
             lastSessionLog = sig;
@@ -688,11 +680,5 @@ public class NotificationCatcher extends NotificationListenerService {
     private static String str(MediaMetadata md, String key) {
         CharSequence cs = md.getText(key);
         return cs == null ? null : cs.toString();
-    }
-
-    private static boolean matches(String pkg, String[] list) {
-        if (pkg == null) return false;
-        for (String p : list) if (p.equals(pkg)) return true;
-        return false;
     }
 }

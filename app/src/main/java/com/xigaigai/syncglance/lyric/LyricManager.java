@@ -3,6 +3,7 @@ package com.xigaigai.syncglance.lyric;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.xigaigai.syncglance.media.MediaSource;
 import com.xigaigai.syncglance.model.NowPlaying;
 import com.xigaigai.syncglance.util.Log2;
 
@@ -28,14 +29,13 @@ import java.util.concurrent.Executors;
  * 降级链：
  *   ① 内存缓存
  *   ② 本地磁盘缓存（.lrc）
- *   ③ 网易云音乐（主源，两步：搜索定位 songId → 拉 lrc）
+ *   ③ 仅网易云会话尝试网易云直查和搜索
  *   ④ lrclib 三级降级：原名 → 剥括号 → /api/search 模糊
  *   ⑤ 都没有 → 空（写入负缓存，避免反复重查）
  *
  * 关于「歌名（中文名）」：
  *   网易云常把曲名做成带括号的形式，直接拿去精确匹配会失败。
- *   统一用 {@link TitleNorm} 剥括号 + 规范化歌手，缓存 key 也用规范名，
- *   这样「晴天」和「晴天（原唱 周杰伦）」落到同一份缓存。
+ *   查询时可用 TitleNorm 规范化，缓存保留来源、完整歌名和歌手。
  *
  * lrclib 要点：
  *   - 免费无 API key，duration 必须匹配 ±2 秒，否则 404
@@ -110,20 +110,25 @@ public class LyricManager {
      *   → ②' 原始磁盘缓存（.lrc）→ ②.5 负缓存（.none）→ ③ 网络
      */
     public void load(NowPlaying song, Callback cb) {
-        if (song == null || !song.hasData()) {
+        // 切到视频会话也要让上一个播放器的异步回调失效。
+        final int seq = ++loadSeq;
+        final MediaSource sourceType = song == null ? MediaSource.UNKNOWN
+                : MediaSource.fromPackage(song.sourcePackage);
+        if (sourceType == MediaSource.UNKNOWN || !song.hasData()) {
             current = null;
             currentKey = null;
             if (cb != null) cb.onLyrics(song, null);
             return;
         }
 
-        final int seq = ++loadSeq;
         final String key = cacheKey(song);
         if (key.equals(currentKey) && current != null) {
             if (cb != null) cb.onLyrics(song, current);
             return;
         }
 
+        current = null;
+        currentKey = null;
         final File rawFile = new File(cacheDir, key + ".lrc");
         final File syncFile = SyncLyric.fileFor(cacheDir, key);
 
@@ -153,14 +158,14 @@ public class LyricManager {
         // ②.5 负缓存：最近查过且确实没有，短期内不再打网络
         File neg = new File(cacheDir, key + NEG_SUFFIX);
         if (neg.exists() && System.currentTimeMillis() - neg.lastModified() < NEG_TTL_MS) {
-        Log2.i(TAG, "负缓存命中: " + song.title);
+            Log2.i(TAG, "负缓存命中: " + song.title);
             current = null;
             currentKey = key;
             if (cb != null) cb.onLyrics(song, null);
             return;
         }
 
-        // ③ 在线查询：网易云优先，lrclib 兜底
+        // ③ 仅已知音乐会话可联网查词
         io.execute(() -> {
             String lrc = null;
             String src = null;
@@ -168,19 +173,23 @@ public class LyricManager {
             // 前者绝不能写负缓存，否则一次断网会让这首歌"消失"六小时。
             boolean[] netError = {false};
 
-            // ③-A 网易云音乐（先 MEDIA_ID 直取，再退搜索）
-            try {
-                lrc = NeteaseLyric.fetch(song.mediaId, song.title, song.artist, song.durationMs);
-                if (lrc != null && !lrc.trim().isEmpty()) {
-                    src = "网易云";
-                } else {
-                    lrc = null;
-                    if (NeteaseLyric.lastWasNetworkError()) netError[0] = true;
+            if (seq != loadSeq) return;
+            if (sourceType == MediaSource.NETEASE) {
+                // ③-A 网易云音乐（先 MEDIA_ID 直取，再退搜索）
+                try {
+                    lrc = NeteaseLyric.fetch(song.mediaId, song.title, song.artist, song.durationMs);
+                    if (lrc != null && !lrc.trim().isEmpty()) {
+                        src = "网易云";
+                    } else {
+                        lrc = null;
+                        if (NeteaseLyric.lastWasNetworkError()) netError[0] = true;
+                    }
+                } catch (Exception e) {
+                    Log2.w(TAG, "网易云异常: " + e.getMessage());
+                    netError[0] = true;
                 }
-            } catch (Exception e) {
-                Log2.w(TAG, "网易云异常: " + e.getMessage());
-                netError[0] = true;
             }
+            if (seq != loadSeq) return;
 
             // ③-B lrclib 三级降级
             if (lrc == null) {
@@ -511,7 +520,7 @@ public class LyricManager {
 
     // ---------------- 缓存 ----------------
 
-    private static String cacheKey(NowPlaying song) {
+    static String cacheKey(NowPlaying song) {
         // ★ 用「通知里来的原始完整歌名」做 key，不做任何剥括号。
         //
         //   原因：剥括号后「夕阳之歌」和「夕阳之歌 (Live)」会撞成同一个 key，
@@ -520,7 +529,7 @@ public class LyricManager {
         //
         //   时长不参与 key —— 很多播放器不给 duration（=0），
         //   那时同名不同版本会全撞在一起。时长只在命中后做校验。
-        String raw = (song.title == null ? "" : song.title).trim() + "|"
+        String raw = song.sourcePackage + "|" + (song.title == null ? "" : song.title).trim() + "|"
                 + (song.artist == null ? "" : song.artist).trim();
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");

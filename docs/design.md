@@ -460,7 +460,17 @@ PlaybackState ps = c.getPlaybackState();   // 播放状态 + 位置
 
 ### 3.2 歌词
 
-**主源：网易云音乐**（实测无需登录、无需签名，带 `Referer` 即可）
+查词前，`MediaSource` 根据当前 `MediaController.getPackageName()` 选择来源。会话排序沿用同一份播放器名单。
+
+| 会话来源 | 查词路径 |
+|---|---|
+| 网易云音乐（`com.netease.cloudmusic`） | 网易云直查或搜索，未命中再查 LRCLIB |
+| QQ 音乐、酷狗、Spotify、YouTube Music | 仅查 LRCLIB |
+| Bilibili 等其他应用、来源未知 | 清空歌词，跳过歌词缓存和所有查词请求，保留媒体信息 |
+
+同名同歌手切换播放器也会重新判断来源。自动加载和手动重查共用入口。切换时递增请求序号，旧请求的回调不能更新当前歌词。来源按应用包名判断，音乐应用内的播客等内容也按该应用处理。
+
+**网易云音乐接口**（实测无需登录、无需签名，带 `Referer` 即可）
 
 ```
 ① 搜索定位 songId
@@ -478,9 +488,9 @@ GET https://music.163.com/api/song/lyric?id=xxx&lv=1&kv=1&tv=-1
 ```
 ① 内存缓存
 ② 成品缓存（.sync.lrc：转写 + 折行 + 翻页都已做完，显示时零算力）
-②' 原始磁盘缓存（.lrc，key = 原始完整歌名 + 歌手的 MD5）
+②' 原始磁盘缓存（.lrc，key = 来源包名 + 原始完整歌名 + 歌手的 MD5）
 ②.5 负缓存（.none 文件，6 小时过期）—— 跳过网络
-③-A 网易云：MEDIA_ID 直取（优先）→ 搜歌 → 硬门槛筛候选 → 拉 lrc
+③-A 仅网易云会话：MEDIA_ID 直取（优先）→ 搜歌 → 硬门槛筛候选 → 拉 lrc
 ③-B lrclib 三级：原名精确 → 剥括号精确 → /api/search 模糊
 ④ 显示「无歌词信息」
 ```

@@ -2,7 +2,7 @@ package com.xigaigai.syncglance.model;
 
 /**
  * 当前播放的歌曲状态。
- * 由 {@link com.xigaigai.syncglance.service.MediaWatcher} 维护。
+ * 由 {@link com.xigaigai.syncglance.service.NotificationCatcher} 维护。
  */
 public class NowPlaying {
 
@@ -31,7 +31,7 @@ public class NowPlaying {
 
     public boolean sameSong(NowPlaying other) {
         if (other == null) return false;
-        return eq(title, other.title) && eq(artist, other.artist);
+        return eq(sourcePackage, other.sourcePackage) && eq(title, other.title) && eq(artist, other.artist);
     }
 
     public void copyFrom(NowPlaying o) {
