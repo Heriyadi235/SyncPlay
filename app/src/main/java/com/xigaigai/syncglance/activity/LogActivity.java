@@ -18,27 +18,14 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.xigaigai.syncglance.R;
 import com.xigaigai.syncglance.diagnostic.DiagnosticReport;
 import com.xigaigai.syncglance.core.SyncPlayCore;
-import com.xigaigai.syncglance.display.ScreenPreviewView;
-import com.xigaigai.syncglance.display.StateRenderer;
-import com.xigaigai.syncglance.nav.AmapLinkClient;
-import com.xigaigai.syncglance.service.NotificationCatcher;
 import com.xigaigai.syncglance.service.SdlService;
 import com.xigaigai.syncglance.util.Log2;
 
-/**
- * 通信日志 + 车机屏幕预览。
- *
- * 从主界面左边缘右滑进入。
- *
- * 上半部分：日志（可复制、分享、切换原始 JSON、清空）
- * 下半部分：车机屏幕的字符预览
- */
+/** 通信日志与专项诊断。 */
 public class LogActivity extends AppCompatActivity {
 
     private TextView logView;
     private ScrollView logScroll;
-    private ScreenPreviewView previewCtrl;
-    private Button rawBtn;
     private Button pauseBtn;
 
     private boolean autoRefresh = true;
@@ -51,7 +38,6 @@ public class LogActivity extends AppCompatActivity {
             refreshDiagnostic();
             if (autoRefresh) {
                 refreshLog();
-                refreshPreview();
             }
             main.postDelayed(this, 1000);
         }
@@ -65,17 +51,14 @@ public class LogActivity extends AppCompatActivity {
 
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("信息");
+            getSupportActionBar().setTitle("通信日志");
         }
 
         logView = findViewById(R.id.logText);
         logScroll = findViewById(R.id.logScroll2);
-        previewCtrl = new ScreenPreviewView(findViewById(R.id.previewInclude));
-        rawBtn = findViewById(R.id.btnRawToggle);
         pauseBtn = findViewById(R.id.btnPauseScroll);
 
         logView.setTextIsSelectable(true);
-        updateRawButton();
 
         findViewById(R.id.btnCopy).setOnClickListener(v -> copyAll());
         findViewById(R.id.btnShare).setOnClickListener(v -> shareAll());
@@ -85,21 +68,16 @@ public class LogActivity extends AppCompatActivity {
             lastLength = -1;
             toast("已清空");
         });
-        findViewById(R.id.btnRawToggle).setOnClickListener(v -> {
-            Log2.setRawEnabled(!Log2.isRawEnabled());
-            updateRawButton();
-        });
         pauseBtn.setOnClickListener(v -> {
             autoRefresh = !autoRefresh;
             pauseBtn.setText(autoRefresh ? "暂停刷新" : "继续刷新");
-            if (autoRefresh) { refreshLog(); refreshPreview(); }
+            if (autoRefresh) refreshLog();
         });
 
         // 清空歌词缓存：歌词匹配错了 / 负缓存把有歌词的歌锁死，都靠它强制重查
         findViewById(R.id.btnClearLyricCache).setOnClickListener(v -> confirmClearLyricCache());
 
         refreshLog();
-        refreshPreview();
     }
 
     /** 清空歌词缓存（二次确认，避免误触把几十首歌的缓存删了） */
@@ -116,10 +94,6 @@ public class LogActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void updateRawButton() {
-        rawBtn.setText("JSON:" + (Log2.isRawEnabled() ? "开" : "关"));
-    }
-
     private void refreshLog() {
         String full = Log2.getFullLog();
         if (full.isEmpty()) full = Log2.getUiLog();
@@ -129,18 +103,6 @@ public class LogActivity extends AppCompatActivity {
         if (logScroll != null) {
             logScroll.post(() -> logScroll.fullScroll(ScrollView.FOCUS_DOWN));
         }
-    }
-
-    /**
-     * 刷新车机屏幕预览。
-     *
-     * 预览器只吃「一帧」——由 StateRenderer 算出「如果现在发会发什么」。
-     * 它不依赖 SdlService 是否存活，也不关心歌词怎么切、数据从哪来；
-     * 计时器那一格由预览器自己按 ClockInstruction 走表。
-     */
-    private void refreshPreview() {
-        if (previewCtrl == null) return;
-        previewCtrl.render(SyncPlayCore.get().renderer().getLastFrame());
     }
 
     private String currentText() {
@@ -217,43 +179,13 @@ public class LogActivity extends AppCompatActivity {
         super.onResume();
         autoRefresh = true;
         lastLength = -1;
-        /*
-         * ★ 信息页打开 = 用户正在看车机屏幕预览。
-         *
-         *   不是 HMI_FULL 的时候，导航包只在"有人看"的时候才解码 —— AES-GCM 是
-         *   CPU 大头，后台一直解密纯属浪费电。两页都不满足时仍然读 fd 并关闭，
-         *   只记心跳，不解密。（原来那个「始终解析导航包」开关就是干这个的，现已去掉）
-         */
-        AmapLinkClient.setPreviewVisible(true);
-        previewCtrl.render(SyncPlayCore.get().renderer().getLastFrame());
-        // 预览可见 = 「有人在看」，位置心跳要跟着起来（歌词才会滚）
-        SyncPlayCore.get().renderer().ensureTickers();
         main.post(ticker);
     }
 
     @Override
     protected void onPause() {
         main.removeCallbacks(ticker);
-        AmapLinkClient.setPreviewVisible(false);
-        // 预览不可见了，位置心跳可能就该停了（没连车机时尤其要停）
-        SyncPlayCore.get().renderer().ensureTickers();
         super.onPause();
-    }
-
-    @Override
-    protected void onDestroy() {
-        /*
-         * ★ 必须 stop 预览器的内部计时器。
-         *
-         *   ScreenPreviewView 里有一台 400ms 的 clockTicker（模拟车机时钟格走表），
-         *   它是自续期的：只要启动过就永不停。以前这里没有 onDestroy、也没人调
-         *   release()，后果是「打开过一次信息页，400ms 的 ticker 就永久跑下去」，
-         *   而且一直持有本 Activity 的 View 引用（耗电 + 泄漏）。
-         */
-        main.removeCallbacks(ticker);
-        if (previewCtrl != null) previewCtrl.release();
-        AmapLinkClient.setPreviewVisible(false);
-        super.onDestroy();
     }
 
     @Override

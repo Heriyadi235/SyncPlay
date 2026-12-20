@@ -89,6 +89,9 @@ public class SettingsActivity extends AppCompatActivity {
 
         new VehiclePhoto(this);
         new WeatherSettings(this);
+        android.widget.Switch rawJson = findViewById(R.id.swRawJson);
+        rawJson.setChecked(Log2.isRawEnabled());
+        rawJson.setOnCheckedChangeListener((button, enabled) -> Log2.setRawEnabled(enabled));
         Button theme = findViewById(R.id.themeMode);
         String[] labels = {"跟随系统", "浅色", "深色"};
         int[] modes = {androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,

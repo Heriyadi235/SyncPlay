@@ -207,7 +207,15 @@
             style="@style/PillButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="通信日志与屏幕预览" />
+            android:text="通信日志与问题反馈" />
+
+        <Switch
+            android:id="@+id/swRawJson"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="在本地日志中记录原始 RPC JSON"
+            android:textSize="14sp" />
 
         <!-- ========== 关于 ========== -->
         <TextView
