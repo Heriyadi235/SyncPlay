@@ -26,7 +26,7 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:text="分享反馈"
+            android:text="上传日志"
             android:textSize="13sp" />
 
         <Button

@@ -58,7 +58,20 @@ final class BugReport {
         return out.toString();
     }
 
-    private static String recent() {
+    private static final Pattern RPC = Pattern.compile(
+            "^\\d{2}:\\d{2}:\\d{2}\\.\\d{3}  (?:→|←|←RAI) \\{.*\\}$");
+
+    static String attachment(String log, boolean includeRaw) {
+        String summary = events(log);
+        if (!includeRaw) return summary;
+        StringBuilder out = new StringBuilder(summary).append("\n近期原始 RPC JSON\n");
+        for (String line : log.split("\\r?\\n")) {
+            if (RPC.matcher(line).matches()) out.append(line).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static String recent(boolean includeRaw) {
         File file = new File(Log2.logFilePath());
         if (file.isFile()) {
             try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
@@ -67,13 +80,13 @@ final class BugReport {
                 input.seek(length - size);
                 byte[] bytes = new byte[size];
                 input.readFully(bytes);
-                return events(new String(bytes, StandardCharsets.UTF_8));
+                return attachment(new String(bytes, StandardCharsets.UTF_8), includeRaw);
             } catch (IOException ignored) { /* 日志轮转时使用内存记录 */ }
         }
-        return events(Log2.getFullLog());
+        return attachment(Log2.getFullLog(), includeRaw);
     }
 
-    private static File create(Activity host) throws IOException {
+    private static File create(Activity host, boolean includeRaw) throws IOException {
         StringBuilder text = new StringBuilder("SyncPlay ").append(AppInfo.versionName(host))
                 .append(" / ").append(AppInfo.GIT_REVISION).append(" / ").append(AppInfo.BUILD_TIME)
                 .append("\nAndroid API ").append(Build.VERSION.SDK_INT)
@@ -98,7 +111,7 @@ final class BugReport {
                         .append(' ').append(row.averageMs).append(' ').append(row.maxMs).append('\n');
             }
         }
-        text.append("\n近期事件（本地时间，可跨会话）\n").append(recent());
+        text.append("\n近期事件（本地时间，可跨会话）\n").append(recent(includeRaw && Log2.isRawEnabled()));
         File dir = new File(host.getCacheDir(), "feedback");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
         File[] old = dir.listFiles();
@@ -112,10 +125,10 @@ final class BugReport {
         return file;
     }
 
-    static void compose(Activity host, String address) {
+    static void compose(Activity host, String address, boolean includeRaw) {
         new Thread(() -> {
             try {
-                Uri uri = FileProvider.getUriForFile(host, host.getPackageName() + ".feedback", create(host));
+                Uri uri = FileProvider.getUriForFile(host, host.getPackageName() + ".feedback", create(host, includeRaw));
                 host.runOnUiThread(() -> {
                     if (!host.isFinishing() && !host.isDestroyed()) openMail(host, address, uri);
                 });

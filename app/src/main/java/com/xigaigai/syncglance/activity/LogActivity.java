@@ -166,11 +166,14 @@ public class LogActivity extends AppCompatActivity {
 
     private void shareAll() {
         String address = getString(R.string.feedback_email);
-        new AlertDialog.Builder(this).setTitle("通过邮件反馈问题")
+        boolean raw = Log2.isRawEnabled();
+        new AlertDialog.Builder(this).setTitle("通过邮件上传日志")
                 .setMessage((address.isEmpty() ? "请在邮件中填写收件人。" : "收件人：" + address)
-                        + "\n\n附件包含应用和 Android 版本、权限及开关状态、连接事件、RPC 统计和异常类型。不会附上原始 JSON、歌曲、位置或设备标识。\n\n请在邮件应用中核对附件并补充问题描述，确认后再发送。")
+                        + "\n\n附件包含应用和 Android 版本、权限及开关状态、连接事件、RPC 统计和异常类型。"
+                        + (raw ? "\n\n已开启原始 JSON，附件将包含近期车机 RPC 报文，可能含位置、歌曲、设备标识等隐私信息。可取消并在设置中关闭记录后再上传。" : "不附带原始 JSON。")
+                        + "\n\n请在邮件应用中核对附件并补充问题描述，确认后再发送。")
                 .setNegativeButton("取消", null)
-                .setPositiveButton("撰写邮件", (dialog, which) -> BugReport.compose(this, address))
+                .setPositiveButton("撰写邮件", (dialog, which) -> BugReport.compose(this, address, raw))
                 .show();
     }
 

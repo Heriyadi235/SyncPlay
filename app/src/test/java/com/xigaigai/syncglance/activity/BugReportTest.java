@@ -11,6 +11,10 @@ public class BugReportTest {
                 + time + "[Crash] ✗ 未捕获异常，线程=私人信息\n"
                 + "Caused by: android.content.ActivityNotFoundException: 私人路径\n"
                 + time + "[Render] 歌词与导航\n";
+        String rpc = time + "→ {\"command\":\"Show\"}\n" + time + "←RAI {\"ok\":true}\n";
+        String mixed = rpc + time + "←auth {\"other\":true}\n" + time + "← {截断";
+        assertEquals("", BugReport.attachment(mixed, false));
+        assertEquals("\n近期原始 RPC JSON\n" + rpc, BugReport.attachment(mixed, true));
         assertEquals("12:34:56.789 Show ← DISALLOWED\n12:34:56.789 未捕获异常\n"
                 + "  ActivityNotFoundException\n", BugReport.events(log));
     }
