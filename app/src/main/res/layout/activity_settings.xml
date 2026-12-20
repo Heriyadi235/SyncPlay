@@ -207,8 +207,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:text="记录原始 RPC JSON\n开启后有助于开发者定位问题。上传时会附带近期报文，可能包含位置和媒体信息。"
+            android:text="记录原始 RPC JSON"
             android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="开启后有助于开发者定位问题。上传时会附带近期报文，可能包含位置和媒体信息。"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
         <!-- ========== 关于 ========== -->
         <TextView
