@@ -364,30 +364,13 @@ Router 的  scn=16              车机连 16 → SDL Enabled ✅
 
 ### B · Ford 官方验证项
 
-#### B1 · 锁屏界面 🔴
+#### B1 · 设计 SyncPlay NXT 驾驶锁屏页
 
-**优先级**：高（Ford 强制项）
+目前使用 SDL 默认锁屏页。「驾驶时锁屏」默认开启，按车机 REQUIRED 状态触发，开关下次连接生效。
 
-**做什么**
-- 用前台服务的 `fullScreenIntent` 起锁屏 Activity（前台服务已恢复，这条路可用）
-- 显示 `SYNC AppLink` 文案 + 退出按钮
-- HMI FULL 时显示，BACKGROUND / NONE 时关闭
-
-**影响用例**：4.6.7 / 4.6.8 / 4.6.10 / 4.6.11 —— **目前这四条必失败**
-
-**工作量**：中（新增 Activity + 布局 + 与 `SyncLifecycle` 联动）
-
-**风险**：中。锁屏会干扰日常使用，需确认显示时机
-
-**待决策**
-- [ ] 锁屏上放什么？只放 logo，还是加「退出 SyncPlay」按钮
-- [ ] 锁屏是否要在每次 FULL 都弹，还是只在车机要求时弹
-  （车机通过 `OnLockScreenStatus.showLockScreen` 给了 `OFF / OPTIONAL / REQUIRED` 三级信号，可以据此决定）
-
-**相关日志**（已能收到，只是没处理）
-```
-OnLockScreenStatus { showLockScreen: REQUIRED, driverDistraction: true, hmiLevel: FULL }
-```
+- [ ] 设计与 NXT 首页风格一致的锁屏页，提供简短的中文安全提示，适配浅色和深色模式。
+- [ ] 评估通过 SDL 自定义布局接入，保留现有开关和触发条件。
+- [ ] 验证手机回到前台、车机解除限制及断连时的显示与退出行为，核对用例 4.6.7、4.6.8、4.6.10、4.6.11。
 
 ---
 
