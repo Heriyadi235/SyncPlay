@@ -32,6 +32,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private final TextView icon, temperature, note;
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean refreshing;
+    private final Runnable restoreNote;
     private final java.util.List<CancellationSignal> signals = new java.util.ArrayList<>();
     private int generation;
 
@@ -41,9 +42,15 @@ final class WeatherCard implements DefaultLifecycleObserver {
         icon = host.findViewById(R.id.weatherIcon);
         temperature = host.findViewById(R.id.weatherTemp);
         note = host.findViewById(R.id.weatherNote);
+        restoreNote = () -> {
+            note.setText(previousNote);
+            previousNote = null;
+        };
         host.findViewById(R.id.weatherCard).setOnClickListener(v -> manualRefresh());
         host.getLifecycle().addObserver(this);
     }
+
+    private CharSequence previousNote;
 
     private void manualRefresh() {
         if (!prefs.contains("city")) {
@@ -54,7 +61,11 @@ final class WeatherCard implements DefaultLifecycleObserver {
         long now = System.currentTimeMillis();
         long wait = Weather.manualWait(now, prefs.getLong("manual", 0));
         if (wait > 0) {
-            Toast.makeText(host, (wait + 999) / 1000 + " 秒后可再次刷新", Toast.LENGTH_SHORT).show();
+            if (previousNote == null) {
+                previousNote = note.getText();
+                note.setText("正在更新…");
+                main.postDelayed(restoreNote, 800);
+            }
             return;
         }
         prefs.edit().putLong("manual", now).apply();
@@ -80,6 +91,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
     }
 
     private void cancel() {
+        previousNote = null;
         generation++;
         main.removeCallbacksAndMessages(null);
         for (CancellationSignal signal : signals) signal.cancel();
