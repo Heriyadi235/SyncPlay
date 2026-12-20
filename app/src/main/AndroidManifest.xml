@@ -44,6 +44,10 @@
 
     <!-- Android 11+ 需要声明才能 bind 或查询其他应用 -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <package android:name="com.autonavi.minimap" />
         <intent>
             <action android:name="com.autonavi.minimap.service.NAVIGATION_SERVICE" />
@@ -66,6 +70,14 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SyncGlance">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.feedback"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/feedback_paths" />
+        </provider>
         <activity
             android:name="com.smartdevicelink.managers.lockscreen.SDLLockScreenActivity"
             android:exported="false"

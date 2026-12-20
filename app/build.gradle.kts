@@ -51,6 +51,9 @@ android {
     }
 
     defaultConfig {
+        val feedback = providers.gradleProperty("syncplayFeedback").orElse("").get()
+        require(feedback.isEmpty() || feedback.matches(Regex("[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+")))
+        resValue("string", "feedback_email", feedback)
         applicationId = "com.xigaigai.syncglance.nxt"
         minSdk = 24
         // targetSdk 35（Android 15）。
@@ -62,6 +65,7 @@ android {
         versionName = "2.1-nxt"
     }
 
+    buildFeatures { resValues = true }
     buildTypes {
         release {
             optimization {
