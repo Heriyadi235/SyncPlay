@@ -112,6 +112,13 @@
             android:text="蓝牙连接时预热 Router"
             android:textSize="14sp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="蓝牙连接后提前启动 Router，可能改善 SYNC 1 系统自动恢复连接不稳定的问题。"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
         <Switch
             android:id="@+id/swDrivingLock"
             android:layout_width="match_parent"
