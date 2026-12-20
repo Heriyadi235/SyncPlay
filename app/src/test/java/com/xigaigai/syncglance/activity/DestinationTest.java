@@ -5,7 +5,7 @@ import org.junit.Test;
 
 public class DestinationTest {
     @Test public void coordinatesAndConversion() {
-        assertEquals("androidamap://navi?sourceApplication=SyncPlay%20NXT&lat=1.2500000&lon=-2.5000000&dev=1&style=0",
+        assertEquals("androidamap://navi?sourceApplication=SyncPlay&lat=1.2500000&lon=-2.5000000&dev=1&style=0",
                 new Destination(1.25, -2.5).navigationUri());
     }
 

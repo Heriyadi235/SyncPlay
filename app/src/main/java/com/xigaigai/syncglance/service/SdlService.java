@@ -69,10 +69,10 @@ public class SdlService extends Service {
     private static final String CHANNEL_ID = "syncglance";
     private static final int NOTIF_ID = 1;
 
-    /** NXT 使用独立车机身份，避免与稳定版共用应用记录。 */
-    public static final String APP_NAME = "SyncPlay NXT";
+    /** 沿用主分支注册身份。 */
+    public static final String APP_NAME = "SyncPlay";
     public static final String SHORT_APP_NAME = APP_NAME;
-    public static final String APP_ID = "1397139054";
+    public static final String APP_ID = "1397139053";
 
     /**
      * RPC 会话恢复标识（{@code SdlManager.Builder.setResumeHash}）。

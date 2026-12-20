@@ -299,7 +299,7 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void openNotifSettings() {
         try {
-            toast("请在列表里找到 SyncPlay NXT 并打开");
+            toast("请在列表里找到 SyncPlay 并打开");
             startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
         } catch (Exception e) {
             toast("无法打开设置");

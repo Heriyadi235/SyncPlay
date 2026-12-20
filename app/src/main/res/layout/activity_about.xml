@@ -27,7 +27,7 @@
             android:paddingBottom="4dp" />
 
         <TextView
-            android:text="SyncPlay NXT —— 把手机变成 SYNC 1.1 车机信息面板的 AppLink 应用"
+            android:text="SyncPlay —— 把手机变成 SYNC 1.1 车机信息面板的 AppLink 应用"
             android:textSize="13sp"
             android:textColor="@color/text_secondary"
             android:layout_width="match_parent"

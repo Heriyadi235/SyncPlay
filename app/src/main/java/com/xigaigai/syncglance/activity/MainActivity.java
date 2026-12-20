@@ -97,7 +97,7 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 } catch (android.content.ActivityNotFoundException e) {
-                    toast("请在系统设置中开启 SyncPlay NXT 的通知使用权");
+                    toast("请在系统设置中开启 SyncPlay 的通知使用权");
                 }
                 return;
             }

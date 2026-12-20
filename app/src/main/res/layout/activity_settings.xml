@@ -233,7 +233,7 @@
             style="@style/PillButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="关于 SyncPlay NXT" />
+            android:text="关于 SyncPlay" />
 
         <TextView
             android:text="这些功能只影响手机端，不改变车机显示。"

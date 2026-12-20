@@ -16,7 +16,7 @@ import com.xigaigai.syncglance.util.Log2;
 public final class RouterPreheater {
     private static final String PREFS = "router_prefs";
     private static final String KEY = "preheat";
-    static final String REQUEST_TIME = "com.xigaigai.syncglance.nxt.PREHEAT_TIME";
+    static final String REQUEST_TIME = "com.xigaigai.syncglance.PREHEAT_TIME";
     private static long lastRequest = -3000L;
 
     private RouterPreheater() {}

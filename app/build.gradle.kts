@@ -54,15 +54,15 @@ android {
         val feedback = providers.gradleProperty("syncplayFeedback").orElse("").get()
         require(feedback.isEmpty() || feedback.matches(Regex("[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+")))
         resValue("string", "feedback_email", feedback)
-        applicationId = "com.xigaigai.syncglance.nxt"
+        applicationId = "com.xigaigai.syncglance"
         minSdk = 24
         // targetSdk 35（Android 15）。
         // 4.12.2 时代必须锁 32：库内部用老式两参 registerReceiver，33+ 会抛 SecurityException。
         // sdl_android 5.7.0 起修好了「动态注册广播的 export 标记」(PR #1858)
         // 和「Android 14 前台服务类型」(PR #1860)，升到 5.8.0 后可以正常提到 35。
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1-nxt"
+        versionCode = 4
+        versionName = "2.2.0"
     }
 
     buildFeatures { resValues = true }

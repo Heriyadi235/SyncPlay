@@ -18,7 +18,7 @@ final class Destination {
     String navigationUri() {
         // 系统卫星坐标由高德转换。路线偏好沿用高德本地设置。
         return String.format(Locale.ROOT,
-                "androidamap://navi?sourceApplication=SyncPlay%%20NXT&lat=%.7f&lon=%.7f&dev=1&style=0",
+                "androidamap://navi?sourceApplication=SyncPlay&lat=%.7f&lon=%.7f&dev=1&style=0",
                 latitude, longitude);
     }
 }

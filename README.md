@@ -3,7 +3,7 @@
 把 Android 手机变成 **福特 SYNC 1.1 车机信息面板**的 AppLink 应用：
 歌名 / 歌词 / 导航指令 / 计时器，全部推送到 4 寸非触摸屏上，开车时不用掏手机。
 
-## SyncPlay NXT 手机预览
+## SyncPlay 手机预览
 
 | 浅色 · 天气与快捷导航 | 车机预览 · 歌词与曲目 | 深色 · 计时与音乐 |
 | :---: | :---: | :---: |
@@ -11,13 +11,19 @@
 
 在首页左右滑动切换卡片。点「查看详情」，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
 
-本分支的 [SyncPlay NXT](docs/SyncPlay-NXT.md)（`com.xigaigai.syncglance.nxt`）可与稳定版 SyncPlay（`com.xigaigai.syncglance`）并存。两版使用独立的车机注册身份，项目目录均为 `SyncGlance`。
+[使用与验收](docs/SyncPlay-NXT.md) · [下载测试版](https://github.com/Heriyadi235/SyncPlay/releases)。手机应用和车机均显示为 SyncPlay，截图来自 NXT 测试阶段。
 
 ## SYNC 1.1 车机实拍
 
 | MFD3 台架 · 高德导航 | MFD4 实车 · 音乐播放 |
 | :---: | :---: |
 | ![MFD3 显示剩余距离、预计到达时间和导航指令](docs/images/mfd3-bench.jpg) | ![MFD4 显示歌名、歌手和播放进度](docs/images/mfd4-car.jpg) |
+
+## 向开发者反馈问题
+
+停车后打开「查看详情 → 设置 → 通信日志与问题反馈 → 分享反馈」，选择邮件应用，补充车型、问题发生时间、操作步骤和实际现象，核对收件人和附件后发送。
+
+附件包含版本、Android API 级别、部分权限与开关、连接事件、RPC 统计和异常类型。手机本地的原始 JSON、歌曲和位置不会打包。开发者可通过 Gradle 属性 `syncplayFeedback` 设置收件人，未配置时由测试者填写。
 
 ## 目标环境
 

@@ -1,6 +1,6 @@
-# SyncPlay NXT 使用与验收
+# SyncPlay 使用与验收
 
-手机包名为 `com.xigaigai.syncglance.nxt`，车机名称为 SyncPlay NXT，SDL ID 为 `1397139054`，语音读作 sync play next。与稳定版各自保存设置和授权，SDL Router 可能共享。车机可能需要重新查找应用。
+手机包名为 `com.xigaigai.syncglance`，车机名称为 SyncPlay，SDL ID 为 `1397139053`，语音读作 sync play。车机可能需要重新查找应用。
 
 - 进入「查看详情 → 设置 → 更换或恢复首页车图」可选本地图片或恢复默认涂装。图片仅在手机显示。
 - 查看详情可查看屏幕预览、RPC 统计和通讯日志，并切换预热和语音反馈。检查导航、AppLink、音乐气泡与详情页状态一致。
@@ -8,6 +8,6 @@
 - 进入首页时，首次启用、切换来源或上次成功更新超过 1 小时才自动查询。停留在首页不会定时刷新。点卡片可手动刷新，两次手动请求至少间隔 3 分钟。查询失败时保留上次结果，3 分钟内重新进入首页不会自动重试。
 - 天气由 [Open-Meteo](https://open-meteo.com/) 提供。定位只申请前台粗略权限，复用 30 分钟内的最近位置，经纬度保留一位小数。手填城市时取首个匹配结果。
 - 测试回家、去公司、音乐播放暂停。短按计时卡切换状态，长按设置倒计时。
-- 停车时检查稳定版与 NXT 能否分别打开，核对语音、菜单、车机权限及点火恢复。用关于页提交号对应测试包。
+- 停车时打开 SyncPlay，核对语音、菜单、车机权限及点火恢复。用关于页提交号对应测试包。
 
-启动组件为 `com.xigaigai.syncglance.nxt/com.xigaigai.syncglance.activity.MainActivity`。装机和重启操作仅针对 NXT。
+启动组件为 `com.xigaigai.syncglance/com.xigaigai.syncglance.activity.MainActivity`。使用专用发布签名，无法覆盖使用其他签名的同包名调试版。
