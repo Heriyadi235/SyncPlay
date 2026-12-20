@@ -51,7 +51,7 @@ final class VehiclePhoto {
                 R.drawable.focus_blue, R.drawable.focus_yellow};
         new AlertDialog.Builder(host).setTitle("车辆照片")
                 .setItems(new String[]{"从手机选择图片", "恢复默认车图", "福克斯 · 白色",
-                        "福克斯 · 灰色", "福克斯 · 红色", "福克斯 · 蓝色", "福克斯 · 黄色"}, (dialog, index) -> {
+                        "福克斯 · 深灰色", "福克斯 · 红色", "福克斯 · 蓝色", "福克斯 · 炫动黄"}, (dialog, index) -> {
                     if (index == 0) picker.launch(new String[]{"image/*"});
                     else if (index == 1) IO.execute(() -> { file.delete(); display(null); });
                     else IO.execute(() -> save(Uri.parse("android.resource://" + host.getPackageName()
