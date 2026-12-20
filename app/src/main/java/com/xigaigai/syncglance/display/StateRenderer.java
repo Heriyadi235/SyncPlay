@@ -994,7 +994,7 @@ public class StateRenderer {
                 /*
                  * 第 1 行固定是时段问候语，第 2~4 行由用户在设置里自定义
                  * （见 IdleTextStore）。留空就真的空，不回落默认值 ——
-                 * 只有「从没设置过」时第 2 行才是「西改改」。
+                 * 只有「从没设置过」时第 2 行才是「SyncPlay」。
                  */
                 f.f1 = greeting();
                 String[] idle = com.xigaigai.syncglance.util.IdleTextStore.lines();

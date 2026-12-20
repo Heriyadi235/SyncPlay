@@ -15,7 +15,7 @@ import android.content.SharedPreferences;
  * 只有「从没设置过」时才用默认：
  *
  * <pre>
- *   第 2 行默认 = 西改改   （与加这个功能之前的外观一致）
+ *   第 2 行默认 = SyncPlay
  *   第 3、4 行默认 = 空
  * </pre>
  *
@@ -27,7 +27,7 @@ public final class IdleTextStore {
     private static final String PREF = "idle_text";
     /** 对应车机第 2、3、4 行 */
     private static final String[] KEYS = {"line2", "line3", "line4"};
-    private static final String DEFAULT_LINE2 = "西改改";
+    private static final String DEFAULT_LINE2 = "SyncPlay";
 
     private static volatile SharedPreferences sp;
 

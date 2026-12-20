@@ -52,7 +52,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:hint="第 2 行（默认：西改改）"
+            android:hint="第 2 行（默认：SyncPlay）"
             android:importantForAutofill="no" />
 
         <EditText

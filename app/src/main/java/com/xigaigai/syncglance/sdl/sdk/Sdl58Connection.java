@@ -20,7 +20,7 @@ public final class Sdl58Connection implements SdlConnection {
     private static final String LOCK_KEY = "driving_lock";
 
     public static boolean drivingLockEnabled(Context context) {
-        return context.getSharedPreferences("driving", Context.MODE_PRIVATE).getBoolean(LOCK_KEY, true);
+        return context.getSharedPreferences("driving", Context.MODE_PRIVATE).getBoolean(LOCK_KEY, false);
     }
 
     public static void setDrivingLockEnabled(Context context, boolean enabled) {
