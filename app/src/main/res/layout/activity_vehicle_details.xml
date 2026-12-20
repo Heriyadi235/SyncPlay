@@ -1,0 +1,27 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/settings_bg" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="28dp" android:paddingStart="16dp" android:paddingEnd="16dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical">
+            <TextView android:layout_width="76dp" android:layout_height="wrap_content" android:id="@+id/backHome" android:text="‹  车辆" android:textSize="16sp" android:textColor="@color/text_primary" android:gravity="center_vertical" android:paddingVertical="14dp"/>
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content"  android:text="连接详情" android:textSize="20sp" android:textColor="@color/text_primary" android:layout_weight="1" android:gravity="center" android:textStyle="bold"/>
+            <TextView android:layout_width="76dp" android:layout_height="wrap_content" android:id="@+id/openSettings" android:text="设置" android:textSize="16sp" android:textColor="@color/text_primary" android:gravity="end|center_vertical" android:paddingVertical="14dp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:background="@drawable/home_tile" android:elevation="3dp" android:padding="16dp" >
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"  android:text="当前屏幕" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" android:paddingBottom="10dp"/>
+            <include android:id="@+id/previewInclude" layout="@layout/view_screen_preview" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:background="@drawable/home_tile" android:elevation="3dp" android:padding="16dp" android:id="@+id/performance" android:foreground="?android:attr/selectableItemBackground">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"  android:text="RPC 性能统计   ›" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" android:paddingBottom="10dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/rpcSummary" android:text="暂无会话" android:textSize="14sp" android:textColor="@color/text_primary" android:lineSpacingExtra="4dp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:background="@drawable/home_tile" android:elevation="3dp" android:padding="16dp" android:id="@+id/openLog" android:foreground="?android:attr/selectableItemBackground">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"  android:text="通讯日志   ›" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" android:paddingBottom="10dp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:id="@+id/logSummary" android:text="暂无日志" android:textSize="13sp" android:textColor="@color/text_primary" android:maxLines="4"  android:lineSpacingExtra="3dp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:background="@drawable/home_tile" android:elevation="3dp" android:padding="16dp" >
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"  android:text="常用设置" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" android:paddingBottom="10dp"/>
+            <Switch android:id="@+id/swRouterPreheat" android:layout_width="match_parent" android:layout_height="50dp" android:textColor="@color/text_primary" android:textSize="15sp" android:text="蓝牙连接时预热 Router" />
+            <Switch android:id="@+id/swVoiceSpeak" android:layout_width="match_parent" android:layout_height="50dp" android:textColor="@color/text_primary" android:textSize="15sp" android:text="语音播报识别结果" />
+            <Switch android:id="@+id/swVoiceAlert" android:layout_width="match_parent" android:layout_height="50dp" android:textColor="@color/text_primary" android:textSize="15sp" android:text="文字提示识别结果" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

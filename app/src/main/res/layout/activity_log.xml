@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
     android:orientation="vertical"
-    android:background="#F5F5F5">
+    android:background="@color/settings_bg">
 
     <!-- 顶部操作栏 -->
     <LinearLayout
@@ -26,15 +26,7 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:layout_height="wrap_content"
-            android:text="分享"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnRawToggle"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:layout_height="wrap_content"
-            android:text="JSON:关"
+            android:text="分享反馈"
             android:textSize="13sp" />
 
         <Button
@@ -74,7 +66,7 @@
 
     <TextView android:id="@+id/diagnosticStatus"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingStart="12dp" android:textColor="#164461" android:textSize="14sp" />
+        android:paddingStart="12dp" android:textColor="@color/text_primary" android:textSize="14sp" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:padding="4dp">
         <Spinner android:id="@+id/diagnosticScreen"
@@ -100,7 +92,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#FFFFFF"
+        android:background="@color/tile_surface"
         android:padding="6dp"
         android:scrollbars="vertical">
 
@@ -112,25 +104,6 @@
             android:fontFamily="monospace"
             android:textIsSelectable="true"
             android:text="等待…" />
-    </ScrollView>
-
-    <!-- ===== 车机屏幕预览 ===== -->
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#EEEEEE"
-        android:padding="8dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <include
-                android:id="@+id/previewInclude"
-                layout="@layout/view_screen_preview" />
-        </LinearLayout>
     </ScrollView>
 
 </LinearLayout>

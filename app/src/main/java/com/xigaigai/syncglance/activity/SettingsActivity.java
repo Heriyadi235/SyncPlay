@@ -2,6 +2,7 @@ package com.xigaigai.syncglance.activity;
 
 import android.content.Context;
 import com.xigaigai.syncglance.receiver.RouterPreheater;
+import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
@@ -46,9 +47,37 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String TAG = "Settings";
 
     private Button softBtn;
+    private SavedPlaces places;
 
-    /** 选背景图的文件选择器（SAF）启动器（必须在 onCreate 之前注册） */
-    private ActivityResultLauncher<String[]> pickBackgroundLauncher;
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        places.saveState(out);
+    }
+
+    static void bindSwitches(AppCompatActivity host) {
+        com.xigaigai.syncglance.voice.VoiceFeedback.init(host);
+
+        android.widget.Switch preheat = host.findViewById(R.id.swRouterPreheat);
+        preheat.setChecked(RouterPreheater.isEnabled(host));
+        preheat.setOnCheckedChangeListener((btn, checked) ->
+                RouterPreheater.setEnabled(host, checked));
+
+        android.widget.Switch swSpeak = host.findViewById(R.id.swVoiceSpeak);
+        swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());
+        swSpeak.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setSpeakEnabled(checked);
+            Log2.i(TAG, "语音复述: " + (checked ? "开" : "关"));
+        });
+
+        android.widget.Switch swAlert = host.findViewById(R.id.swVoiceAlert);
+        swAlert.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled());
+        swAlert.setOnCheckedChangeListener((btn, checked) -> {
+            com.xigaigai.syncglance.voice.VoiceFeedback.setAlertEnabled(checked);
+            Log2.i(TAG, "屏幕提示: " + (checked ? "开" : "关"));
+        });
+    }
+
+
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -58,59 +87,32 @@ public class SettingsActivity extends AppCompatActivity {
         softBtn = findViewById(R.id.btnSoftButton);
         updateSoftButtonLabel(currentSoftKeyCount());
 
-        // ==================== 外观 ====================
-
-        /*
-         * 更换背景图 —— 走系统文件选择器 SAF（ActivityResultContracts.OpenDocument）。
-         *
-         * <h3>★ 为什么不用 Photo Picker</h3>
-         * 一开始用的是 {@code PickVisualMedia}（Photo Picker），实测发现它
-         * <b>只显示它认为是"用户相册"的内容</b>：B 站保存的
-         * {@code Pictures/Bilibili/bili_poster-*.png}、酷安的
-         * {@code Pictures/CoolMarket/<哈希>.jpeg} 全都看不见 ——
-         * 明明文件在、也没 .nomedia、媒体库也正常（17186 张）。
-         * Photo Picker 把这些当成"App 缓存目录"过滤掉了。
-         *
-         * SAF 则是真正的文件浏览器，能翻任意目录，用户选哪个就授权哪个。
-         *
-         * <h3>依然零权限</h3>
-         * SAF 走的是存储访问框架：用户选中一个文件，系统就把那一个 URI
-         * 临时授权给本应用，<b>不需要 READ_EXTERNAL_STORAGE / READ_MEDIA_IMAGES</b>。
-         * 读完立刻转存到私有目录（见 BackgroundStore），之后再也不碰原文件。
-         */
-        pickBackgroundLauncher = registerForActivityResult(
-                new ActivityResultContracts.OpenDocument(),
-                uri -> {
-                    if (uri == null) {
-                        Log2.i(TAG, "用户取消选择背景图");
-                        return;
-                    }
-                    if (BackgroundStore.importFrom(this, uri)) {
-                        toast("背景已更新，返回主界面查看");
-                    } else {
-                        toast("这个文件不是图片，或无法解析");
-                    }
-                });
-
-        findViewById(R.id.btnPickBackground).setOnClickListener(v -> {
-            try {
-                // "image/*" 让系统文件选择器只列图片（含 png/jpg/webp 等）
-                pickBackgroundLauncher.launch(new String[]{"image/*"});
-            } catch (Exception e) {
-                Log2.w(TAG, "打开文件选择器失败: " + e.getMessage());
-                toast("无法打开文件选择器");
-            }
+        new VehiclePhoto(this);
+        new WeatherSettings(this);
+        android.widget.Switch rawJson = findViewById(R.id.swRawJson);
+        rawJson.setChecked(Log2.isRawEnabled());
+        rawJson.setOnCheckedChangeListener((button, enabled) -> Log2.setRawEnabled(enabled));
+        Button theme = findViewById(R.id.themeMode);
+        String[] labels = {"跟随系统", "浅色", "深色"};
+        int[] modes = {androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+                androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO,
+                androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES};
+        android.content.SharedPreferences prefs = getSharedPreferences("appearance", MODE_PRIVATE);
+        int current = prefs.getInt("mode", modes[0]);
+        int selected = current == modes[1] ? 1 : current == modes[2] ? 2 : 0;
+        theme.setText("显示模式 · " + labels[selected]);
+        theme.setOnClickListener(v -> {
+            int active = prefs.getInt("mode", modes[0]);
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("显示模式").setSingleChoiceItems(labels, active == modes[1] ? 1 : active == modes[2] ? 2 : 0, (dialog, index) -> {
+                    dialog.dismiss();
+                    if (active == modes[index]) return;
+                    theme.setText("显示模式 · " + labels[index]);
+                    prefs.edit().putInt("mode", modes[index]).apply();
+                    androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(modes[index]);
+                }).show();
         });
-
-        findViewById(R.id.btnResetBackground).setOnClickListener(v -> {
-            if (!BackgroundStore.hasCustom(this)) {
-                Log2.i(TAG, "恢复默认背景：当前本来就没有自定义背景");
-                toast("当前用的就是默认背景");
-                return;
-            }
-            BackgroundStore.clear(this);
-            toast("已恢复默认背景");
-        });
+        places = new SavedPlaces(this, savedInstanceState);
 
         // ==================== 空闲界面 ====================
 
@@ -132,26 +134,11 @@ public class SettingsActivity extends AppCompatActivity {
          *
          * 状态存在 VoiceFeedback 里（SharedPreferences），车机侧读它决定发不发。
          */
-        com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
-
-        android.widget.Switch preheat = findViewById(R.id.swRouterPreheat);
-        preheat.setChecked(RouterPreheater.isEnabled(this));
-        preheat.setOnCheckedChangeListener((btn, checked) ->
-                RouterPreheater.setEnabled(this, checked));
-
-        android.widget.Switch swSpeak = findViewById(R.id.swVoiceSpeak);
-        swSpeak.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isSpeakEnabled());
-        swSpeak.setOnCheckedChangeListener((btn, checked) -> {
-            com.xigaigai.syncglance.voice.VoiceFeedback.setSpeakEnabled(checked);
-            Log2.i(TAG, "语音复述: " + (checked ? "开" : "关"));
-        });
-
-        android.widget.Switch swAlert = findViewById(R.id.swVoiceAlert);
-        swAlert.setChecked(com.xigaigai.syncglance.voice.VoiceFeedback.isAlertEnabled());
-        swAlert.setOnCheckedChangeListener((btn, checked) -> {
-            com.xigaigai.syncglance.voice.VoiceFeedback.setAlertEnabled(checked);
-            Log2.i(TAG, "屏幕提示: " + (checked ? "开" : "关"));
-        });
+        bindSwitches(this);
+        android.widget.Switch drivingLock = findViewById(R.id.swDrivingLock);
+        drivingLock.setChecked(Sdl58Connection.drivingLockEnabled(this));
+        drivingLock.setOnCheckedChangeListener((button, enabled) ->
+                Sdl58Connection.setDrivingLockEnabled(this, enabled));
 
         // ==================== 连接与权限 ====================
 
@@ -213,6 +200,11 @@ public class SettingsActivity extends AppCompatActivity {
         });
 
         findViewById(R.id.btnKeyMap).setOnClickListener(v -> showKeyMapDialog());
+
+        findViewById(R.id.btnRpcPerformance).setOnClickListener(v -> {
+            startActivity(new Intent(this, RpcPerformanceActivity.class));
+            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        });
 
         findViewById(R.id.btnOpenLog).setOnClickListener(v -> {
             startActivity(new Intent(this, LogActivity.class));

@@ -42,20 +42,26 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
 
+        <Button android:id="@+id/themeMode" style="@style/PillButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp" />
         <Button
-            android:id="@+id/btnPickBackground"
+            android:id="@+id/editCar"
             style="@style/PillButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="更换背景图" />
+            android:text="更换或恢复首页车图" />
 
-        <Button
-            android:id="@+id/btnResetBackground"
-            style="@style/PillButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="恢复默认背景" />
+        <Button android:id="@+id/weatherSettings" style="@style/PillButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="首页天气" />
+
+        <TextView style="@style/SettingsSection" android:text="常用地点 · 高德导航"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <Button android:id="@+id/placeHome" style="@style/PillButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <Button android:id="@+id/placeWork" style="@style/PillButton" android:layout_marginTop="8dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
 
         <!-- ========== 空闲界面 ========== -->
         <TextView
@@ -112,6 +118,21 @@
             android:minHeight="48dp"
             android:text="蓝牙连接时预热 Router"
             android:textSize="14sp" />
+
+        <Switch
+            android:id="@+id/swDrivingLock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="驾驶时锁屏"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="车机要求限制操作时，锁定本应用的手机界面。下次连接生效。请停车后操作手机。"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
 
         <!-- ========== 语音反馈 ========== -->
         <TextView
@@ -174,11 +195,27 @@
             android:text="键位设置" />
 
         <Button
+            android:id="@+id/btnRpcPerformance"
+            style="@style/PillButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:text="RPC 性能分析" />
+
+        <Button
             android:id="@+id/btnOpenLog"
             style="@style/PillButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="通信日志与屏幕预览" />
+            android:text="通信日志与问题反馈" />
+
+        <Switch
+            android:id="@+id/swRawJson"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="在本地日志中记录原始 RPC JSON"
+            android:textSize="14sp" />
 
         <!-- ========== 关于 ========== -->
         <TextView

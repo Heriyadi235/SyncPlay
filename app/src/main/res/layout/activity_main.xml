@@ -1,327 +1,88 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  主界面 —— 毛玻璃卡片风格（2026-11-29 重做）
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/settings_bg" android:fitsSystemWindows="true" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_horizontal" android:orientation="vertical" android:paddingBottom="22dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:background="@drawable/home_sky" android:paddingTop="8dp" android:paddingBottom="142dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:gravity="center_vertical" android:paddingLeft="22dp" android:paddingRight="22dp">
 
-  设计意图：像旧版 CarPlay 连接后的手机端那样，只显示「关键状态」，
-  不再把一堆调试按钮平铺出来。调试功能全部收进右下角齿轮里的设置页。
+                <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:text="SyncPlay" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
 
-  结构：
-    ① 品牌卡：福特椭圆标 + 连接状态圆点 + 一句话状态
-    ② 媒体卡：歌名 / 歌手 / 歌词预览，点一下切播放暂停
-    ③ 导航卡 + 计时卡：并排两张小卡
-    ④ 快速操作：网易云 / 回家 / 去公司
-    ⑤ 右下角齿轮 → SettingsActivity
-
-  毛玻璃效果的实现：
-    · 根布局背景是深色渐变（bg_gradient）
-    · 卡片是半透明白（card_glass）+ 24dp 圆角 + elevation 阴影
-    · 两者叠加就有磨砂玻璃的层次感
--->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_gradient"
-    android:fitsSystemWindows="true">
-
-    <!--
-      背景三层（从下往上）：
-        ① 深色渐变   —— 根布局的 background，壁纸读不到时的兜底
-        ② 壁纸图     —— 代码里用 WallpaperManager 填进来（零权限）
-        ③ 深色遮罩   —— 压暗壁纸，否则半透明卡片上的白字看不清
-    -->
-    <ImageView
-        android:id="@+id/ivWallpaper"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:contentDescription="@null"
-        android:importantForAccessibility="no" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/bg_wallpaper_scrim" />
-
-    <ScrollView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:fillViewport="true"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:paddingTop="24dp"
-            android:paddingBottom="100dp">
-
-            <!-- ==================== ① 品牌卡（视觉重心） ==================== -->
-            <LinearLayout
-                style="@style/GlassCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:paddingTop="32dp"
-                android:paddingBottom="28dp">
-
-                <ImageView
-                    android:id="@+id/ivFordLogo"
-                    android:layout_width="180dp"
-                    android:layout_height="70dp"
-                    android:adjustViewBounds="true"
-                    android:scaleType="fitCenter"
-                    android:contentDescription="Ford"
-                    android:src="@drawable/ic_ford_oval" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="18dp">
-
-                    <!-- 状态圆点：已连接绿 / 未连接灰 -->
-                    <View
-                        android:id="@+id/dotConn"
-                        android:layout_width="10dp"
-                        android:layout_height="10dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/dot_status" />
-
-                    <TextView
-                        android:id="@+id/tvConnState"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="正在连接…"
-                        android:textSize="17sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvConnDetail"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text=""
-                    android:textSize="12sp"
-                    android:textColor="@color/text_tertiary" />
             </LinearLayout>
-
-            <!-- ==================== ② 媒体卡 ==================== -->
-            <!--
-              媒体卡 —— 用 FrameLayout 包一层，才能把播放键钉在卡片**内部**右下角。
-
-              ⚠️ 之前把 ImageButton 直接放在 LinearLayout 里、用负 marginTop 顶上来，
-                 结果它跑到了卡片外面（视觉上像悬浮的补丁）。必须在同一个容器里
-                 用 layout_gravity="bottom|end" 才对。
-            -->
-            <FrameLayout
-                android:id="@+id/cardMedia"
-                style="@style/GlassCard"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingEnd="64dp">
-
-                    <TextView
-                        style="@style/GlassCardLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="正在播放" />
-
-                    <TextView
-                        android:id="@+id/tvSongTitle"
-                        style="@style/GlassCardValue"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="未在播放" />
-
-                    <TextView
-                        android:id="@+id/tvSongArtist"
-                        style="@style/GlassCardSub"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="" />
-
-                    <TextView
-                        android:id="@+id/tvLyricLine"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:maxLines="1"
-                        android:ellipsize="end"
-                        android:text=""
-                        android:textSize="14sp"
-                        android:textStyle="italic"
-                        android:textColor="@color/text_tertiary" />
-                </LinearLayout>
-
-                <!-- 播放键：卡片内部右下角 -->
-                <ImageButton
-                    android:id="@+id/btnPlayPause"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_gravity="bottom|end"
-                    android:background="@drawable/circle_play_button"
-                    android:src="@drawable/ic_play"
-                    android:scaleType="centerInside"
-                    android:padding="14dp"
-                    android:contentDescription="播放 / 暂停"
-                    android:elevation="2dp" />
-            </FrameLayout>
-
-            <!-- ==================== ③ 导航 + 计时（并排） ==================== -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:orientation="horizontal"
-                android:baselineAligned="false">
-
-                <!-- 导航卡 -->
-                <LinearLayout
-                    android:id="@+id/cardNav"
-                    style="@style/GlassCard"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    android:orientation="vertical"
-                    android:minHeight="110dp"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        style="@style/GlassCardLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="导航" />
-
-                    <TextView
-                        android:id="@+id/tvNavState"
-                        style="@style/GlassCardValue"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textSize="16sp"
-                        android:text="未连接" />
-
-                    <TextView
-                        android:id="@+id/tvNavDetail"
-                        style="@style/GlassCardSub"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textSize="12sp"
-                        android:text="" />
-                </LinearLayout>
-
-                <!-- 计时卡 -->
-                <LinearLayout
-                    android:id="@+id/cardTimer"
-                    style="@style/GlassCard"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:orientation="vertical"
-                    android:minHeight="110dp"
-                    android:clickable="true"
-                    android:focusable="true">
-
-                    <TextView
-                        style="@style/GlassCardLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="计时器" />
-
-                    <TextView
-                        android:id="@+id/tvTimerValue"
-                        style="@style/GlassCardValue"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:textSize="16sp"
-                        android:text="—" />
-
-                    <TextView
-                        android:id="@+id/tvTimerHint"
-                        style="@style/GlassCardSub"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textSize="12sp"
-                        android:text="点击开始" />
-                </LinearLayout>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="22dp" android:layout_marginEnd="22dp" android:background="#44FFFFFF" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingLeft="8dp" android:paddingRight="8dp" android:layout_marginTop="40dp">
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+    <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_nav" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
+        <TextView android:id="@+id/navBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
+    </LinearLayout>
+</LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+    <LinearLayout android:layout_width="116dp" android:layout_height="116dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/sdl_tray_icon" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="AppLink" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
+        <TextView android:id="@+id/linkBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
+    </LinearLayout>
+</LinearLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+    <LinearLayout android:layout_width="86dp" android:layout_height="86dp" android:orientation="vertical" android:gravity="center" android:background="@drawable/home_bubble">
+        <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/home_music" android:importantForAccessibility="no"/>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="14sp" android:textColor="#FFFFFF" android:gravity="center" android:textStyle="bold" android:layout_marginTop="1dp" />
+        <TextView android:id="@+id/musicBubble" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未连接" android:textSize="12sp" android:textColor="@color/bubble_idle" android:gravity="center" />
+    </LinearLayout>
+</LinearLayout>
             </LinearLayout>
-
-            <!-- ==================== ④ 快速操作（贴底） ==================== -->
-            <Space
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnPlayNetease"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="6dp"
-                    android:text="网易云" />
-
-                <Button
-                    android:id="@+id/btnGoHome"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="3dp"
-                    android:layout_marginEnd="3dp"
-                    android:text="回家" />
-
-                <Button
-                    android:id="@+id/btnGoWork"
-                    style="@style/PillButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="去公司" />
-            </LinearLayout>
-
         </LinearLayout>
-    </ScrollView>
-
-    <!-- ==================== ⑤ 齿轮：进设置 ==================== -->
-    <ImageButton
-        android:id="@+id/btnSettings"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="20dp"
-        android:background="@drawable/pill_button"
-        android:src="@drawable/ic_settings_gear"
-        android:scaleType="centerInside"
-        android:padding="12dp"
-        android:contentDescription="设置"
-        android:elevation="8dp" />
-
-</FrameLayout>
+        <ImageView android:id="@+id/vehicle" android:layout_width="match_parent" android:layout_height="174dp"
+            android:layout_marginTop="-118dp" android:layout_marginStart="56dp" android:layout_marginEnd="56dp" android:scaleType="fitCenter"
+            android:contentDescription="车辆照片" android:src="@drawable/vehicle_default" />
+        <TextView android:id="@+id/details" android:layout_width="248dp" android:layout_height="52dp" android:layout_marginTop="26dp"
+            android:gravity="center" android:text="查看详情" android:textSize="17sp" android:textColor="#FFFFFF" android:background="@drawable/home_action"
+            android:foreground="?android:attr/selectableItemBackground"/>
+        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="30dp" android:scrollbars="none" android:clipToPadding="false" android:paddingBottom="6dp">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false" android:clipToPadding="false" android:padding="16dp">
+                <LinearLayout android:id="@+id/weatherCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_main" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
+        <TextView android:id="@+id/greeting" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="你好" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
+        <TextView android:id="@+id/today" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/weatherIcon" android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:textSize="30sp" android:textColor="@color/accent" android:text="🌤" />
+                    <TextView android:id="@+id/weatherTemp" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—°" android:textSize="25sp" android:textColor="@color/text_primary"  />
+                    <TextView android:id="@+id/weatherNote" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="点按获取天气" android:textSize="12sp" android:textColor="@color/text_secondary"  />
+    </LinearLayout>
+</LinearLayout>
+                <LinearLayout  android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_main" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="智能提示" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="高德地图" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/btnGoHome" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航回家" android:textSize="14sp" android:textColor="@color/accent" android:background="@drawable/home_chip" android:minHeight="48dp" android:gravity="center" android:layout_marginTop="8dp" android:foreground="?android:attr/selectableItemBackground" />
+                    <TextView android:id="@+id/btnGoWork" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="导航去公司" android:textSize="14sp" android:textColor="@color/accent" android:background="@drawable/home_chip" android:minHeight="48dp" android:gravity="center" android:layout_marginTop="8dp" android:foreground="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+</LinearLayout>
+                <LinearLayout android:id="@+id/cardTimer" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_timer" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="计时器" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="行程计时" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
+        <ImageView android:layout_width="38dp" android:layout_height="38dp" android:layout_marginTop="9dp" android:layout_marginBottom="9dp" android:importantForAccessibility="no" android:src="@drawable/home_clock"/>
+                    <TextView android:id="@+id/tvTimerValue" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textSize="23sp" android:textColor="@color/text_primary"  />
+                    <TextView android:id="@+id/tvTimerHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="13sp" android:textColor="@color/text_secondary"  />
+    </LinearLayout>
+</LinearLayout>
+                <LinearLayout android:id="@+id/playCard" android:layout_width="180dp" android:layout_height="match_parent" android:layout_marginEnd="12dp" android:orientation="vertical" android:background="@drawable/home_tile" android:elevation="6dp" android:foreground="?android:attr/selectableItemBackground">
+    <View android:layout_width="match_parent" android:layout_height="5dp" android:background="@drawable/home_stripe" android:backgroundTint="@color/stripe_music" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="14dp" android:orientation="vertical">
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="音乐" android:textSize="17sp" android:textColor="@color/text_primary" android:textStyle="bold" />
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="网易云音乐" android:textSize="12sp" android:textColor="@color/text_secondary" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/trackTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="未在播放" android:textSize="16sp" android:textColor="@color/text_primary" android:maxLines="2" android:ellipsize="end" android:layout_marginTop="16dp" />
+                    <TextView android:id="@+id/playToggle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="播放" android:textSize="14sp" android:textColor="@color/accent" android:background="@drawable/home_chip" android:minHeight="48dp" android:gravity="center" android:layout_marginTop="8dp" android:foreground="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+</LinearLayout>
+            </LinearLayout>
+        </HorizontalScrollView>
+        <TextView  android:layout_width="match_parent" android:layout_height="wrap_content" android:text="天气数据由 Open-Meteo 提供" android:textSize="11sp" android:textColor="@color/text_secondary" android:gravity="center" />
+    </LinearLayout>
+</ScrollView>

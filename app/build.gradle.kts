@@ -51,8 +51,9 @@ android {
     }
 
     defaultConfig {
-        // 正式包名。4.12.2 的旧实现完整保留在 legacy/sdl4 分支；
-        // 主线自 2.0 起换用 sdl_android 5.8.0 底座。
+        val feedback = providers.gradleProperty("syncplayFeedback").orElse("").get()
+        require(feedback.isEmpty() || feedback.matches(Regex("[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+")))
+        resValue("string", "feedback_email", feedback)
         applicationId = "com.xigaigai.syncglance"
         minSdk = 24
         // targetSdk 35（Android 15）。
@@ -60,10 +61,11 @@ android {
         // sdl_android 5.7.0 起修好了「动态注册广播的 export 标记」(PR #1858)
         // 和「Android 14 前台服务类型」(PR #1860)，升到 5.8.0 后可以正常提到 35。
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "2.2.0"
     }
 
+    buildFeatures { resValues = true }
     buildTypes {
         release {
             optimization {

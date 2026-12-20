@@ -13,23 +13,21 @@
       将来要正式适配 edge-to-edge 时：把这个 item 删掉，
       再给两个 Activity 的根布局做 insets 处理。
     -->
-    <style name="Theme.SyncGlance" parent="Theme.AppCompat.Light.DarkActionBar">
+    <style name="Theme.SyncGlance" parent="Theme.AppCompat.DayNight.DarkActionBar">
+        <item name="colorPrimary">@color/toolbar_surface</item>
+        <item name="colorPrimaryDark">@color/system_top</item>
+        <item name="colorAccent">@color/accent</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
     </style>
 
     <!-- ============ 毛玻璃界面样式（2026-11-29）============ -->
 
-    <!--
-      主界面主题：无 ActionBar + 深色状态栏。
-
-      为什么不继承 Theme.SyncGlance：那个是 Light.DarkActionBar（给 LogActivity 用的），
-      主界面要的是纯深色沉浸式，两者风格相反。
-    -->
-    <style name="Theme.SyncGlance.Glass" parent="Theme.AppCompat.NoActionBar">
+    <!-- 手机端蓝白主题 -->
+    <style name="Theme.SyncGlance.Glass" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
-        <item name="android:statusBarColor">@color/bg_gradient_top</item>
-        <item name="android:navigationBarColor">@color/bg_gradient_bottom</item>
-        <item name="android:windowBackground">@drawable/bg_gradient</item>
+        <item name="android:statusBarColor">@color/system_top</item>
+        <item name="android:navigationBarColor">@color/system_bottom</item>
+        <item name="android:windowBackground">@color/settings_bg</item>
         <item name="colorAccent">@color/accent</item>
     </style>
 

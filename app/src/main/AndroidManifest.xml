@@ -30,6 +30,9 @@
 
     <!-- 联网查歌词（lrclib.net） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- ★ targetSdk 33+：前台服务的常驻通知必须靠它。不声明/不申请的话通知栏不显示，
@@ -41,6 +44,10 @@
 
     <!-- Android 11+ 需要声明才能 bind 或查询其他应用 -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <package android:name="com.autonavi.minimap" />
         <intent>
             <action android:name="com.autonavi.minimap.service.NAVIGATION_SERVICE" />
@@ -63,6 +70,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SyncGlance">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.feedback"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/feedback_paths" />
+        </provider>
+        <activity
+            android:name="com.smartdevicelink.managers.lockscreen.SDLLockScreenActivity"
+            android:exported="false"
+            android:theme="@style/Theme.SyncGlance.Glass" />
+
         <!-- 主题见 res/values/themes.xml：
              自带 windowOptOutEdgeToEdgeEnforcement（targetSdk 35 的 edge-to-edge 开关）。
              ★ 这个属性只能写在 style 里，写在本标签上不生效。 -->
@@ -100,6 +120,12 @@
             android:theme="@style/Theme.SyncGlance.Glass"
             android:windowSoftInputMode="adjustResize"
             android:parentActivityName=".activity.MainActivity" />
+
+        <activity
+            android:name=".activity.RpcPerformanceActivity"
+            android:exported="false"
+            android:label="RPC 性能分析"
+            android:parentActivityName=".activity.SettingsActivity" />
 
         <activity
             android:name=".activity.LogActivity"

@@ -3,16 +3,27 @@
 把 Android 手机变成 **福特 SYNC 1.1 车机信息面板**的 AppLink 应用：
 歌名 / 歌词 / 导航指令 / 计时器，全部推送到 4 寸非触摸屏上，开车时不用掏手机。
 
-> **命名有点乱，先说明白**
->
-> | 位置 | 名字 |
-> |---|---|
-> | GitHub 仓库 / 车机标题栏 / 车机应用列表 | **SyncPlay** |
-> | Android 工程目录 / 包名 | `SyncGlance` / `com.xigaigai.syncglance` |
-> | 手机桌面图标 | 西改改的Sync |
->
-> 包名和仓库名不统一是历史原因，**不要**为了统一去改 `appName`——
-> 车机按 `appName` 做策略查表和授权记录，改一次等于换了个 App。
+## SyncPlay 手机预览
+
+| 浅色 · 天气与快捷导航 | 车机预览 · 歌词与曲目 | 深色 · 计时与音乐 |
+| :---: | :---: | :---: |
+| ![浅色首页，显示连接状态、天气和回家、去公司快捷键](docs/images/nxt-home.png) | ![连接详情，在手机上预览车机两屏歌词和曲目信息](docs/images/nxt-preview.png) | ![深色首页，横滑查看计时器和网易云音乐播放卡片](docs/images/nxt-media.png) |
+
+在首页左右滑动切换卡片。点「查看详情」，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
+
+[使用与验收](docs/SyncPlay-NXT.md) · [下载测试版](https://github.com/Heriyadi235/SyncPlay/releases)。手机应用和车机均显示为 SyncPlay，截图来自 NXT 测试阶段。
+
+## SYNC 1.1 车机实拍
+
+| MFD3 台架 · 高德导航 | MFD4 实车 · 音乐播放 |
+| :---: | :---: |
+| ![MFD3 显示剩余距离、预计到达时间和导航指令](docs/images/mfd3-bench.jpg) | ![MFD4 显示歌名、歌手和播放进度](docs/images/mfd4-car.jpg) |
+
+## 向开发者反馈问题
+
+停车后打开「查看详情 → 设置 → 通信日志与问题反馈 → 分享反馈」，选择邮件应用，补充车型、问题发生时间、操作步骤和实际现象，核对收件人和附件后发送。
+
+附件包含版本、Android API 级别、部分权限与开关、连接事件、RPC 统计和异常类型。手机本地的原始 JSON、歌曲和位置不会打包。开发者可通过 Gradle 属性 `syncplayFeedback` 设置收件人，未配置时由测试者填写。
 
 ## 目标环境
 
@@ -23,6 +34,15 @@
 | 协议 | SDL 2.1（`syncMsgVersion 2.0.0`），蓝牙 SPP 传输 |
 | SDK | `sdl_android:5.8.0` + `MultiplexTransportConfig`（4.12.2 的旧实现见 `legacy/sdl4` 分支） |
 | 构建 | AGP 9.5.1 / Gradle 9.6.0 / `compileSdk 37`、`minSdk 24`、**`targetSdk 35`**；Java 源/目标级别 11 |
+
+## 支持的数据源
+
+| 手机应用 | 车机显示 | 如何启用 |
+|---|---|---|
+| **高德地图** | 转向指令、路名、剩余距离和预计到达时间 | 在手机高德地图中开始导航，SyncPlay 通过 AmapLink 接收引导信息。仅选好目的地时还没有导航指令。 |
+| **网易云音乐** | 歌名、歌手、播放进度和同步歌词 | 在系统设置中为正在使用的 SyncPlay 版本开启「通知使用权」，再播放歌曲。播放信息来自 Android MediaSession，歌词按曲目单独匹配。 |
+
+两者可以同时使用。没有匹配到歌词时仍可显示曲目信息。其他播放器若提供兼容的媒体会话，也可能显示歌名和进度，歌词和控制能力以实际表现为准。
 
 ## 能做什么
 
@@ -53,24 +73,63 @@
 
 ## 数据流
 
-```
-┌─ SyncPlayCore（应用级单例，主进程一份）──────────────────────────┐
-│                                                                  │
-│  NotificationCatcher ─→ NowPlaying    （网易云等 MediaSession）   │
-│  AmapLinkClient      ─→ Navigation    （高德 AIDL + AES-GCM）     │
-│  LyricManager        ─→ 歌词           （music.163.com / lrclib）  │
-│                          ↓                                       │
-│  StateRenderer（四状态 + 内容去重，变了就上屏）                    │
-│  SyncLifecycle（只有 HMI_FULL 才允许发 RPC）                      │
-└───────────────────────────────┬──────────────────────────────────┘
-                                │ attachSender() 挂上 / detachSender() 摘除
-                                ▼
-                           SdlService ──Show / SetMediaClockTimer──▶ 车机
+### 手机如何生成画面
+
+`SyncPlayCore` 在主进程中维护播放、歌词、导航和计时状态。手机「查看详情」直接预览当前排版。车机断开时，`SdlService` 通过 `detachSender()` 摘掉发送通道，手机仍能预览和更新歌词。新连接通过 `attachSender()` 接回通道。
+
+```mermaid
+flowchart TB
+    M["MediaSession · NotificationCatcher"] -->|NowPlaying| C["SyncPlayCore"]
+    M -->|曲目信息| L["LyricManager"]
+    L -->|同步歌词| C
+    A["高德 AIDL · AmapLinkClient"] -->|Navigation| C
+    T["计时器"] --> C
+    C --> R["StateRenderer"]
+    R --> F["ScreenFrame"]
+    F --> P["手机预览"]
+    F --> D["ShowBuilder · 字段差分"]
+    C --> K["ClockState"]
+    K --> H["ClockPlanner · 选择时钟"]
+    H --> Q["ClockDispatcher · 串行发送"]
+    D -->|Show| S["SdlService"]
+    Q -->|SetMediaClockTimer| S
+    classDef local fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class C,P local
 ```
 
-**关键解耦**：数据采集与渲染都在 `SyncPlayCore`，`SdlService`（连接层）只是「借用」
-一个出站通道。所以**车机断开、服务 `stopSelf` 之后，手机端的屏幕预览和歌词照常工作**
-—— 这也是为什么 `MainActivity` 不依赖 `SdlService` 实例。
+画面和时钟独立更新。曲名滚动时，若只有 `mediaTrack` 变化，`Show` 只带这个字段。时钟按 **计时器 > 导航到达时间 > 播放时间 > 清空** 选择内容，`ClockDispatcher` 等上一条指令完成后再发下一条，保证定格读数时先起表、再暂停。
+
+### 车机如何建立会话和加载功能
+
+1. **注册。** `SdlService` 通过 `SdlSdk` 创建连接，默认使用 SDL 5.8 适配器。每次新连接独立维护一个 `RegistrationSession`。`SdlProfiles` 从注册响应提取车机能力（`HeadUnitProfile`），从 `OnPermissionsChange` 更新权限（`PermissionProfile`）。注册成功后仍需等到 `HMI_FULL` 才发送业务 RPC。
+2. **加载。** 首次进入 FULL 时，`Initialization` 将倒计时选择集、按键订阅和菜单交给 `FeatureRegistry`。注册表检查依赖与权限。例如倒计时入口同时依赖计时菜单和选择集，选择集不可用时，其他计时命令仍可加载。已有功能在权限未知时允许尝试，明确拒绝时暂停对应资源。
+3. **调度。** `RpcDispatcher` 在后台按优先级选择待发请求组，组内按顺序推进，单条初始化请求超时为 3 秒。「关于」菜单排在普通初始化任务之后。优先级不抢占在途请求。`Show`、时钟和等待用户选择的 `PerformInteraction` 各走独立路径，不占用初始化队列。
+4. **恢复。** 离开 FULL 时暂停初始化。同一会话重新进入 FULL 或权限恢复时，继续发送符合条件的未发项，已确认或超时的项不重复提交。会话结束时释放初始化资源，新会话重新建立进度。
+
+```mermaid
+flowchart TB
+    A["注册响应 · HeadUnitProfile"] --> R["RegistrationSession"]
+    B["权限变更 · PermissionProfile"] --> R
+    R -->|首次 FULL| I["Initialization"]
+    I --> F["FeatureRegistry · 检查权限和依赖"]
+    F --> D["RpcDispatcher · 分组调度"]
+    D -->|按优先级出队| S["SdlService"]
+    U["画面、时钟、语音交互"] --> S
+    S -->|校验会话、FULL 和权限| T["SdlConnection · SDL 5.8"]
+    T --> V["SYNC 1.1"]
+    V -.->|命令与按键事件经 SDK 回传| X["SdlService → CommandRouter"]
+    S -.->|请求与响应耗时| P["SessionTrace → 手机性能面板"]
+    classDef dispatch fill:#dcfce7,stroke:#16a34a,color:#14532d
+    class F,D dispatch
+```
+
+详细流程见[设计文档中的连接生命周期、RPC 调度和功能依赖](docs/design.md#五生命周期)，以及[时钟管理](docs/design.md#时钟管理流程)。
+
+### 请求、回调与性能统计
+
+车机菜单、语音命令和按键事件经 SDK 回到 `SdlService`，由 `CommandRouter` 分派到对应操作。
+
+`SessionTrace` 记录从会话开始到注册、首次 FULL、首次 `Show` 成功响应的耗时，以及各类 RPC 的成功率和响应耗时。手机读取当前或最近一次会话的内存快照，刷新面板不会向车机发请求。首次 `Show` 确认只代表车机已成功响应，屏幕实际亮出画面的时间仍需实测。
 
 ## 构建
 
@@ -107,14 +166,14 @@ $pkg = "com.xigaigai.syncglance"
 1. 打开 App →「权限检查」授予蓝牙权限
 2. 系统设置 → 通知使用权 → 打开「SyncGlance 通知读取」
 3. 车机蓝牙连上 `SYNC`，App 会自动启动（也可手动开一次）
-4. 手机打开高德并开始导航 → 车机自动显示导航；播放任意音乐 App → 显示歌名与歌词
+4. 在高德地图开始导航，或用网易云音乐播放歌曲。可先在「查看详情」核对手机预览。
 
 ## 改代码前必须知道的硬约束
 
 | 约束 | 原因 |
 |---|---|
 | `targetSdk` 现在是 **35** | 4.12.2 时代只能锁 32：库内部老式两参 `registerReceiver` 会抛 `SecurityException`；sdl_android 5.7.0 修好后才允许提高（`legacy/sdl4` 分支仍是 32） |
-| 主题必须 `Theme.AppCompat.*` | 否则 Activity 启动即崩 |
+| 手机页面需使用兼容 AppCompat 的主题 | 当前各页继承 `AppCompatActivity`。自定义主题可通过父主题继承所需属性，名称不限，见 [themes.xml](app/src/main/res/values/themes.xml) |
 | 只有 `HMI_FULL` 能发 RPC | 其他等级发出去直接抛「没有有效连接」 |
 | `mediaTrack` 两屏共用一个值 | SYNC 协议限制，无法分屏 |
 | 一行只有 **7 个汉字 = 14 半角** | 实车照片实测（字段声明的 width=40 是假的） |
@@ -131,11 +190,15 @@ $pkg = "com.xigaigai.syncglance"
 ```
 app/src/main/java/com/xigaigai/syncglance/
 ├── SyncGlanceApp 应用入口（进程名过滤、崩溃日志兜底、启动补连接探测）
-├── activity/   MainActivity（控制面板）、LogActivity（日志 + 屏幕预览）
+├── activity/   MainActivity（首页与车辆详情）、SettingsActivity、LogActivity、RpcPerformanceActivity
 ├── core/       SyncPlayCore（应用级单例：数据采集/渲染与连接层解耦）
-├── service/    SdlService（连接/菜单/按键）、NotificationCatcher、CommandRouter、KeyMap
+├── service/    SdlService（会话与收发）、NotificationCatcher、CommandRouter、KeyMap
+├── sdl/        RegistrationSession、HeadUnitProfile、PermissionProfile、SessionTrace
+│   ├── feature/ FeatureRegistry、Initialization、菜单、按键、倒计时、语音帮助与消息
+│   ├── rpc/     RpcDispatcher（异步调度、优先级、分组与超时）
+│   └── sdk/     SdlSdk、SdlConnection、RpcTransport 与 SDL 5.8 适配器
 ├── display/    StateRenderer（四状态渲染）、SyncLifecycle、ConnectionStatus、ScreenFrame、
-│               ScreenPreviewView、ClockInstruction、Glyphs
+│               ScreenPreviewView、ClockState、ClockPlanner、ClockDispatcher、ClockRpc
 ├── lyric/      LyricManager（降级链 + 四级缓存）、SyncLyric（成品歌词）、Romaji（假名转写）、NeteaseLyric、TitleNorm、Lrc
 ├── nav/        AmapLinkClient（高德 AIDL）、LinkEnvelope（信封解密）
 ├── receiver/   SdlReceiver、BootReceiver、SdlRouterService（SDL 官方链路）

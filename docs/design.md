@@ -2,10 +2,9 @@
 
 > SYNC 1.1 / AppLink 车载信息面板
 > 歌曲 · 歌词 · 导航 · 计时器
+> 本文说明 SyncPlay 的显示规则、会话管理与请求调度。构建与排查见[开发文档](development.md)。
 >
-> 最后更新：2026-11-19
->
-> 本文是**设计规格**——说明「做成什么样、为什么这样定」。
+> 架构图索引：[连接生命周期](#连接生命周期) · [初始化请求调度](#初始化请求调度) · [功能依赖](#功能依赖) · [时钟管理流程](#时钟管理流程)
 > 具体实现、踩坑记录、日志分析见 `SyncPlay-开发文档.md`。
 
 ---
@@ -20,22 +19,14 @@
 3. **导航信息** —— 转向指令、路名、剩余距离、预计到达时刻
 4. **计时器** —— 正计时 / 倒计时，常驻第 3 行右侧
 
-### 1.1 命名
+### 1.1 应用身份
 
-| 场景 | 名字 |
-|---|---|
-| 车机应用列表（Mobile Apps 菜单） | **西改改的Sync** |
-| 车机顶部标题栏 | **SyncPlay** |
-| 手机桌面图标 | 西改改的Sync |
-
-标题栏很窄（约 4 个汉字），所以用短名；菜单里空间大，用完整名。
-实现上靠 `setShortAppName()` 把两者分开。
+本分支手机名称、车机注册名和短名均为 **SyncPlay**，语音名称为 **sync play**。包名为 `com.xigaigai.syncglance`，SDL ID 为 `1397139053`。
 
 ### 1.2 技术底座
 
-- `sdl_android 4.12.2`（官方 SDK）
-- 传输层 `MultiplexTransportConfig`（蓝牙 SPP，车机才能发现）
-- `targetSdk = 32`（4.12.2 时代的要求：再高 SDL 库内部的 `registerReceiver` 会抛异常。升级到 5.8.0 后已提到 35）
+- Android `targetSdk = 35`，`sdl_android 5.8.0`。业务层通过 `SdlSdk` 创建 `SdlConnection`，SDK 版本相关的管理器配置、事件监听与传输实现在 `sdl/sdk/`。
+- `MultiplexTransportConfig` 使用蓝牙 SPP。保留 `MEDIA` 身份，设置 `setRequiresAudioSupport(false)`，允许音频输出尚未就绪时启动连接。
 
 ---
 
@@ -318,11 +309,9 @@
 
 - 时钟格**保留 `00:00`**，不清屏、不回落 ETA / 播放时间
 - 底栏「计时」键**保持高亮**
-- 只有用户手动点该键（或车机菜单「计时 → 清零」）才发 `CLEAR`
+- 用户清零后释放时钟格，按优先级显示 ETA、播放时间或清空。
 
-实现上 `ClockPlanner` 不做到期清理，只由 `StateRenderer.isTimerExpired()` 给判据；
-`CommandRouter.handleTimerKey` **先判到期、再判「在跑」** —— 顺序反了会误发 `PAUSE`，
-用户点「清零」结果什么都没发生。
+`ClockState.takeExpiry()` 标记到期事件，`SyncPlayCore` 处理提醒。到期提醒与释放时钟格是两个独立动作。
 
 ### 2.8.3 「定格一个读数」必须两步（实车语义）
 
@@ -359,12 +348,52 @@
 | `display/ClockPlanner` | 纯逻辑决策：状态快照 → 指令序列 + 预览指令 + 指纹；优先级只在这里判 |
 | `display/ClockDispatcher` | 所有时钟指令的**唯一**发送队列：单 in-flight、严格按序、新批次覆盖排队中的旧批次、1.5s 超时兜底 |
 | `display/ClockInstruction` | 预览用的「指令」，预览器拿它自己走表（与 App 刷新频率解耦） |
-| `display/StateRenderer` | 持有状态与指纹，`songClockRpcList()` 去重后交给 Dispatcher |
-| `core/SyncPlayCore` | `doTimer()` 更新本地状态 → 显式指令 → `pushClock()` 回落；回到 FULL 时 `pushClockForce()` 重投 |
+| `display/ClockState` | 保存计时器、导航和播放状态，生成带时间基准的快照 |
+| `display/StateRenderer` | 通过 `clockPlan()` 调用规划器，供手机预览与车机发送共用 |
+| `core/SyncPlayCore` | 管理本地计时、到期提醒和每次 FULL 的时钟发送通道 |
 
-**指纹**：一个字符串代表「这一格现在应该显示什么」。相同 = 车机那边已经对了、不重发。
-它替代了以前 5 个互相打架的标记（`timerClockKey` / `songClockStarted` / `lastSongKey` /
-`lastClockTextSent` / `lastEtaSent`）。跨失焦 / 重连时清空指纹强制重投。
+#### 时钟管理流程
+
+```mermaid
+flowchart TD
+    A["ClockState 快照"] --> T{"计时器未清零？"}
+    T -->|是| R{"正在计时？"}
+    R -->|是| RUN["正计时 COUNTUP 或倒计时 COUNTDOWN"]
+    R -->|否| HOLD["定格读数"]
+    T -->|否| E{"有可解析的 ETA？"}
+    E -->|是| ETA["小时和分钟映射到分秒位"] --> HOLD
+    E -->|否| M{"有歌曲？"}
+    M -->|否| EMPTY["CLEAR"]
+    M -->|是| P{"正在播放？"}
+    P -->|是| SONG["COUNTUP 从播放位置起表"]
+    P -->|否| HOLD
+    HOLD --> PAIR["COUNTUP 后接 PAUSE"]
+    PAIR --> PLAN["ClockPlanner.Plan"]
+    RUN --> PLAN
+    SONG --> PLAN
+    EMPTY --> PLAN
+    PLAN --> UI["手机预览 · ClockInstruction"]
+    PLAN -->|FULL| SEND["ClockDispatcher 去重并按序发送"]
+    classDef chosen fill:#dcfce7,stroke:#16a34a,color:#14532d
+    class PLAN chosen
+```
+
+`ClockDispatcher` 用计划指纹过滤重复提交。它让当前批次走完，只保留一个可覆盖的待发批次。每条指令收到回调或等待 1.5 秒超时后推进，超时不能证明车机执行成功。
+
+```mermaid
+sequenceDiagram
+    participant C as SyncPlayCore
+    participant D as ClockDispatcher
+    participant H as 车机
+    C->>D: 提交定格批次 A
+    D->>H: COUNTUP 指定读数
+    C->>D: 待发计划 B
+    C->>D: 新计划 C 覆盖 B
+    H-->>D: COUNTUP 响应
+    D->>H: PAUSE 不带时间
+    H-->>D: PAUSE 响应
+    D->>H: 开始执行 C
+```
 
 ### 2.9 导航 ETA 显示
 
@@ -413,8 +442,7 @@ SetMediaClockTimer[] pair = ClockRpc.freezeLiteral(hh, mm);
 
 ### 3.1 歌曲信息
 
-**路径**：`NotificationListenerService` → `Notification.EXTRA_MEDIA_SESSION`
-→ `MediaSession.Token` → `MediaController` → `MediaMetadata`
+**网易云音乐**等播放器通过 Android 媒体会话提供歌曲信息。`NotificationCatcher` 获得通知使用权后，优先通过 `MediaSessionManager.getActiveSessions()` 选择活跃的 `MediaController`，监听元数据和播放状态。通知携带的 `EXTRA_MEDIA_SESSION` 可作为备用入口。歌词由 `LyricManager` 单独匹配。
 
 ```java
 String title  = m.getString(MediaMetadata.METADATA_KEY_TITLE);
@@ -825,16 +853,92 @@ OnButtonPress { PLAY_PAUSE, SHORT }
 
 ## 五、生命周期
 
-### 5.1 HMI 状态机
+### 5.1 会话与资源
 
-```
-DISCONNECTED → CONNECTING → NONE → BACKGROUND → LIMITED → FULL
+#### 连接生命周期
+
+蓝牙连接、Router 就绪、应用注册、车机切到前台是四个不同事件。`SyncLifecycle` 记录车机报告的 HMI 等级，`RegistrationSession` 记录本代连接的状态。车机可以直接报告 FULL，无须依次经过 NONE、BACKGROUND 和 LIMITED。
+
+```mermaid
+stateDiagram-v2
+    [*] --> STARTING : 创建本代连接
+    STARTING --> REGISTERED : managerStarted
+    STARTING --> FULL : 先收到 FULL
+    REGISTERED --> FULL : 首次获得前台
+    FULL --> SUSPENDED : 离开 FULL
+    SUSPENDED --> FULL : 恢复前台
+    REGISTERED --> UNREGISTERED : 车机注销
+    FULL --> UNREGISTERED : 车机注销
+    SUSPENDED --> UNREGISTERED : 车机注销
+    UNREGISTERED --> CLOSED : 释放连接
+    STARTING --> CLOSED : 启动失败
+    REGISTERED --> CLOSED : 断连
+    FULL --> CLOSED : 断连
+    SUSPENDED --> CLOSED : 断连
+    CLOSED --> [*]
 ```
 
-- **只有 FULL 能发 RPC**，其他等级发出去会抛「没有有效连接」
-- `firstRun = true` 表示本次连接首次进入，需做完整初始化
-- `OnProxyClosed` 后，车机上所有菜单/订阅都被删除，重连必须全量重建
-- 掉出 FULL 时车机会自动终止进行中的操作（含计时器）
+| 事件 | 初始化与权限 | 画面与时钟 |
+|---|---|---|
+| 首次 FULL | 读取注册响应，建立能力快照和初始化计划，应用当前权限 | 按当前状态绘制，建立时钟发送通道 |
+| 离开 FULL | 暂停派发，保留本会话进度 | 清除已确认帧和在途帧引用，关闭时钟通道，保留手机状态 |
+| 同会话恢复 FULL | 继续符合条件的未发项 | 重算当前画面，执行 `pushClockForce()` |
+| 注销或关闭 | 停止本代资源调度，新连接独立建表 | 旧会话回调不能推进新会话 |
+
+`StateRenderer` 按播放位置选取歌词。非 FULL 时只刷新预览；FULL 时最多跟踪一条在途 `Show`，等待期间合并画面变化。响应返回后按最新状态计算差分。未确认时清除差分基准，允许一次完整重绘，等待上限为 2.5 秒。
+
+#### 初始化请求调度
+
+`Initialization` 为每个会话创建一个 `RpcDispatcher`。后台线程挑选请求，`SdlService` 在主线程复核会话、焦点和权限后发送，主线程不等待响应。画面、时钟和交互各有自己的发送路径，用户停留在选择界面不会占用初始化调度器。
+
+```mermaid
+flowchart TD
+    A["资源组提交 · PENDING"] --> B{"运行中且有可用组、无在途请求？"}
+    B -->|否| W["等待恢复、依赖变化或上一条完成"]
+    W --> B
+    B -->|是| C["选组并取下一项，启动 3 秒计时"]
+    C --> D{"发送前复核并认领票据"}
+    D -->|暂停或权限失效| W
+    D -->|通过| E["IN_FLIGHT · 异步发送"]
+    C -.->|等待认领时超时| T["TIMEOUT"]
+    E -->|超时| T
+    E -->|响应成功| S["CONFIRMED"]
+    E -->|响应失败| F["FAILED"]
+    F --> G{"首项失败且组内依赖首项？"}
+    T --> G
+    G -->|是| H["其余项 BLOCKED"]
+    G -->|否| I["推进组内索引"]
+    S --> I
+    I -->|还有请求| J["重新排到同级队尾"] --> B
+    I -->|已完成| K["汇总组结果，更新依赖"]
+    H --> K
+    K --> B
+```
+
+- **选组**：通常先比较优先级，同级按等待顺序轮换。每第 8 次选组优先照顾等待最久的可用组。「关于」使用 `BACKGROUND`，其余现有初始化组使用 `INITIALIZATION`。高优先级不能抢占在途请求。
+- **暂停**：尚未认领的票据可撤回，已认领的请求仍可通过响应或超时结算。已完成、失败和超时的步骤不会因重新进入 FULL 自动重发。关闭时取消剩余步骤，过期票据的回调无效。
+
+#### 功能依赖
+
+`FeatureRegistry` 以资源组为单位检查权限和依赖。下图实线表示必须先成功的资源，虚线表示所属模块。独立资源可分别推进。
+
+```mermaid
+flowchart TD
+    M["MenuFeature"] -.-> T["TIMER · 计时父菜单"]
+    M -.-> A["MUSIC · NAV · VOICE · ABOUT 各自成组"]
+    C["CountdownFeature"] -.-> Q["CHOICES · 倒计时选择集"]
+    B["ButtonFeature"] -.-> K["BUTTONS · 按键订阅"]
+    T --> R["TIMER_COMMANDS · 常规计时命令"]
+    T --> E["COUNTDOWN_ENTRY · 倒计时入口"]
+    Q --> E
+    classDef gated fill:#fef3c7,stroke:#d97706,color:#78350f
+    class E gated
+```
+
+- 注册时校验资源重复、缺少必需依赖、必需与可选依赖重叠、循环依赖。可选依赖的可用性变化会通知功能，不阻止加载。
+- `OnPermissionsChange` 更新权限快照。现有功能允许尝试未知权限，明确拒绝时暂停对应资源及依赖它的入口。授权恢复后重新评估未发项。
+- 选择集尚未完成时，倒计时入口等待；选择集最终失败或超时时，入口被阻断。只要计时父菜单成功，常规计时命令仍可加载。权限恢复与请求失败是两种不同情况。
+- 手机性能页读取 `SessionTrace` 快照。定位延迟时先区分注册、首次 FULL 和首次 `Show` 成功响应，再看各 RPC 的耗时。
 
 ### 5.2 应用数据与前台状态恢复
 
@@ -843,16 +947,13 @@ DISCONNECTED → CONNECTING → NONE → BACKGROUND → LIMITED → FULL
 旧分支持久化 UUID 并传给 4.x Builder，尚未确认 `autoActivateID` 在注册时实际发出。
 自动恢复以车机无需手动操作进入 FULL 为准。见[连接恢复问题分析第十、十一节](连接恢复问题分析.md)。
 
-### 5.3 语言不指定
+### 5.3 注册语言
 
-`languageDesired` 传 `null`（即不调用 `setLangDesired`），跟随车机当前语言。
+`Sdl58Connection` 使用 `Language.ZH_CN`，与本车注册响应一致。注册参数、语音别名和 TTS 名称由 SDK 适配层设置。
 
-本车实测语言是 `ZH-CN`。硬编码会在车机语言被切换时直接注册失败。
-Ford 自家 `Sync Destinations` 也是留空。
+### 5.4 蓝牙唤醒与可选预热
 
-### 5.4 蓝牙唤醒：两个 receiver 的分工（2026-11-22 定稿）
-
-车机无法主动唤醒手机上的 app，所以靠系统广播把进程叫起来 —— **但只叫进程，不建连接**。
+蓝牙 ACL 连接可以触发 Router 的准备工作。应用侧等待 SDL 通知后启动 `SdlService`。
 
 #### 5.4.1 关键事实：Router 自己不听广播
 
@@ -872,38 +973,27 @@ Ford 自家 `Sync Destinations` 也是留空。
 
 #### 5.4.2 本项目两个 receiver 的分工
 
-| receiver | 声明 `ACL_CONNECTED` | 收到后做什么 |
-|---|---|---|
-| `SdlReceiver`（继承库的 `SdlBroadcastReceiver`） | ✅ | **由库拉起 Router**；车机真正连通 Router 后再回调 `onSdlEnabled` → 拉起 `SdlService` |
-| `BootReceiver`（4.x 时代自写） | ✅ | **一个 start 都不调**：只记日志 + 维护 MAC 白名单 |
+```mermaid
+sequenceDiagram
+    participant B as Android 蓝牙广播
+    participant R as SDL 接收器与 Router
+    participant P as BootReceiver
+    participant H as 车机
+    participant S as SdlService
+    B->>R: ACL_CONNECTED
+    B->>P: ACL_CONNECTED
+    opt 匹配车机且开启预热
+        P->>R: RouterPreheater 检查并按需启动
+    end
+    H->>R: 建立蓝牙 SPP 连接
+    R->>S: SdlReceiver.onSdlEnabled
+    S->>R: 创建 SDL 连接并发起注册
+    R->>H: RegisterAppInterface
+    H-->>R: 注册响应
+    R-->>S: SDK 回调
+```
 
-→ 所以 `BootReceiver` 的 `ACL_CONNECTED` 监听对「拉起」是**冗余**的，删掉不影响连接行为。
-留着是因为它是唯一记录「谁把进程叫醒」的地方（`SdlReceiver` 要等车机连通后才打日志），
-而且零成本（同一次广播进程只拉起一次）。
-
-完整的事件 → 处理者对照：
-
-| 事件 | 谁处理 | 动作 |
-|---|---|---|
-| `ACL_CONNECTED`（任意蓝牙设备） | `SdlReceiver`（库代码） | 拉起 Router |
-| `ACL_CONNECTED` / `ACL_DISCONNECTED` | `BootReceiver` | 只记日志（含设备白名单判断）+ MAC 白名单 |
-| `BOOT_COMPLETED` / 蓝牙 `STATE_CHANGED` / `MY_PACKAGE_REPLACED` | `BootReceiver` | 只记日志 |
-| `sdl.router.startservice` | `SdlReceiver` | `onSdlEnabled` → 启动 `SdlService` |
-
-**`BootReceiver` 明确不做的两件事**（都踩过）：
-
-| 不做 | 原因 |
-|---|---|
-| `startForegroundService(SdlService)` | 4.12.2 时代的做法。5.x 里它等于立刻建 `SdlManager`，而库还没把 Router 叫起来（库异步约 110ms，我们 5~20ms）→ Router 还没 listen 就去 bind → 5~11ms 自毁 → 车机卡「正在连接」**2 分钟** |
-| `queryForConnectedService(ctx)` | 广播的 context 是 `ReceiverRestrictedContext`，库会拿它 `bindService` → `ReceiverCallNotAllowedException` → **进程闪退**（实车崩过两次） |
-
-> ⚠ **早期版本的本节表格是错的**：曾把「`ACL_CONNECTED` → `queryForConnectedService` 探测」
-> 写成 `BootReceiver` 的行为。那条 2026-11-21 就删了（就是上面那个闪退）。
-> 现在探测**只在 `MainActivity.onCreate`**（2026-12-01 起；`SyncGlanceApp.onCreate` 的那次
-> 已删除，原因是它会触发 `SdlDeviceListener` 抢跑，见 `连接可靠性排查.md` 第 13 节）。
-
-> 真正的服务启动入口只有一个：`SdlReceiver.onSdlEnabled`（车机已连通 Router 之后）。
-> 完整证据见 [连接可靠性排查.md](连接可靠性排查.md) §11.1 / §11.5。
+`BootReceiver` 维护白名单，预热默认关闭。它不直接启动 `SdlService`，也不在广播上下文调用 `queryForConnectedService`。预热只提前准备 Router，车机是否自动恢复前台以实际 HMI 事件为准。
 
 #### 5.4.3 设备过滤（`BootReceiver` 里）
 
@@ -925,11 +1015,7 @@ Ford 自家 `Sync Destinations` 也是留空。
 
 ### 5.5 断连与重建
 
-`onProxyClosed` 后 `proxy` 对象仍存在（只是失效），
-而 SDK 在 `TRANSPORT_DISCONNECT` 之后**自己不会重建 SPP 连接**。
-
-所以启动时必须判断 **`lifecycle 是否 DISCONNECTED`**，而不是只看 `proxy == null`：
-否则会出现「蓝牙断开 → 用户手动开 App → proxy 非 null → 跳过重建 → 监听永远死着」。
+连接关闭后释放本代资源和发送通道。若启动后不足 500 毫秒即关闭、尚未收到 HMI 状态且重试次数未满，服务延迟 2 秒重建，最多重试 4 次。正常断连时服务执行 `stopSelf()`，等待下一次 SDL 唤醒。
 
 ### 5.6 强制停止的后果
 
@@ -1121,48 +1207,16 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 
 | 能力 | 归属 | 服务不在时 |
 |---|---|---|
-| 数据采集（音乐通知 / 高德导航） | `SyncPlayCore` | ✅ 正常 |
+| 数据采集（媒体会话 / 高德导航） | `SyncPlayCore` | ✅ 主进程存活且数据源可用时继续更新 |
 | 渲染与**屏幕预览**（`StateRenderer` + `ScreenFrame` + `ScreenPreviewView`） | `SyncPlayCore` / 独立预览器 | ✅ 正常 |
 | **计时器**（正/倒/暂停/清零） | `SyncPlayCore.doTimer()` | ✅ 本地状态生效、预览正确；没连接时不发，回 FULL 由 `pushClockForce()` 重投 |
 | **导航模式**开关 | `SyncPlayCore` | ✅ 正常 |
 | 歌词加载与缓存 | `SyncPlayCore` | ✅ 正常 |
 | 发 RPC / 重置连接 / 软键测试 | `SdlService` | ❌ 报「服务未启动」是正确的 |
 
-**踩过的坑**：计时器原本写在 `SdlService.doTimer()` 里，`MainActivity` 走
-`SdlService.getInstance()`。服务常驻时看着没问题；一改成官方语义（断开就退出），
-点计时器就变成「服务未启动」直接 return —— **连屏幕预览都不动了**。
+#### 5.10.1 本地计时与车机显示
 
-修复：计时器搬进 `SyncPlayCore`，内部拆成三步
-「① 更新本地状态 → ② 构造 RPC 交 `ClockDispatcher` → ③ 有连接才发」。
-没连接时只留本地状态、不发；回到 FULL 由 `pushClockForce()` 按状态重投。
-
-> 2026-11-27：原先还有 `timerPendingSend` 与 `SdlService.pendingTimerResend` 两套补发标记，
-> 加上 `StateRenderer` 的节流指纹三方互相兜底，谁也说不清算哪条生效，已全部删除，
-> **只保留 `pushClockForce()` 这一条路径**。
-
-> 另外 `setTimerState()` 曾漏了 `markDirty()`（`setTimerRunning()` 有、它没有），
-> 导致点了计时器只有 RPC 发出去、`lastFrame` 不重建，预览那一格不动 —— 一并修了。
-
-#### 5.10.1 计时器那一格显示什么（历史坑）
-
-**优先级矩阵见 §2.8**（唯一口径）。这一节只留踩过的坑与修法：
-
-| 现象 | 根因 | 修法 |
-|---|---|---|
-| **暂停音乐，秒数还在往上爬** | 取指令的回退分支「沿用上一条还在走的指令」把播放计时也沿用了 | 音乐暂停时显式构造 `PAUSE` 定格在最后位置，不再靠沿用 |
-| **正计时清零后，不回落到播放时间** | 同上：回退分支拿到旧指令，没走到"播放时间"那条 | 回退分支改为直接返回 `none()`；播放时间分支条件放宽成"只要有歌数据" |
-| **倒计时 5 分暂停，显示 00:10 而不是 04:50** | `setTimerState()` 在方法最前面无条件写 `timerH/M/S` 和 `timerCountdown`，点「暂停」时传的是 `(0,0,0,"PAUSE")`，起始值和方向都被冲掉 | 只有 `COUNTUP` / `COUNTDOWN`（开始）才允许重置方向与起始值；`PAUSE` 只停止走秒 |
-| **导航一开始，计时器就被 ETA 覆盖** | 判断用的是 `timerRunning`，暂停态会穿透到 ETA 分支 | 改按 `timerActive`（未清零即占屏），见 §2.8 |
-
-> 这些分支现在全都收敛进了 `ClockPlanner`，改行为只需要改那一个文件。
-
-**track 行的状态指示符：已移除**（2026-11-21）。
-
-最初用 `§`（U+00A7）在 track 前标记"时钟格当前是计时器"，后来软键第 3 格的
-**高亮**已经表达了同一件事，两个信号重复还白占 track 的 8 字符宽度，故删除。
-
-> 不要再加回来：车机字库只对 Latin-1 那批符号有字形，箭头 / 三角 / 播放符
-> 一律渲染成圆点（见 AGENTS.md 6.8）。
+`SyncPlayCore` 先更新本地计时状态和预览，有可用的 FULL 通道时再提交时钟计划。计时状态由底栏「计时」键高亮表示，`mediaTrack` 留给曲目或剩余距离。
 
 #### 5.10.2 底栏软键：三格 + 计时键 + 导航键
 
@@ -1214,43 +1268,13 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 > ⚠ 软键的**点击回调**只能在车机上验证（`OnButtonPress{CUSTOM_BUTTON, 9003}`），
 > 手机端预览是静态 View，点不到。
 
-#### 5.10.3 时钟格优先级与跨焦点存活
+#### 5.10.3 时钟跨焦点恢复
 
-**优先级（用户 2026-11-21 确认）**：
+失焦时 `endClockSession()` 关闭当前调度器，丢弃待发批次。手机进程仍在时，`ClockState` 保留计时状态。首次进入和重新进入 FULL 都执行 `pushClockForce()`：
 
-```
-① 用户计时器（timerActive，含暂停态）   ← 永远优先
-② 导航 ETA
-③ 播放时间
-④ 空（发 CLEAR）
-```
-
-> 以前 `songClockRpcList()` 里写的是 `if (timerRunning) return;` —— 只挡住"在跑"的
-> 计时器，**暂停态会穿透到 ETA 分支**。后果是导航一开始，暂停中的计时器就被到达时刻
-> 覆盖；而 `timerActive` 仍是 true，再点一下计时键会因"暂停中"被判定为清零，
-> 时间整个消失。两个现象同一个根因，已改成按 `timerActive` 判断。
-
-**跨焦点存活**：掉出 HMI_FULL 时车机会丢弃定时器（文档 3.4.4.4：FULL/LIMITED 期间
-发起的操作会被自动终止），所以手机必须自己记状态。
-
-本地记录：起始值 `timerH/M/S`、方向 `timerCountdown`、起点 `timerStartMillis`、
-暂停时刻 `timerPausedAt`、`timerRunning` / `timerActive`。
-
-回到 FULL 时 `SyncPlayCore.pushClockForce()` → `StateRenderer.invalidateClockCache()`
-清掉指纹 → `ClockPlanner` 按本地状态重算读数并重投：
-
-| 状态 | 投递 |
-|---|---|
-| 在跑 | 一条 `COUNTUP` / `COUNTDOWN`（当前读数，车机接着走） |
-| 暂停 | **两步**：`COUNTUP(当前读数)` + `PAUSE`（绝不能单发 PAUSE + startTime） |
-| 倒计时已走完 | **保留 `00:00`**，不自动清除；等用户手动点「计时」键才 CLEAR（§2.8.2） |
-
-> ⚠ `initializeForConnection()` 以前在 `lifecycle.isInitialized() == true` 时直接
-> `return` —— 而"从 BACKGROUND 回到 FULL"正好命中这一支，导致时钟补发根本没执行。
-> 现在两分支都会强制重推。
-
-节流：`lastClockFingerprint`（来自 `ClockPlanner.Plan#fingerprint`）保证同一状态只投一次；
-用户主动操作（`setTimerState`）和 `invalidateClockCache()` 会清掉它。
+1. 检查计时器最后操作时间，超过 12 小时则清除过期状态。
+2. 刷新播放位置，为当前发送通道新建 `ClockDispatcher`，不沿用上一轮的指纹。
+3. 按[时钟管理流程](#时钟管理流程)重新选择内容。运行中的计时器从当前读数起表，暂停的读数通过两步法定格。正计时读数超过起表上限时只能从 `9:59:59` 重投。
 
 ---
 
@@ -1265,10 +1289,9 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 | `RECEIVE_BOOT_COMPLETED` | 开机自启 | 自动 |
 | `INTERNET` | 查歌词 | 自动 |
 | `com.autonavi.minimap.permission.NAVIGATION_SERVICE` | AmapLink | 声明即可（prot=normal） |
-| `BIND_NOTIFICATION_LISTENER_SERVICE` | 读音乐通知 | **用户去系统设置手动开** |
+| `BIND_NOTIFICATION_LISTENER_SERVICE` | 系统绑定媒体监听服务 | 用户为对应版本开启通知使用权 |
 
-**不申请** `MEDIA_CONTENT_CONTROL`（签名级，拿不到），
-改走通知里的 `EXTRA_MEDIA_SESSION` 拿 `MediaSession.Token`。
+通过通知监听授权查询活跃媒体会话，无需申请签名级 `MEDIA_CONTENT_CONTROL`。
 
 ---
 
@@ -1296,7 +1319,7 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 
 | 决策 | 理由 |
 |---|---|
-| `targetSdk = 32` | 更高会触发 SDL 库内部的 `registerReceiver` 异常（4.12.2 限制；5.8.0 起已提到 35） |
+| `targetSdk = 35` | 当前分支使用 SDL Android 5.8.0 |
 | `Show` 节流 1 秒 | 实测这台车机能 1 秒刷一次；旧文档写的 4 秒是早期限制 |
 | `mediaTrack` 单值 | SYNC 协议只有一个字段，两屏共用，无法分设 |
 | 状态 D 第 1 屏给导航 | 开车时导航信息最重要，歌词次之 |

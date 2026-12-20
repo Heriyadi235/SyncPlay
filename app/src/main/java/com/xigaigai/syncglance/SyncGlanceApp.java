@@ -52,6 +52,9 @@ public class SyncGlanceApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
+                getSharedPreferences("appearance", MODE_PRIVATE).getInt("mode",
+                        androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
 
         // 第一件事：记下进程启动时刻，越早越准
         processStartAtMs = android.os.SystemClock.elapsedRealtime();

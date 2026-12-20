@@ -101,7 +101,10 @@ public final class Log2 {
 
     /** 在 Application 或首个 Service 里初始化一次 */
     public static void init(Context ctx) {
-        if (appContext == null) appContext = ctx.getApplicationContext();
+        if (appContext == null) {
+            appContext = ctx.getApplicationContext();
+            rawEnabled = appContext.getSharedPreferences("logging", 0).getBoolean("raw", true);
+        }
         if (logFile == null) {
             try {
                 // app 专属外部目录：免权限、用户能用文件管理器拿到、不会被系统随意清
@@ -204,6 +207,8 @@ public final class Log2 {
 
     public static void setRawEnabled(boolean on) {
         rawEnabled = on;
+        if (appContext != null) appContext.getSharedPreferences("logging", 0)
+                .edit().putBoolean("raw", on).apply();
         i("Config", "原始JSON记录：" + (on ? "开" : "关"));
     }
 
