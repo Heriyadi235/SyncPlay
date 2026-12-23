@@ -1,5 +1,7 @@
 package com.xigaigai.syncglance.activity;
 
+import android.net.Uri;
+
 import java.util.Locale;
 
 final class Destination {
@@ -20,5 +22,12 @@ final class Destination {
         return String.format(Locale.ROOT,
                 "androidamap://navi?sourceApplication=SyncPlay&lat=%.7f&lon=%.7f&dev=1&style=0",
                 latitude, longitude);
+    }
+
+    /** 只在地图上显示该坐标，不直接进入路线规划。 */
+    String viewMapUri() {
+        return String.format(Locale.ROOT,
+                "androidamap://viewMap?sourceApplication=SyncPlay&lat=%.7f&lon=%.7f&dev=1&poiname=%s",
+                latitude, longitude, Uri.encode("停车位置"));
     }
 }

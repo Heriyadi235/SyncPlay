@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 
 import com.xigaigai.syncglance.util.Log2;
+import com.xigaigai.syncglance.util.ParkingStore;
 
 /** 记录系统事件，仅在白名单车机连接且用户开启时尝试提前启动 Router。 */
 public class BootReceiver extends BroadcastReceiver {
@@ -69,6 +70,7 @@ public class BootReceiver extends BroadcastReceiver {
                 String addr = d == null ? null : d.getAddress();
                 if (isSyncHeadUnit(context, name, addr)) {
                     Log2.i(TAG, "SYNC 车机已断开（" + name + "）");
+                    ParkingStore.record(context);
                 } else {
                     Log2.i(TAG, "蓝牙断开 " + (name.isEmpty() ? "未知" : name));
                 }

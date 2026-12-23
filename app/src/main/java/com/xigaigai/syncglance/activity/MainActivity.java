@@ -47,6 +47,7 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvTimerValue;
     private TextView tvTimerHint;
     private LinearLayout cardTimer;
+    private ParkingCard parkingCard;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,6 +82,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindHome() {
         new WeatherCard(this);
+        parkingCard = new ParkingCard(this);
         getWindow().setStatusBarColor(getColor(R.color.sky_start));
         new VehiclePhoto(this);
         tvTimerValue = findViewById(R.id.tvTimerValue);
@@ -152,6 +154,7 @@ public class MainActivity extends AppCompatActivity {
         }
         bubble(R.id.linkBubble, state, core.lifecycle() != null && core.lifecycle().canSendRpc());
         refreshTimerCard();
+        if (parkingCard != null) parkingCard.refresh();
     }
 
     private void bindViews() {
@@ -398,6 +401,11 @@ public class MainActivity extends AppCompatActivity {
     private void requestRuntimePermissions() {
         java.util.List<String> need = new java.util.ArrayList<>();
 
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.ACCESS_FINE_LOCATION);
+            need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT)
                     != PackageManager.PERMISSION_GRANTED) {
