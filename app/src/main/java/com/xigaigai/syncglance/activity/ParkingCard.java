@@ -32,7 +32,7 @@ final class ParkingCard {
     void refresh() {
         ParkingStore.Spot spot = ParkingStore.load(host);
         String text = spot == null ? "暂无停车位置"
-                : String.format(Locale.ROOT, "%.6f, %.6f", spot.latitude, spot.longitude);
+                : String.format(Locale.ROOT, "%.6f\n%.6f", spot.latitude, spot.longitude);
         if (!text.equals(shown)) {
             shown = text;
             coords.setText(text);
