@@ -10,12 +10,20 @@ public class VehicleProbeTest {
         Set<Integer> seen = new HashSet<>();
         for (FocusDid preset : FocusDid.values()) {
             ReadDID read = (ReadDID) VehicleProbe.DID.request(preset.ecu, preset.did);
-            assertEquals(Integer.valueOf(0x7E0), read.getEcuName());
+            assertEquals(Integer.valueOf("BCM".equals(preset.module) ? 0x726 : 0x7E0), read.getEcuName());
             int code = Integer.parseInt(preset.did, 16);
             assertTrue(seen.add(code));
             assertEquals(Collections.singletonList(code), read.getDidLocation());
         }
         assertEquals("F40C", FocusDid.values()[0].did);
+    }
+    @Test public void tirePressureUsesBcmInWheelOrder() {
+        FocusDid[] wheels = {FocusDid.FRONT_LEFT, FocusDid.FRONT_RIGHT, FocusDid.REAR_RIGHT, FocusDid.REAR_LEFT};
+        for (int i = 0; i < wheels.length; i++) {
+            assertEquals("BCM", wheels[i].module);
+            assertEquals("726", wheels[i].ecu);
+            assertEquals(0x2813 + i, Integer.parseInt(wheels[i].did, 16));
+        }
     }
     @Test public void exactRpcNames() {
         for (VehicleProbe p : VehicleProbe.values()) {

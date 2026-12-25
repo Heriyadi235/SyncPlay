@@ -40,7 +40,7 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             if (probe == VehicleProbe.RPM) note("车辆数据 · 单项读取", true);
             if (probe == VehicleProbe.DID) {
                 note("ReadDID · 只读", true);
-                note("福克斯 PCM · 候选地址 0x7E0。车型与车机支持情况待验证，建议先将转速与上方 RPM 对照。选择后点击读取，返回原始数据。", false);
+                note("胎压用 BCM 0x726，其他参数用 PCM 0x7E0。车型与车机支持情况待验证，建议先将转速与上方 RPM 对照。选择后点击读取，返回原始数据。", false);
                 didPicker = new Spinner(this, Spinner.MODE_DROPDOWN);
                 didPicker.setId(R.id.focusDidPicker);
                 didPicker.setContentDescription("福克斯常用诊断参数");
@@ -70,7 +70,7 @@ public final class VehicleProbeActivity extends AppCompatActivity {
                 if (probe == VehicleProbe.DID) {
                     FocusDid selected = (FocusDid) didPicker.getSelectedItem();
                     new AlertDialog.Builder(this).setTitle("确认单次只读请求")
-                            .setMessage(selected.label + "\nPCM 0x" + selected.ecu + "  /  DID 0x" + selected.did)
+                            .setMessage(selected.label + "\n" + selected.module + " 0x" + selected.ecu + "  /  DID 0x" + selected.did)
                             .setNegativeButton("取消", null)
                             .setPositiveButton("读取", (dialog, which) -> run(probe, result, selected.ecu, selected.did)).show();
                 } else run(probe, result, "", "");
