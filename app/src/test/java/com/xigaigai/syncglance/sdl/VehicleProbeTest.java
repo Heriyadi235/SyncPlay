@@ -1,0 +1,43 @@
+package com.xigaigai.syncglance.sdl;
+
+import com.smartdevicelink.proxy.rpc.*;
+import java.util.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class VehicleProbeTest {
+    @Test public void exactRpcNames() {
+        for (VehicleProbe p : VehicleProbe.values()) {
+            assertEquals(p.rpc, p.request("0x0123", "abcd").getFunctionName());
+            assertFalse(p.allowed(PermissionProfile.UNKNOWN));
+        }
+    }
+    @Test public void permissionIsPerField() {
+        PermissionProfile profile = new PermissionProfile(Collections.singletonMap("GetVehicleData",
+                new PermissionProfile.Rule(Collections.singleton("FULL"), null, Collections.singleton("speed"), null)));
+        assertTrue(VehicleProbe.SPEED.allowed(profile));
+        assertFalse(VehicleProbe.VIN.allowed(profile));
+        assertFalse(VehicleProbe.DID.allowed(profile));
+        GetVehicleData request = (GetVehicleData) VehicleProbe.SPEED.request("", "");
+        assertEquals(Boolean.TRUE, request.getSpeed());
+        assertNull(request.getVin());
+    }
+    @Test public void readOneIdentifier() {
+        ReadDID read = (ReadDID) VehicleProbe.DID.request("0x0123", "abcd");
+        assertEquals(Integer.valueOf(0x123), read.getEcuName());
+        assertEquals(Collections.singletonList(0xabcd), read.getDidLocation());
+        for (String bad : Arrays.asList("", "-1", "10000", "0x", "1,2", "0xFFFF1")) {
+            try { VehicleProbe.hex(bad); fail(bad); } catch (IllegalArgumentException expected) { }
+        }
+    }
+    @Test public void missingIsNotZero() {
+        GetVehicleDataResponse reply = new GetVehicleDataResponse();
+        reply.setSuccess(true);
+        reply.setResultCode(com.smartdevicelink.proxy.rpc.enums.Result.SUCCESS);
+        assertTrue(VehicleProbe.RPM.describe(reply).contains("未返回"));
+        reply.setRpm(0);
+        assertTrue(VehicleProbe.RPM.describe(reply).endsWith("= 0"));
+        reply.setVin("ABCDEF1234");
+        assertFalse(VehicleProbe.VIN.describe(reply).contains("ABCDEF"));
+    }
+}

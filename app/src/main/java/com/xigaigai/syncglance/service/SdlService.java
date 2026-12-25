@@ -39,6 +39,7 @@ import com.xigaigai.syncglance.util.Log2;
 import com.xigaigai.syncglance.sdl.SessionTrace;
 import com.xigaigai.syncglance.sdl.RegistrationSession;
 import com.xigaigai.syncglance.sdl.PermissionProfile;
+import com.xigaigai.syncglance.sdl.VehicleProbe;
 import com.xigaigai.syncglance.sdl.SdlProfiles;
 import android.os.SystemClock;
 
@@ -809,8 +810,41 @@ public class SdlService extends Service {
                 ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
     }
 
+    public Object probeSessionKey() {
+        RegistrationSession owner = registration;
+        return owner != null && owner.live() ? owner : null;
+    }
+
+    public String probeBlock(VehicleProbe probe) {
+        if (!lifecycle.canSendRpc() || registration == null || registration.state() != RegistrationSession.State.FULL)
+            return "请在车机打开 SyncPlay 进入 FULL";
+        if (testing()) return "其他测试运行中";
+        return probe.allowed(currentPermissions()) ? null : "未获授权";
+    }
+
+    public void runProbe(VehicleProbe probe, String ecu, String did, java.util.function.Consumer<String> callback) {
+        RPCRequest request = probe.request(ecu, did);
+        RegistrationSession owner;
+        SdlConnection connection;
+        synchronized (this) {
+            String reason = probeBlock(probe);
+            owner = registration;
+            connection = sdlManager;
+            if (reason != null || owner == null || !owner.live() || connection == null) {
+                callback.accept(reason == null ? "连接已断开" : reason);
+                return;
+            }
+        }
+        transmit(owner, connection, request, null, response -> {
+            String result;
+            try { result = probe.describe(response); }
+            catch (RuntimeException invalid) { result = "响应格式异常"; }
+            callback.accept(result);
+        }, true);
+    }
     private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
                           java.util.function.Consumer<RPCResponse> result, boolean test) {
+        boolean sensitive = req instanceof ReadDID || req instanceof GetVehicleData;
         SessionTrace.Request attempt = session.trace.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
         if (attempt == null) {
             if (result != null) result.accept(null);
@@ -822,10 +856,10 @@ public class SdlService extends Service {
             if (session != registration || !session.live() || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
             try {
                 if (response != null) {
-                    Log2.rawMsg("←", response);
+                    if (!sensitive) Log2.rawMsg("←", response);
                     if (!success) {
                         Log2.w(TAG, response.getFunctionName() + " ← " + response.getResultCode()
-                                + (response.getInfo() == null ? "" : " " + response.getInfo()));
+                                + (sensitive || response.getInfo() == null ? "" : " " + response.getInfo()));
                         if (!test) onClockEndTimeRejected(req, response);
                     }
                 }
@@ -837,9 +871,10 @@ public class SdlService extends Service {
         try {
             manager.send(req, complete);
             Log2.i(TAG, "→ " + req.getFunctionName() + " #" + req.getCorrelationID());
-            logRawJson("→", req);
+            if (!sensitive) logRawJson("→", req);
         } catch (Exception e) {
-            Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
+            if (sensitive) Log2.w(TAG, "发送失败 " + req.getFunctionName());
+            else Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
             complete.accept(null);
         }
     }
