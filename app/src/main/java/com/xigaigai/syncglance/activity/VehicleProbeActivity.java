@@ -8,6 +8,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AlertDialog;
 import com.xigaigai.syncglance.R;
 import com.xigaigai.syncglance.sdl.VehicleProbe;
+import com.xigaigai.syncglance.sdl.FocusDid;
 import com.xigaigai.syncglance.service.SdlService;
 import java.util.EnumMap;
 
@@ -15,7 +16,7 @@ public final class VehicleProbeActivity extends AppCompatActivity {
     private final EnumMap<VehicleProbe, Button> buttons = new EnumMap<>(VehicleProbe.class);
     private LinearLayout rows;
     private TextView status;
-    private EditText ecu, did;
+    private Spinner didPicker;
     private final java.util.List<TextView> results = new java.util.ArrayList<>();
     private Object sessionKey;
     private int ticket;
@@ -39,9 +40,16 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             if (probe == VehicleProbe.RPM) note("车辆数据 · 单项读取", true);
             if (probe == VehicleProbe.DID) {
                 note("ReadDID · 只读", true);
-                note("仅输入已核实的模块和标识符。返回原始数据，可能包含车辆标识。", false);
-                ecu = input("ECU 名称（十六进制）");
-                did = input("DID（十六进制）");
+                note("福克斯 PCM · 候选地址 0x7E0。车型与车机支持情况待验证，建议先将转速与上方 RPM 对照。选择后点击读取，返回原始数据。", false);
+                didPicker = new Spinner(this, Spinner.MODE_DROPDOWN);
+                didPicker.setId(R.id.focusDidPicker);
+                didPicker.setContentDescription("福克斯常用诊断参数");
+                ArrayAdapter<FocusDid> adapter = new ArrayAdapter<>(this,
+                        android.R.layout.simple_spinner_item, FocusDid.values());
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                didPicker.setAdapter(adapter);
+                didPicker.setMinimumHeight(Math.round(48 * getResources().getDisplayMetrics().density));
+                rows.addView(didPicker);
             }
             if (probe == VehicleProbe.SHOW) {
                 note("TBT · 逐向导航", true);
@@ -59,13 +67,12 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             TextView result = note("", false);
             results.add(result);
             button.setOnClickListener(v -> {
-                String module = ecu.getText().toString().trim();
-                String location = did.getText().toString().trim();
                 if (probe == VehicleProbe.DID) {
+                    FocusDid selected = (FocusDid) didPicker.getSelectedItem();
                     new AlertDialog.Builder(this).setTitle("确认单次只读请求")
-                            .setMessage("ECU " + module + "  /  DID " + location + "（十六进制）")
+                            .setMessage(selected.label + "\nPCM 0x" + selected.ecu + "  /  DID 0x" + selected.did)
                             .setNegativeButton("取消", null)
-                            .setPositiveButton("读取", (dialog, which) -> run(probe, result, module, location)).show();
+                            .setPositiveButton("读取", (dialog, which) -> run(probe, result, selected.ecu, selected.did)).show();
                 } else run(probe, result, "", "");
             });
         }
@@ -84,17 +91,6 @@ public final class VehicleProbeActivity extends AppCompatActivity {
         return view;
     }
 
-    private EditText input(String hint) {
-        EditText edit = new EditText(this);
-        edit.setHint(hint);
-        edit.setSingleLine();
-        edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        edit.setTextColor(getColor(R.color.text_primary));
-        edit.setHintTextColor(getColor(R.color.text_secondary));
-        rows.addView(edit);
-        return edit;
-    }
-
     private void update() {
         SdlService service = SdlService.getInstance();
         Object current = service == null ? null : service.probeSessionKey();
@@ -108,6 +104,7 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             }
         }
         status.setText(service == null ? "未连接" : service.currentPermissions().summary(service.currentLevel()));
+        didPicker.setEnabled(!busy);
         buttons.forEach((probe, button) -> {
             String reason = service == null ? "未连接" : service.probeBlock(probe);
             button.setEnabled(reason == null && !busy);
@@ -128,11 +125,12 @@ public final class VehicleProbeActivity extends AppCompatActivity {
         update();
         long start = SystemClock.elapsedRealtime();
         result.setVisibility(android.view.View.VISIBLE);
-        result.setText(probe.rpc + " · 等待响应…");
+        String title = probe == VehicleProbe.DID ? probe.rpc + " · " + didPicker.getSelectedItem() : probe.rpc;
+        result.setText(title + " · 等待响应…");
         try {
             service.runProbe(probe, module, location, reply -> runOnUiThread(() ->
-                    complete(id, result, probe.rpc + " · " + (SystemClock.elapsedRealtime()-start) + " ms\n" + reply)));
-            result.postDelayed(() -> complete(id, result, probe.rpc + " · 15 秒内未收到响应，未重试"), 15000);
+                    complete(id, result, title + " · " + (SystemClock.elapsedRealtime()-start) + " ms\n" + reply)));
+            result.postDelayed(() -> complete(id, result, title + " · 15 秒内未收到响应，未重试"), 15000);
         } catch (IllegalArgumentException e) {
             complete(id, result, e.getMessage());
         }

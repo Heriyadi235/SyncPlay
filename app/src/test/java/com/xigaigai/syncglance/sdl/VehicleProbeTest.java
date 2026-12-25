@@ -6,6 +6,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class VehicleProbeTest {
+    @Test public void focusPresetsRequestOnlyTheSelectedDid() {
+        Set<Integer> seen = new HashSet<>();
+        for (FocusDid preset : FocusDid.values()) {
+            ReadDID read = (ReadDID) VehicleProbe.DID.request(preset.ecu, preset.did);
+            assertEquals(Integer.valueOf(0x7E0), read.getEcuName());
+            int code = Integer.parseInt(preset.did, 16);
+            assertTrue(seen.add(code));
+            assertEquals(Collections.singletonList(code), read.getDidLocation());
+        }
+        assertEquals("F40C", FocusDid.values()[0].did);
+    }
     @Test public void exactRpcNames() {
         for (VehicleProbe p : VehicleProbe.values()) {
             assertEquals(p.rpc, p.request("0x0123", "abcd").getFunctionName());
