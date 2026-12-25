@@ -183,8 +183,35 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
+    private com.xigaigai.syncglance.sdl.PermissionProfile renderedPermissions;
+    private String permissionTitle;
+
+    private void refreshPermissions() {
+        com.xigaigai.syncglance.service.SdlService service =
+                com.xigaigai.syncglance.service.SdlService.getInstance();
+        TextView summary = findViewById(R.id.permissionSummary);
+        TextView rules = findViewById(R.id.permissionRules);
+        com.xigaigai.syncglance.sdl.PermissionProfile profile =
+                service == null ? null : service.currentPermissions();
+        String level = service == null ? "DISCONNECTED" : service.currentLevel();
+        String title = "车机 RPC 权限    " + (rules.getVisibility() == View.VISIBLE ? "收起 ▴" : "展开 ▾")
+                + "\n" + ("DISCONNECTED".equals(level) ? "未连接" : profile.summary(level));
+        if (!title.equals(permissionTitle)) {
+            permissionTitle = title;
+            summary.setText(title);
+            summary.setOnClickListener(v -> {
+                rules.setVisibility(rules.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                refreshPermissions();
+            });
+        }
+        if (renderedPermissions != profile) {
+            renderedPermissions = profile;
+            rules.setText(profile == null ? "" : profile.describeRules());
+        }
+    }
     private void refreshState() {
         if (!details) { refreshHome(); return; }
+        refreshPermissions();
         com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
         preview.render(frame);
         boolean second = frame != null && (!android.text.TextUtils.isEmpty(frame.f3)

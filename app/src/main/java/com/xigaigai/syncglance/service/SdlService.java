@@ -118,6 +118,12 @@ public class SdlService extends Service {
     private SyncLifecycle lifecycle = new SyncLifecycle();
     private volatile Initialization initialization;
 
+    public PermissionProfile currentPermissions() {
+        RegistrationSession owner = registration;
+        return owner != null && owner.live() ? owner.permissions() : PermissionProfile.UNKNOWN;
+    }
+
+    public String currentLevel() { return lifecycle.getState().name(); }
     public static SdlService getInstance() { return instance; }
 
     private volatile DiagnosticRunner diagnostic;

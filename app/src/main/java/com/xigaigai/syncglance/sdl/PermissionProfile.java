@@ -23,7 +23,7 @@ public final class PermissionProfile {
         }
 
         private static Set<String> copy(Collection<String> values) {
-            return values == null ? Collections.emptySet() : new HashSet<>(values);
+            return values == null ? Collections.emptySet() : Collections.unmodifiableSet(new TreeSet<>(values));
         }
 
         private Decision check(String level, String[] required) {
@@ -40,7 +40,7 @@ public final class PermissionProfile {
     }
 
     public PermissionProfile(Map<String, Rule> items) {
-        rules = Collections.unmodifiableMap(new HashMap<>(items));
+        rules = Collections.unmodifiableMap(new TreeMap<>(items));
     }
 
     public Decision check(String rpc, String level, String... required) {
@@ -53,5 +53,30 @@ public final class PermissionProfile {
         return decision == Decision.ALLOWED || (allowUnknown && decision == Decision.UNKNOWN);
     }
 
+    public String summary(String level) {
+        if (this == UNKNOWN) return "等待车机下发权限";
+        int allowed = 0;
+        boolean empty = true;
+        for (Rule rule : rules.values()) {
+            if (rule.check(level, new String[0]) == Decision.ALLOWED) allowed++;
+            if (!rule.levels.isEmpty()) empty = false;
+        }
+        return level + " · 允许 " + allowed + " / " + size() + " 项"
+                + (empty ? "\n暂无可用权限，请检查车机授权" : "");
+    }
+
+    public String describeRules() {
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, Rule> entry : rules.entrySet()) {
+            Rule r = entry.getValue();
+            if (out.length() > 0) out.append("\n\n");
+            out.append(entry.getKey()).append("\n允许等级  ")
+                    .append(!r.hasLevels ? "未知" : r.levels.isEmpty() ? "无" : r.levels);
+            if (!r.deniedLevels.isEmpty()) out.append("\n用户拒绝等级  ").append(r.deniedLevels);
+            if (!r.parameters.isEmpty()) out.append("\n允许参数  ").append(r.parameters);
+            if (!r.deniedParameters.isEmpty()) out.append("\n用户拒绝参数  ").append(r.deniedParameters);
+        }
+        return out.toString();
+    }
     public int size() { return rules.size(); }
 }
