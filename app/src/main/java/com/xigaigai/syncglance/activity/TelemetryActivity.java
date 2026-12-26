@@ -11,11 +11,15 @@ import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import java.io.*;
-import java.util.Locale;
+import java.util.*;
+import android.view.View;
+import com.xigaigai.syncglance.vehicle.api.Catalog;
 
 public final class TelemetryActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Subscription live;
+    private TelemetryFields live;
+    private Set<String> selected;
+    private final Map<String, TextView> readings = new LinkedHashMap<>();
     private File dir;
     private Button toggle;
 
@@ -24,17 +28,21 @@ public final class TelemetryActivity extends AppCompatActivity {
         setContentView(R.layout.activity_telemetry);
         dir = new File(getNoBackupFilesDir(), "telemetry");
         findViewById(R.id.telemetryBack).setOnClickListener(v -> finish());
+        selected = TelemetryFields.select(getSharedPreferences("telemetry", MODE_PRIVATE)
+                .getStringSet("fields", Collections.emptySet()));
+        buildGrid();
+        findViewById(R.id.addFields).setOnClickListener(v -> chooseFields());
         toggle = findViewById(R.id.toggleRecording);
         toggle.setOnClickListener(v -> {
             toggle.setEnabled(false);
-            TelemetryRecorder.toggle(dir);
+            TelemetryRecorder.toggle(dir, selected);
         });
         findViewById(R.id.history).setOnClickListener(v -> history(null));
     }
 
     @Override protected void onStart() {
         super.onStart();
-        live = VehicleData.get().subscribe(Demand.every(TelemetryRecorder.IDS, 500, Mode.LATEST), new Listener() {
+        live = new TelemetryFields(selected, Mode.LATEST, new Listener() {
             @Override public void onSnapshot(Snapshot initial) {}
             @Override public void onBatch(EventBatch events) {}
         });
@@ -53,14 +61,20 @@ public final class TelemetryActivity extends AppCompatActivity {
         boolean ready = s.session.connection == Connection.READY;
         text(R.id.liveState, ready ? "实时查看" : s.session.connection == Connection.DISCONNECTED ?
                 "车辆未连接" : "采集暂停，请在车机上打开 SyncPlay");
-        for (String id : TelemetryRecorder.IDS) {
+        readings.forEach((id, view) -> {
             FieldState f = s.fields.get(id);
-            Number n = ready ? VehiclePanel.value(f) : null;
-            boolean speed = id.equals("speed");
-            text(speed ? R.id.speedReading : R.id.rpmReading, n == null ?
-                    (ready ? VehiclePanel.missing(f) : "—") :
-                    String.format(Locale.ROOT, speed ? "%.1f" : "%.0f", n.doubleValue()));
-        }
+            String value = ready ? VehiclePanel.missing(f) : "—";
+            if (ready && f != null && f.quality == Quality.VALID && f.last != null) {
+                Object raw = f.last.value;
+                if (raw instanceof Number) {
+                    double n = ((Number) raw).doubleValue();
+                    String format = id.equals("batteryVoltage") ? "%.2f" :
+                            id.equals("speed") || n != Math.rint(n) ? "%.1f" : "%.0f";
+                    value = String.format(Locale.ROOT, format, n);
+                } else if (raw != null) value = raw.toString();
+            }
+            if (!value.contentEquals(view.getText())) view.setText(value);
+        });
         text(R.id.recordState, TelemetryRecorder.status);
         toggle.setText(TelemetryRecorder.active ? "停止记录" : "开始记录");
         toggle.setEnabled(ready || TelemetryRecorder.active);
@@ -69,6 +83,85 @@ public final class TelemetryActivity extends AppCompatActivity {
 
     private void text(int id, String value) {
         ((TextView) findViewById(id)).setText(value);
+    }
+
+    private int dp(int n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
+    }
+
+    private void buildGrid() {
+        LinearLayout grid = findViewById(R.id.telemetryGrid);
+        grid.removeAllViews();
+        readings.clear();
+        LinearLayout row = null;
+        for (String id : selected) {
+            boolean left = readings.size() % 2 == 0;
+            if (left) {
+                row = new LinearLayout(this);
+                row.setPadding(0, 0, 0, dp(12));
+                grid.addView(row, -1, -2);
+            }
+            View tile = getLayoutInflater().inflate(R.layout.telemetry_tile, row, false);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) tile.getLayoutParams();
+            if (left) lp.setMarginEnd(dp(6));
+            else lp.setMarginStart(dp(6));
+            FieldSpec spec = Catalog.FIELDS.get(id);
+            ((TextView) tile.findViewById(R.id.metricName)).setText(spec.name);
+            ((TextView) tile.findViewById(R.id.metricUnit)).setText(spec.unit);
+            readings.put(id, tile.findViewById(R.id.metricValue));
+            row.addView(tile);
+        }
+        if (row != null && readings.size() % 2 == 1) {
+            LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+            spacer.setMarginStart(dp(6));
+            row.addView(new Space(this), spacer);
+        }
+    }
+
+    private void chooseFields() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(20), dp(8), dp(20), dp(8));
+        scroll.addView(list);
+        Set<String> draft = new LinkedHashSet<>(selected);
+        Group previous = null;
+        for (FieldSpec spec : TelemetryFields.OPTIONS) {
+            if (previous != spec.group) {
+                previous = spec.group;
+                TextView heading = new TextView(this);
+                heading.setText(previous == Group.TELEMETRY ? "动力与行驶" :
+                        previous == Group.STATUS ? "车辆状态" : "车辆信息");
+                heading.setTextColor(getColor(R.color.accent));
+                heading.setPadding(0, dp(16), 0, dp(6));
+                list.addView(heading);
+            }
+            CheckBox box = new CheckBox(this);
+            box.setText(spec.name + (spec.unit.isEmpty() ? "" : "   ·   " + spec.unit));
+            box.setMinHeight(dp(48));
+            box.setChecked(selected.contains(spec.id));
+            box.setOnCheckedChangeListener((button, checked) -> {
+                if (checked) draft.add(spec.id);
+                else draft.remove(spec.id);
+            });
+            list.addView(box, -1, -2);
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("显示与记录参数")
+                .setView(scroll).setNegativeButton("取消", null).setPositiveButton("确定", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (draft.isEmpty()) {
+                Toast.makeText(this, "请至少选择一项", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (!selected.equals(draft)) {
+                selected = TelemetryFields.select(draft);
+                getSharedPreferences("telemetry", MODE_PRIVATE).edit().putStringSet("fields", selected).apply();
+                buildGrid();
+                if (live != null) live.update(selected);
+                TelemetryRecorder.update(selected);
+            }
+            dialog.dismiss();
+        });
     }
 
     private void history(File selected) {

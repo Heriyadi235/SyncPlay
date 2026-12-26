@@ -1,19 +1,17 @@
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/settings_bg" android:fitsSystemWindows="true">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="16sp" android:id="@+id/telemetryBack" android:text="‹  首页" android:gravity="center_vertical" android:minHeight="48dp" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="27sp" android:text="遥测数据" android:textStyle="bold" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/liveState" android:layout_marginTop="8dp" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:padding="18dp" android:background="@drawable/home_tile" android:elevation="3dp">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="16sp" android:text="车速   ·   km/h"  />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="38sp" android:id="@+id/speedReading" android:text="—" android:textStyle="bold" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="14dp" android:padding="18dp" android:background="@drawable/home_tile" android:elevation="3dp">
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="16sp" android:text="发动机转速   ·   rpm"  />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="38sp" android:id="@+id/rpmReading" android:text="—" android:textStyle="bold" />
-        </LinearLayout>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/settings_bg" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:paddingHorizontal="16dp">
+        <TextView android:layout_width="76dp" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="16sp" android:id="@+id/telemetryBack" android:text="‹  首页" android:gravity="center_vertical" android:minHeight="64dp" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="20sp" android:text="遥测数据" android:layout_weight="1" android:gravity="center" android:textStyle="bold" />
+        <TextView android:layout_width="76dp" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="28sp" android:id="@+id/addFields" android:text="＋" android:gravity="center_vertical|end" android:minHeight="64dp" android:contentDescription="选择遥测参数" />
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="24dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/liveState" android:paddingVertical="12dp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/telemetryGrid" android:clipChildren="false" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/recordState" android:gravity="center" android:minHeight="54dp" />
         <Button android:id="@+id/toggleRecording" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="开始记录"/>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="14sp" android:text="离开页面后继续记录，断开连接后结束。仅在本机保留最近 10 段有数据的记录。" android:lineSpacingExtra="4dp" android:paddingVertical="10dp" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="16sp" android:id="@+id/history" android:text="查看记录   ›" android:gravity="center" android:minHeight="52dp" android:background="@drawable/home_chip" />
     </LinearLayout>
 </ScrollView>
+</LinearLayout>

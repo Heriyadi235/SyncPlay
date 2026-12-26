@@ -11,13 +11,21 @@ import java.util.concurrent.*;
 
 final class TelemetryRecorder {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
-    static final List<String> IDS = Arrays.asList("speed", "rpm");
+
     static volatile boolean active;
     static volatile String status = "未记录";
-    private static Subscription subscription;
+    private static TelemetryFields subscription;
     private static TelemetryLog log;
 
-    static void toggle(File dir) {
+    static void update(Set<String> selected) {
+        IO.execute(() -> {
+            if (!active) return;
+            log.select(selected);
+            subscription.update(selected);
+        });
+    }
+
+    static void toggle(File dir, Set<String> selected) {
         IO.execute(() -> {
             if (active) { stop("已停止"); return; }
             Session current = VehicleData.get().snapshot().session;
@@ -26,10 +34,11 @@ final class TelemetryRecorder {
                 return;
             }
             TelemetryLog segment = new TelemetryLog(dir, current.sessionId, SystemClock.elapsedRealtimeNanos());
+            segment.select(selected);
             log = segment;
             status = "等待首条样本";
             active = true;
-            subscription = VehicleData.get().subscribe(Demand.every(IDS, 500, Mode.ALL_SAMPLES), new Listener() {
+            subscription = new TelemetryFields(selected, Mode.ALL_SAMPLES, new Listener() {
                 @Override public void onSnapshot(Snapshot s) {
                     IO.execute(() -> {
                         if (log == segment && !log.accepts(s.session)) stop("连接已结束");

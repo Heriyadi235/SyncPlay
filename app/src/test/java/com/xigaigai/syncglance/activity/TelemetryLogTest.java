@@ -46,6 +46,27 @@ public class TelemetryLogTest {
         assertEquals(100, TelemetryLog.read(files[0], false).split("\n").length);
     }
 
+    @Test public void selectionFiltersIdentityAndPreservesCadence() throws Exception {
+        java.util.Set<String> ids = TelemetryFields.select(java.util.Arrays.asList("speed", "vin", "odometer", "unknown"));
+        assertEquals(2, ids.size());
+        assertTrue(TelemetryFields.periods(ids).get(500L).contains("speed"));
+        assertTrue(TelemetryFields.periods(ids).get(60000L).contains("odometer"));
+        try (TelemetryLog log = new TelemetryLog(folder.getRoot(), "a", 0)) {
+            log.select(ids);
+            log.append(sample("odometer", 55));
+            log.append(sample("rpm", 1000));
+            log.select(java.util.Collections.singleton("prndl"));
+            log.append(sample("speed", 60));
+            Sample gear = new Sample("a", "prndl", "DRIVE", 800000000L, Source.QUERY);
+            log.append(new Event(session, 2, gear.elapsedNanos, Kind.SAMPLE, "prndl",
+                    new FieldState(Capability.AVAILABLE, Quality.VALID, Reason.OK, gear), null));
+            assertEquals(2, log.count);
+        }
+        String text = TelemetryLog.read(TelemetryLog.list(folder.getRoot())[0], false);
+        assertTrue(text.contains("累计里程"));
+        assertTrue(text.contains("DRIVE"));
+    }
+
     @Test public void staleIsNotCurrent() {
         Sample last = sample("speed", 35).state.last;
         assertNull(VehiclePanel.value(new FieldState(Capability.AVAILABLE, Quality.STALE, Reason.EXPIRED, last)));

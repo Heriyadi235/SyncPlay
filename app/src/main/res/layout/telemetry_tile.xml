@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="0dp" android:layout_height="match_parent" android:orientation="vertical" android:layout_weight="1"
+    android:padding="16dp" android:background="@drawable/home_tile" android:gravity="center_vertical" android:minHeight="126dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/metricName" android:textStyle="bold" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="30sp" android:id="@+id/metricValue" android:text="—" android:layout_marginTop="6dp" android:textStyle="bold" android:singleLine="true" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="30sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_secondary" android:textSize="13sp" android:id="@+id/metricUnit" android:layout_marginTop="3dp" />
+</LinearLayout>

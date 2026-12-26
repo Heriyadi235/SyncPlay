@@ -14,6 +14,11 @@ final class TelemetryLog implements Closeable {
     private final String session;
     private BufferedWriter out;
     int count;
+    private Collection<String> selected = TelemetryFields.DEFAULTS;
+
+    void select(Collection<String> ids) {
+        selected = TelemetryFields.select(ids);
+    }
 
     TelemetryLog(File dir, String session, long origin) {
         this.dir = dir;
@@ -37,12 +42,15 @@ final class TelemetryLog implements Closeable {
         if (!accepts(e.session) || e.elapsedNanos < origin) return;
         String data;
         if (e.kind == Kind.GAP && out != null) {
-            data = "数据间断  " + e.gap.fields + "  " + e.gap.reason;
-        } else if (e.kind == Kind.SAMPLE && ("speed".equals(e.fieldId) || "rpm".equals(e.fieldId))
-                && e.state.quality == Quality.VALID && e.state.last != null
-                && e.state.last.value instanceof Number) {
-            data = ("speed".equals(e.fieldId) ? "车速  " : "转速  ") + e.state.last.value
-                    + ("speed".equals(e.fieldId) ? " km/h" : " rpm");
+            Set<String> affected = new LinkedHashSet<>(e.gap.fields);
+            affected.retainAll(selected);
+            if (affected.isEmpty()) return;
+            data = "数据间断  " + affected + "  " + e.gap.reason;
+        } else if (e.kind == Kind.SAMPLE && selected.contains(e.fieldId)
+                && e.state.quality == Quality.VALID && e.state.last != null) {
+            FieldSpec spec = com.xigaigai.syncglance.vehicle.api.Catalog.FIELDS.get(e.fieldId);
+            if (spec == null || !spec.recordable || spec.sensitive || e.state.last.value == null) return;
+            data = spec.name + "  " + e.state.last.value + " " + spec.unit;
             if (out == null) {
                 File[] previous = list(dir);
                 File file = File.createTempFile("segment-", ".txt", dir);
