@@ -1,0 +1,65 @@
+package com.xigaigai.syncglance.vehicle;
+
+import com.smartdevicelink.proxy.RPCMessage;
+import com.smartdevicelink.proxy.rpc.*;
+import com.xigaigai.syncglance.vehicle.api.Catalog;
+import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.FieldSpec;
+import java.util.*;
+
+final class VehicleSignals {
+    private VehicleSignals() {}
+    static String parameter(String id) {
+        switch (id) {
+            case "speed": case "rpm": case "externalTemperature": case "vin":
+            case "odometer": case "fuelLevel": case "accPedalPosition": case "prndl": return id;
+            case "ignitionState": return "bodyInformation";
+            default: return id.startsWith("tireStatus.") ? "tirePressure" : null;
+        }
+    }
+
+    static Object read(RPCMessage message, String id) {
+        String param = parameter(id);
+        if (param == null || message.getParameters(param) == null) return null;
+        if (id.startsWith("tireStatus.")) {
+            TireStatus tire = (TireStatus) message.getObject(TireStatus.class, param);
+            if (tire == null) return null;
+            SingleTireStatus wheel;
+            switch (id) {
+                case "tireStatus.fl": wheel = tire.getLeftFront(); break;
+                case "tireStatus.fr": wheel = tire.getRightFront(); break;
+                case "tireStatus.rl": wheel = tire.getLeftRear(); break;
+                default: wheel = tire.getRightRear();
+            }
+            return wheel == null ? null : Objects.toString(wheel.getStatus(), null);
+        }
+        if (id.equals("ignitionState")) {
+            BodyInformation body = (BodyInformation) message.getObject(BodyInformation.class, param);
+            return body == null ? null : Objects.toString(body.getIgnitionStatus(), null);
+        }
+        Object value = message.getParameters(param);
+        if (value instanceof Number) return ((Number)value).doubleValue();
+        return value.toString().trim();
+    }
+
+    static boolean valid(String id, Object value) {
+        FieldSpec spec = Catalog.FIELDS.get(id);
+        if (!spec.type.isInstance(value)) return false;
+        if (spec.sensitive) return value.toString().matches("[A-HJ-NPR-Z0-9]{17}");
+        if (!spec.codes.isEmpty()) return spec.codes.contains(value);
+        double n = (Double)value;
+        if (!Double.isFinite(n)) return false;
+        switch (id) {
+            case "speed": return n >= 0 && n <= 700;
+            case "rpm": return n >= 0 && n <= 20000;
+            case "odometer": return n >= 0 && n <= 17000000;
+            case "externalTemperature": return n >= -40 && n <= 100;
+            case "engineOilTemperature": case "coolantTemperature": return n >= -50 && n <= 210;
+            case "gear": return n >= 1 && n <= 10 && n == Math.rint(n);
+            case "batteryVoltage": return n > 0 && n <= 32;
+            case "throttleAngle": return n >= 0 && n <= 128;
+            case "rangeRemaining": return n >= 0 && n <= 6553.5;
+            case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
+            default: return id.startsWith("tirePressure.") && n >= 0 && n < 1034.22;
+        }
+    }
+}

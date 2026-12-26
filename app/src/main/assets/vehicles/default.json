@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "通用 SDL",
+  "fields": {
+    "vin": {"sources":["get"]},
+    "odometer": {"sources":["get"]},
+    "externalTemperature": {"sources":["get"]},
+    "fuelLevel": {"sources":["get"]},
+    "speed": {"sources":["subscribe","get"]},
+    "rpm": {"sources":["subscribe","get"]},
+    "accPedalPosition": {"sources":["subscribe","get"]},
+    "prndl": {"sources":["subscribe","get"]},
+    "tireStatus.fl": {"sources":["get"]},
+    "tireStatus.fr": {"sources":["get"]},
+    "tireStatus.rl": {"sources":["get"]},
+    "tireStatus.rr": {"sources":["get"]},
+    "ignitionState": {"sources":["get"]}
+  }
+}
