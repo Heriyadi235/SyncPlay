@@ -17,7 +17,6 @@ final class VehiclePanel {
     private static final int[] VIEWS = {R.id.fuelReading, R.id.distanceReading, R.id.fl, R.id.fr, R.id.rl, R.id.rr};
     private final MainActivity host;
     private final TextView status;
-    private boolean tools;
     private Request request;
     private String session;
     private Map<String, FieldState> results = Collections.emptyMap();
@@ -28,20 +27,10 @@ final class VehiclePanel {
         status.setOnClickListener(v -> {
             if (request == null) { cancel(); tick(); }
         });
-        host.findViewById(R.id.myTab).setOnClickListener(v -> select(false));
-        host.findViewById(R.id.toolsTab).setOnClickListener(v -> select(true));
-        select(host.getIntent().getBooleanExtra("connectionTab", false));
     }
 
-    private void select(boolean tools) {
-        this.tools = tools;
-        host.getIntent().putExtra("connectionTab", tools);
-        host.findViewById(R.id.carPanel).setVisibility(tools ? View.GONE : View.VISIBLE);
-        host.findViewById(R.id.connectionPanel).setVisibility(tools ? View.VISIBLE : View.GONE);
-        host.findViewById(R.id.myTab).setBackgroundResource(tools ? 0 : R.drawable.home_chip);
-        host.findViewById(R.id.toolsTab).setBackgroundResource(tools ? R.drawable.home_chip : 0);
-        if (tools) cancel();
-        else tick();
+    static String title(String label) {
+        return label == null || label.trim().isEmpty() ? "我的车辆" : label.trim();
     }
 
     void cancel() {
@@ -52,7 +41,7 @@ final class VehiclePanel {
     }
 
     void tick() {
-        if (tools) return;
+        ((TextView) host.findViewById(R.id.vehicleTitle)).setText(title(VehicleData.instance().registrationLabel()));
         Snapshot s = VehicleData.get().snapshot();
         boolean ready = s.session.connection == Connection.READY;
         if (!ready) cancel();

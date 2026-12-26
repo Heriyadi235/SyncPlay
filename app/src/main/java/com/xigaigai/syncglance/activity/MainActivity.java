@@ -43,6 +43,7 @@ public class MainActivity extends AppCompatActivity {
     // 状态卡片控件
     private VehiclePanel panel;
     private boolean details;
+    private boolean connection;
     private boolean mediaAccess;
     private com.xigaigai.syncglance.display.ScreenPreviewView preview;
     private TextView tvTimerValue;
@@ -58,15 +59,19 @@ public class MainActivity extends AppCompatActivity {
         getWindow().setSharedElementEnterTransition(new android.transition.TransitionSet()
                 .addTransition(new android.transition.ChangeBounds())
                 .addTransition(new android.transition.ChangeImageTransform()).setDuration(380));
-        setContentView(details ? R.layout.activity_vehicle_details : R.layout.activity_main);
+        connection = details && getIntent().getBooleanExtra("connectionTab", false);
+        setContentView(connection ? R.layout.activity_connection_details : details ? R.layout.activity_vehicle_details : R.layout.activity_main);
         Log2.init(this);
 
         if (!details) {
             bindHome();
         } else {
-            bindViews();
-            new VehiclePhoto(this);
-            panel = new VehiclePanel(this);
+            if (connection) bindViews();
+            else {
+                findViewById(R.id.backHome).setOnClickListener(v -> finishAfterTransition());
+                new VehiclePhoto(this);
+                panel = new VehiclePanel(this);
+            }
 
             return;
         }
@@ -101,7 +106,9 @@ public class MainActivity extends AppCompatActivity {
         cardTimer.setOnLongClickListener(v -> { showCountdownDialog(); return true; });
         findViewById(R.id.vehicle).setOnClickListener(v -> startActivity(
                 new Intent(this, MainActivity.class).putExtra("vehicleDetails", true),
-                android.app.ActivityOptions.makeSceneTransitionAnimation(this, v, "vehicle").toBundle()));
+                android.app.ActivityOptions.makeSceneTransitionAnimation(this,
+                        android.util.Pair.create(findViewById(R.id.vehicleSky), "vehicleSky"),
+                        android.util.Pair.create(v, "vehicle")).toBundle()));
         findViewById(R.id.vehicleLink).setOnClickListener(v -> findViewById(R.id.vehicle).performClick());
         findViewById(R.id.details).setOnClickListener(v -> startActivity(
                 new Intent(this, MainActivity.class).putExtra("vehicleDetails", true)
@@ -227,7 +234,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void refreshState() {
         if (!details) { refreshHome(); return; }
-        panel.tick();
+        if (panel != null) { panel.tick(); return; }
         refreshPermissions();
         com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
         preview.render(frame);
@@ -478,7 +485,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         mediaAccess = com.xigaigai.syncglance.service.NotificationCatcher.isEnabled(this);
 
-        if (details) SettingsActivity.bindSwitches(this);
+        if (connection) SettingsActivity.bindSwitches(this);
 
         refreshState();
         // 只在页面可见时刷新状态；onPause 会停掉

@@ -44,6 +44,9 @@ public final class VehicleData {
     public enum ScanMode { GET, SUBSCRIBE, DID, BATCH }
     private CapabilityScan scan;
     private String make, model, year;
+    private volatile String registrationLabel = "";
+
+    public String registrationLabel() { return registrationLabel; }
     private volatile String lastReport;
     public String lastReport() { return lastReport; }
     private volatile String scanText = "请停车后选择车辆状态和探测方式。";
@@ -153,6 +156,7 @@ public final class VehicleData {
         worker.execute(() -> {
             if (profiles.isEmpty() || !session.live()) return;
             stopScan();
+            registrationLabel = "";
             make = model = year = null;
             owner = session;
             link = next;
@@ -172,6 +176,8 @@ public final class VehicleData {
             make = type.getMake();
             model = type.getModel();
             year = type.getModelYear();
+            registrationLabel = ((year == null ? "" : year.trim()) + " "
+                    + (model == null ? "" : model.trim())).trim();
             VehicleProfile selected = VehicleProfile.select(profiles,make,model,year);
             if (profile != selected) {
                 if (scanning) scan.cancelled = true;
@@ -213,6 +219,7 @@ public final class VehicleData {
             stream.connect(new Session(old.sessionId,old.vehicleKey,"NONE",Connection.DISCONNECTED,
                     Reason.OFFLINE,old.anchorElapsedNanos,old.anchorUtcMillis),now);
             stopScan();
+            registrationLabel = "";
             owner = null;
             link = null;
             debug = Collections.emptyMap();
