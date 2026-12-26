@@ -112,7 +112,8 @@ public final class TelemetryActivity extends AppCompatActivity {
             row.addView(tile);
         }
         if (row != null && readings.size() % 2 == 1) {
-            LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+            // 占位与卡片同样跟随行高，避免最后一行按占位高度测量。
+            LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
             spacer.setMarginStart(dp(6));
             row.addView(new Space(this), spacer);
         }
