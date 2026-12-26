@@ -41,6 +41,62 @@ public final class VehicleData {
     private Link link;
     private ScheduledFuture<?> timer;
     private String salt;
+    public enum ScanMode { GET, SUBSCRIBE, DID }
+    private CapabilityScan scan;
+    private volatile String scanText = "请停车后选择车辆状态和探测方式。";
+    private volatile boolean scanning;
+    public boolean scanning() { return scanning; }
+    public String scanText() { return scanText; }
+    public void startScan(ScanMode mode, PowerState manual) {
+        worker.execute(() -> {
+            if (scanning) return;
+            if (owner == null || owner.state() != RegistrationSession.State.FULL ||
+                    stream.session().connection != Connection.READY || permissions == PermissionProfile.UNKNOWN) {
+                scanText = "等待车机进入 FULL 并下发权限";
+                return;
+            }
+            scan = new CapabilityScan(mode,profile,manual,power());
+            scanning = true;
+            scanText = scan.status();
+            tick();
+        });
+    }
+    public void cancelScan() {
+        worker.execute(() -> {
+            if (!scanning) return;
+            scan.cancelled = true;
+            tick();
+        });
+    }
+    private void stopScan() {
+        if (!scanning) return;
+        scan.abort();
+        publishScan();
+    }
+    private void publishScan() {
+        scanText = scan.status();
+        scanning = !scan.done;
+    }
+    private boolean scanTick(long now) {
+        if (!scanning) return false;
+        if (scheduler.busy(now)) return true;
+        CapabilityScan active = scan;
+        RPCRequest request = active.next(now,permissions,scheduler);
+        publishScan();
+        if (request != null) {
+            if (request instanceof ReadDID) scheduler.reserveDid(now);
+            link.send(owner,permissions,request,reply -> {
+                long received = SystemClock.elapsedRealtimeNanos();
+                worker.execute(() -> {
+                    if (!scanning || active != scan) return;
+                    active.finish(request,reply,received);
+                    publishScan();
+                    tick();
+                });
+            });
+        }
+        return scanning;
+    }
     private VehicleData() { worker.setRemoveOnCancelPolicy(true); }
 
     public void init(Context app) {
@@ -66,6 +122,7 @@ public final class VehicleData {
         long now = SystemClock.elapsedRealtimeNanos(), utc = System.currentTimeMillis();
         worker.execute(() -> {
             if (profiles.isEmpty() || !session.live()) return;
+            stopScan();
             owner = session;
             link = next;
             profile = profiles.get(0);
@@ -83,6 +140,7 @@ public final class VehicleData {
             if (owner != session) return;
             VehicleProfile selected = VehicleProfile.select(profiles,type.getMake(),type.getModel(),type.getModelYear());
             if (profile != selected) {
+                if (scanning) scan.cancelled = true;
                 profile = selected;
                 reset();
             }
@@ -91,6 +149,7 @@ public final class VehicleData {
     public void permissions(RegistrationSession session, PermissionProfile grants) {
         worker.execute(() -> {
             if (owner != session) return;
+            if (scanning && grants != permissions) scan.cancelled = true;
             permissions = grants;
             reset();
         });
@@ -101,6 +160,10 @@ public final class VehicleData {
         worker.execute(() -> {
             if (owner != session || hmi.equals(stream.session().hmi)) return;
             boolean full = "FULL".equals(hmi);
+            if (!full && scanning) {
+                scan.cancelled = true;
+                scanText = "已暂停，回到 FULL 后结束探测并清理订阅";
+            }
             Session old = stream.session();
             stream.connect(new Session(old.sessionId,old.vehicleKey,hmi,full ? Connection.READY : Connection.SUSPENDED,
                     full ? Reason.OK : Reason.FOCUS,old.anchorElapsedNanos,old.anchorUtcMillis),now);
@@ -115,6 +178,7 @@ public final class VehicleData {
             Session old = stream.session();
             stream.connect(new Session(old.sessionId,old.vehicleKey,"NONE",Connection.DISCONNECTED,
                     Reason.OFFLINE,old.anchorElapsedNanos,old.anchorUtcMillis),now);
+            stopScan();
             owner = null;
             link = null;
             debug = Collections.emptyMap();
@@ -129,7 +193,9 @@ public final class VehicleData {
         worker.execute(() -> {
             if (session != owner || !session.live() || session.permissions() != permissions) return;
             Log2.rawMsg("←",message);
+            if (scanning) scan.notification(message);
             scheduler.notification(message,now);
+            debug = scheduler.diagnostics();
         });
     }
 
@@ -171,6 +237,7 @@ public final class VehicleData {
         try {
             if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
             long now = SystemClock.elapsedRealtimeNanos();
+            if (scanTick(now)) return;
             boolean timeout = scheduler.timedOut(now);
             VehicleScheduler.Op op = scheduler.next(now);
             if (timeout) debug = scheduler.diagnostics();
@@ -188,7 +255,7 @@ public final class VehicleData {
         } catch (RuntimeException error) {
             Log2.e("Vehicle","采集失败",error);
         } finally {
-            if (scheduler.active() && current.state() == RegistrationSession.State.FULL)
+            if ((scanning || scheduler.active()) && current.state() == RegistrationSession.State.FULL)
                 timer = worker.schedule(this::tick,100,TimeUnit.MILLISECONDS);
         }
     }

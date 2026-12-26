@@ -103,6 +103,12 @@ final class VehicleScheduler {
         }
     }
 
+    boolean busy(long now) {
+        if (timedOut(now)) finish(pending,null,now);
+        return pending != null || now < nextDid;
+    }
+    void reserveDid(long now) { nextDid = now + profile.didInterval * MS; }
+
     boolean timedOut(long now) { return pending != null && now - pending.sent >= 5000 * MS; }
 
     Map<String,String> routes() {
@@ -126,7 +132,7 @@ final class VehicleScheduler {
     private boolean permitted(String rpc, String param) {
         return param != null && permissions.permits(rpc,false,param);
     }
-    private boolean userDenied(String param) {
+    boolean userDenied(String param) {
         if (param == null) return false;
         for (String rpc : new String[]{"GetVehicleData","SubscribeVehicleData","OnVehicleData"})
             if (permissions.check(rpc,"FULL",param) == USER_DISALLOWED) return true;

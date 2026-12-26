@@ -99,6 +99,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".activity.CapabilityScanActivity" android:exported="false" />
         <activity
             android:name=".activity.VehicleViewerActivity" android:exported="false" />
         <activity
