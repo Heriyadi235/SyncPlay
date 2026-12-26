@@ -61,17 +61,18 @@ final class VehiclePanel {
             session = s.session.sessionId;
             request = VehicleData.get().readOnce(IDS, 15000, new Handler(Looper.getMainLooper())::post, values -> {
                 request = null;
+                status.setTag(android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()));
                 results = values;
                 tick();
             });
         }
         status.setText(!ready ? (s.session.connection == Connection.DISCONNECTED ?
                 "等待连接车辆" : "请在车机上打开 SyncPlay") :
-                request != null ? "正在读取车辆数据…" : "刷新车辆数据  ↻");
+                request != null ? "正在读取车辆数据…" : "查询于 " + status.getTag() + "    ·    点击刷新");
         for (int i = 0; i < IDS.size(); i++) {
             String id = IDS.get(i);
             FieldState f = results.get(id);
-            if (f == null || f.quality == Quality.VALID) f = s.fields.get(id);
+            if (f == null) f = s.fields.get(id);
             Number n = ready ? value(f) : null;
             String label = i < 2 ? "" : new String[]{"左前","右前","左后","右后"}[i-2] + "\n";
             String reading = n == null ? (ready ? missing(f) : "—") :
