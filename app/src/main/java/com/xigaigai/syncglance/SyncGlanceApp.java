@@ -125,6 +125,7 @@ public class SyncGlanceApp extends Application {
 
         if (!isMainProcess()) return;
 
+        com.xigaigai.syncglance.vehicle.VehicleData.instance().init(this);
         SyncPlayCore.get().init(this);
         // 语音反馈开关（SharedPreferences）—— 车机侧处理命令时要读
         com.xigaigai.syncglance.voice.VoiceFeedback.init(this);
