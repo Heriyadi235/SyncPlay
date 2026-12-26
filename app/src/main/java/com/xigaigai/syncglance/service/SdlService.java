@@ -39,6 +39,7 @@ import com.xigaigai.syncglance.util.Log2;
 import com.xigaigai.syncglance.sdl.SessionTrace;
 import com.xigaigai.syncglance.sdl.RegistrationSession;
 import com.xigaigai.syncglance.sdl.PermissionProfile;
+import com.xigaigai.syncglance.vehicle.VehicleData;
 import com.xigaigai.syncglance.sdl.SdlProfiles;
 import android.os.SystemClock;
 
@@ -91,6 +92,7 @@ public class SdlService extends Service {
     /** 连接代际：每次 startProxy 自增，用来忽略旧连接对象迟到的回调 */
     private volatile long generation = 0;
     private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
+    private final VehicleData vehicles = VehicleData.instance();
     private volatile RegistrationSession registration;
     private static volatile SessionTrace latestTrace;
 
@@ -108,6 +110,7 @@ public class SdlService extends Service {
         }
         RegistrationSession session = registration;
         if (session == null) return;
+        vehicles.end(session);
         String summary = session.close(SystemClock.elapsedRealtime());
         if (summary != null) Log2.i(TAG, summary);
     }
@@ -118,6 +121,12 @@ public class SdlService extends Service {
     private SyncLifecycle lifecycle = new SyncLifecycle();
     private volatile Initialization initialization;
 
+    public PermissionProfile currentPermissions() {
+        RegistrationSession owner = registration;
+        return owner != null && owner.live() ? owner.permissions() : PermissionProfile.UNKNOWN;
+    }
+
+    public String currentLevel() { return lifecycle.getState().name(); }
     public static SdlService getInstance() { return instance; }
 
     private volatile DiagnosticRunner diagnostic;
@@ -647,6 +656,7 @@ public class SdlService extends Service {
 
             RegistrationSession session = new RegistrationSession(gen, proxyStartedAt);
             registration = session;
+            vehicles.begin(session, this::sendVehicle);
             latestTrace = session.trace;
             everGotHmiStatus = false;
             Log2.i(TAG, "注册配置 gen=" + gen + " MEDIA / ZH_CN / 配置了恢复哈希");
@@ -803,6 +813,20 @@ public class SdlService extends Service {
                 ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
     }
 
+    private void sendVehicle(RegistrationSession owner, PermissionProfile grants, RPCRequest request,
+                             java.util.function.Consumer<RPCResponse> result) {
+        SdlConnection connection;
+        synchronized (this) {
+            connection = sdlManager;
+            if (owner != registration || !owner.live() || connection == null || owner.permissions() != grants
+                    || owner.state() != RegistrationSession.State.FULL || !lifecycle.canSendRpc()
+                    || !grants.permits(request.getFunctionName(),false)) {
+                result.accept(null);
+                return;
+            }
+        }
+        transmit(owner,connection,request,null,result,false);
+    }
     private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
                           java.util.function.Consumer<RPCResponse> result, boolean test) {
         SessionTrace.Request attempt = session.trace.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
@@ -1122,6 +1146,7 @@ public class SdlService extends Service {
             prev = lifecycle.onHmiStatus(n.getHmiLevel(), n.getFirstRun(),
                     n.getSystemContext(), n.getAudioStreamingState());
             owner.focus(lifecycle.canSendRpc(), SystemClock.elapsedRealtime());
+            vehicles.focus(owner,lifecycle.getState().name());
             if (!lifecycle.canSendRpc() && initialization != null) initialization.pause();
         }
         if (testing()) {
@@ -1174,6 +1199,7 @@ public class SdlService extends Service {
                 return;
             }
             Log2.rawMsg("←RAI", rai);
+            vehicles.vehicle(owner,rai.getVehicleType());
             owner.registered(String.valueOf(rai.getResultCode()),
                     java.util.Objects.toString(rai.getLanguage(), null),
                     java.util.Objects.toString(rai.getHmiDisplayLanguage(), null), SdlProfiles.headUnit(rai));
@@ -1375,6 +1401,7 @@ public class SdlService extends Service {
             synchronized (this) {
                 if (owner != registration || !owner.trace.active()) return;
                 owner.permissionsChanged(next);
+                vehicles.permissions(owner,next);
                 if (initialization != null) {
                     initialization.permissionsChanged(next);
                     Log2.i(TAG, "权限更新后资源 " + initialization.summary());
@@ -1394,6 +1421,7 @@ public class SdlService extends Service {
         long gen = session.generation;
         events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
         events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
+        events.on(FunctionID.ON_VEHICLE_DATA, n -> vehicles.notification(session,(OnVehicleData)n));
         events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
         events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
         events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
@@ -1402,6 +1430,7 @@ public class SdlService extends Service {
         events.on(FunctionID.ON_APP_INTERFACE_UNREGISTERED, n -> {
             synchronized (this) {
                 if (session != registration) return;
+                vehicles.end(session);
                 session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
                 if (initialization != null) initialization.close();
             }

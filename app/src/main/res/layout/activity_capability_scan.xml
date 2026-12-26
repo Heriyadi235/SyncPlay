@@ -1,0 +1,30 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/settings_bg" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+        <TextView android:id="@+id/scanBack" android:layout_width="match_parent" android:layout_height="52dp"
+            android:gravity="center_vertical" android:text="‹  设置     车辆能力探测" android:textStyle="bold"
+            android:textSize="19sp" android:textColor="@color/text_primary"/>
+        <TextView android:id="@+id/scanHeader" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="16sp" android:textColor="@color/accent"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="请停车后测试，保持车机在 SyncPlay 主画面。探测会暂停常规轮询，可能读取 VIN、GPS 等数据。请选择实际车辆状态，离开页面将取消探测。"
+            android:layout_marginTop="12dp" android:textColor="@color/text_secondary"/>
+        <Spinner android:id="@+id/scanState" android:layout_width="match_parent" android:layout_height="52dp"/>
+        <Button android:id="@+id/scanGet" style="@style/PillButton" android:text="逐项查询 VehicleData"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanSub" style="@style/PillButton" android:text="验证订阅与通知"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanDid" style="@style/PillButton" android:text="验证车型已配置的 DID"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanBatch" style="@style/PillButton" android:text="批量 DID 性能对照"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanCancel" style="@style/PillButton" android:text="停止探测"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanReport" style="@style/PillButton" android:text="预览并分享本次报告"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp"/>
+        <TextView android:id="@+id/scanOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:lineSpacingExtra="4dp" android:textColor="@color/text_primary" android:textIsSelectable="true"/>
+    </LinearLayout>
+</ScrollView>

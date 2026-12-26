@@ -18,35 +18,16 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.smartdevicelink.proxy.rpc.enums.ButtonName;
 import com.xigaigai.syncglance.R;
-import com.xigaigai.syncglance.core.SyncPlayCore;
-import com.xigaigai.syncglance.display.StateRenderer;
 import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.service.KeyMap;
-import com.xigaigai.syncglance.service.SdlService;
 import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
-/**
- * 设置页 —— 从主界面右上角齿轮进入。
- *
- * <h3>为什么要有这一页</h3>
- * 主界面以前把「调试按钮」和「核心功能」平铺在一起，正式使用时看着很乱。
- * 现在主界面只留核心卡片（连接 / 媒体 / 导航 / 计时），
- * 而权限检查、重置连接、软键测试这些<b>日常不用、出问题才需要</b>的东西全搬到这里。
- *
- * <h3>搬过来的原则</h3>
- * 只搬"入口"，<b>不搬逻辑</b> —— 每个按钮的行为和以前完全一致，
- * 都是从 {@link SyncPlayCore} / {@link SdlService} / {@link AmapLinkClient} 取值。
- * 所以这些改动不影响车机显示，也不改变任何连接行为。
- *
- * <p>⚠️ 调试工具<b>不要删</b>：软键测试、键位设置是以后验证车机问题
- * （多格高亮、跳屏、翻页）的唯一手段，只是收进了这一页。</p>
- */
+/** 设置、权限与调试工具。 */
 public class SettingsActivity extends AppCompatActivity {
 
     private static final String TAG = "Settings";
 
-    private Button softBtn;
     private SavedPlaces places;
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -83,9 +64,6 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
-
-        softBtn = findViewById(R.id.btnSoftButton);
-        updateSoftButtonLabel(currentSoftKeyCount());
 
         new VehiclePhoto(this);
         new WeatherSettings(this);
@@ -165,31 +143,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         // ==================== 调试工具 ====================
 
-        findViewById(R.id.btnNavMode).setOnClickListener(v -> toggleNavMode());
-
-        /*
-         * 软键测试：在 3 ~ 8 之间循环。
-         *
-         *   ★ 下限是 3 —— 格1 播放/暂停、格2 导航/占位、格3 计时 都是正常功能，
-         *     测试键只能追加在后面，不能把它们挤掉。
-         *   ★ 上限是 8 —— 车机最多认 8 个（AGENTS.md 6.4）。
-         *   ★ 走 SyncPlayCore 而不是 SdlService 实例：软键数量是本地状态，
-         *     服务按官方语义「断开就 stopSelf」，平时不存在。
-         */
-        softBtn.setOnClickListener(v -> {
-            StateRenderer r = SyncPlayCore.get().renderer();
-            if (r == null) { toast("渲染器未就绪"); return; }
-            int n = r.getSoftKeyCount() + 1;
-            if (n > StateRenderer.SOFT_KEY_MAX) n = StateRenderer.SOFT_KEY_DEFAULT;
-            r.setSoftKeyCount(n);
-            updateSoftButtonLabel(n);
-            if (n == StateRenderer.SOFT_KEY_DEFAULT) {
-                toast("软键回到 3 个（播放 · 导航/占位 · 计时）");
-            } else {
-                toast("软键 " + n + " 个：测试键追加在计时后面，看车机怎么翻页");
-            }
-        });
-
+        findViewById(R.id.btnCapabilityScan).setOnClickListener(v -> startActivity(new Intent(this, CapabilityScanActivity.class)));
+        findViewById(R.id.btnVehicleViewer).setOnClickListener(v -> startActivity(new Intent(this, VehicleViewerActivity.class)));
         findViewById(R.id.btnKeyMap).setOnClickListener(v -> showKeyMapDialog());
 
         findViewById(R.id.btnRpcPerformance).setOnClickListener(v -> {
@@ -210,21 +165,6 @@ public class SettingsActivity extends AppCompatActivity {
          */
         findViewById(R.id.btnAbout).setOnClickListener(v ->
                 startActivity(new Intent(this, AboutActivity.class)));
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        updateSoftButtonLabel(currentSoftKeyCount());
-    }
-
-    private static int currentSoftKeyCount() {
-        StateRenderer r = SyncPlayCore.get().renderer();
-        return r == null ? StateRenderer.SOFT_KEY_DEFAULT : r.getSoftKeyCount();
-    }
-
-    private void updateSoftButtonLabel(int n) {
-        if (softBtn != null) softBtn.setText("软键测试：" + n + " 个");
     }
 
     // ---------------- 权限 ----------------
@@ -303,23 +243,6 @@ public class SettingsActivity extends AppCompatActivity {
         } catch (RuntimeException e) {
             android.widget.Toast.makeText(host, "无法打开设置", android.widget.Toast.LENGTH_SHORT).show();
         }
-    }
-
-    // ---------------- 导航优先 ----------------
-
-    /**
-     * 切换「导航优先」，与车机底栏第 2 格（软键 9002）是同一个开关。
-     *
-     * <p>只在混合模式（导航 + 歌曲同时有）下看得出效果：
-     * 开 → 第 1 屏导航、第 2 屏歌曲；关 → 第 1 屏歌曲、第 2 屏导航。</p>
-     */
-    private void toggleNavMode() {
-        StateRenderer r = SyncPlayCore.get().renderer();
-        if (r == null) { toast("渲染器未就绪"); return; }
-        boolean on = !r.isNavPriority();
-        r.setNavPriority(on);
-        toast("导航优先：" + (on ? "开" : "关")
-                + (r.isMixedState() ? "" : "（当前非混合模式，切换后暂无变化）"));
     }
 
     // ---------------- 键位 ----------------

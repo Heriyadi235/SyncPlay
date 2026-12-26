@@ -1,0 +1,212 @@
+package com.xigaigai.syncglance.vehicle;
+
+import com.smartdevicelink.proxy.RPCResponse;
+import com.smartdevicelink.proxy.rpc.*;
+import com.smartdevicelink.proxy.rpc.enums.*;
+import com.xigaigai.syncglance.sdl.PermissionProfile;
+import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.*;
+import java.util.*;
+import org.junit.*;
+import static org.junit.Assert.*;
+import static com.xigaigai.syncglance.vehicle.VehicleScheduler.MS;
+import static com.xigaigai.syncglance.vehicle.VehicleStreamTest.*;
+
+public class VehicleSchedulerTest {
+    final VehicleStream stream = new VehicleStream(System::nanoTime, () -> {});
+    final VehicleScheduler engine = new VehicleScheduler(stream,v -> "opaque");
+    final Map<String,PermissionProfile.Rule> grants = new HashMap<>();
+    VehicleProfile focus;
+    Subscription view;
+
+    @Before public void init() throws Exception {
+        focus = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
+        for (String rpc : Arrays.asList("SubscribeVehicleData","GetVehicleData","OnVehicleData","UnsubscribeVehicleData","ReadDID"))
+            grants.put(rpc,new PermissionProfile.Rule(Collections.singleton("FULL"),null,
+                    Arrays.asList("speed","rpm","vin","externalTemperature","odometer","fuelLevel"),null));
+        stream.connect(ready("A"),0);
+        engine.configure(focus,new PermissionProfile(grants),true,0);
+        view = stream.subscribe(demand(),new Sink());
+    }
+    @After public void close() { view.close(); }
+    static <T extends RPCResponse> T ok(T reply) {
+        reply.setSuccess(true);
+        reply.setResultCode(Result.SUCCESS);
+        return reply;
+    }
+    @Test public void nativeFirstSubscribeOnceAndRelease() {
+        assertNull(engine.next(0));
+        view.update(demand("rpm"));
+        VehicleScheduler.Op get = engine.next(MS);
+        assertEquals(Boolean.TRUE,((GetVehicleData)get.request).getRpm());
+        assertNull(engine.next(200*MS));
+        engine.finish(get,ok(new GetVehicleDataResponse().setRpm(0)),300*MS);
+        assertEquals(0d,stream.field("rpm").last.value);
+        VehicleScheduler.Op sub = engine.next(301*MS);
+        assertEquals(Boolean.TRUE,((SubscribeVehicleData)sub.request).getRpm());
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(sub,ok(new SubscribeVehicleDataResponse().setRpm(accepted)),350*MS);
+        assertNull(engine.next(5000*MS));
+        engine.notification(new OnVehicleData().setRpm(1500),6000*MS);
+        assertEquals(1500d,stream.field("rpm").last.value);
+        Subscription second = stream.subscribe(demand("rpm"),new Sink());
+        view.close();
+        engine.demandChanged(6100*MS);
+        assertNull(engine.next(6100*MS));
+        second.close();
+        engine.demandChanged(6200*MS);
+        VehicleScheduler.Op release = engine.next(6200*MS);
+        assertTrue(release.request instanceof UnsubscribeVehicleData);
+        engine.finish(release,ok(new UnsubscribeVehicleDataResponse().setRpm(accepted)),6300*MS);
+        assertNull(engine.next(10000*MS));
+    }
+    @Test public void missingNativeValueAndGlobalDidBudget() {
+        view.update(demand("rpm","coolantTemperature"));
+        VehicleScheduler.Op get = engine.next(1);
+        engine.finish(get,ok(new GetVehicleDataResponse()),MS);
+        VehicleScheduler.Op first = engine.next(MS);
+        assertEquals("coolantTemperature",first.id);
+        engine.finish(first,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x038F,"124B")))),100*MS);
+        assertEquals(73.171875,stream.field("coolantTemperature").last.value);
+        assertNull(engine.next(500*MS));
+        VehicleScheduler.Op second = engine.next(501*MS);
+        assertEquals(Integer.valueOf(0xF40C),((ReadDID)second.request).getDidLocation().get(0));
+        engine.finish(second,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0xF40C,"1000")))),650*MS);
+        assertEquals(1024d,stream.field("rpm").last.value);
+    }
+    @Test public void silentSubscriptionWithoutQueryReleasesBeforeDid() {
+        grants.remove("GetVehicleData");
+        engine.configure(focus,new PermissionProfile(grants),false,0);
+        view.update(demand("rpm"));
+        VehicleScheduler.Op sub = engine.next(MS);
+        assertTrue(sub.request instanceof SubscribeVehicleData);
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(sub,ok(new SubscribeVehicleDataResponse().setRpm(accepted)),2*MS);
+        assertNull(engine.next(3001*MS));
+        VehicleScheduler.Op release = engine.next(3002*MS);
+        assertTrue(release.request instanceof UnsubscribeVehicleData);
+        engine.finish(release,ok(new UnsubscribeVehicleDataResponse().setRpm(accepted)),3003*MS);
+        assertTrue(engine.next(3004*MS).request instanceof ReadDID);
+    }
+
+    @Test public void reprobeRestoresNativePriority() {
+        view.update(demand("rpm"));
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse()),2*MS);
+        assertTrue(engine.diagnostics().get("rpm").contains("DID"));
+        engine.reprobe(Collections.singleton("rpm"),3*MS);
+        assertTrue(engine.next(4*MS).request instanceof GetVehicleData);
+    }
+
+    @Test public void permissionChangeAndLateResponse() {
+        view.update(demand("speed"));
+        engine.configure(focus,PermissionProfile.UNKNOWN,false,0);
+        assertNull(engine.next(MS));
+        engine.configure(focus,new PermissionProfile(grants),false,MS);
+        VehicleScheduler.Op op = engine.next(MS);
+        grants.put("GetVehicleData",new PermissionProfile.Rule(Collections.singleton("FULL"),null,
+                Collections.singleton("rpm"),Collections.singleton("speed")));
+        engine.configure(focus,new PermissionProfile(grants),false,2*MS);
+        engine.finish(op,ok(new GetVehicleDataResponse().setSpeed(100d)),3*MS);
+        assertNull(stream.field("speed").last);
+        assertNull(engine.next(4*MS));
+        assertEquals(Capability.DENIED,stream.field("speed").capability);
+        stream.connect(ready("B"),5*MS);
+        engine.configure(focus,new PermissionProfile(grants),true,5*MS);
+        engine.finish(op,ok(new GetVehicleDataResponse().setSpeed(80d)),6*MS);
+        assertNull(stream.field("speed").last);
+    }
+    @Test public void vinOnceAndNoPlainIdentity() {
+        view.update(demand("vin"));
+        VehicleScheduler.Op op = engine.next(MS);
+        engine.finish(op,ok(new GetVehicleDataResponse().setVin("AAAAAAAAAAAAAAAAA")),5*MS);
+        assertEquals("opaque",stream.session().vehicleKey);
+        assertEquals("opaque",stream.field("vin").last.value);
+        assertNull(engine.next(999999*MS));
+    }
+
+    @Test public void unavailableFallsBackButDenialDoesNot() {
+        view.update(demand("speed"));
+        VehicleScheduler.Op first = engine.next(MS);
+        GetVehicleDataResponse failed = new GetVehicleDataResponse();
+        failed.setSuccess(false);
+        failed.setResultCode(Result.VEHICLE_DATA_NOT_AVAILABLE);
+        engine.finish(first,failed,5*MS);
+        VehicleScheduler.Op did = engine.next(6*MS);
+        assertEquals(Collections.singletonList(0xF40D),((ReadDID)did.request).getDidLocation());
+        engine.finish(did,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0xF40D,"00")))),300*MS);
+        assertEquals(0d,stream.field("speed").last.value);
+        assertTrue(engine.diagnostics().get("speed").contains("VEHICLE_DATA_NOT_AVAILABLE"));
+        engine.configure(focus,new PermissionProfile(grants),false,400*MS);
+        failed.setResultCode(Result.DISALLOWED);
+        engine.finish(engine.next(500*MS),failed,600*MS);
+        assertNull(engine.next(10000*MS));
+    }
+    @Test public void powerChangeResumesPausedDidWithoutExtraRpmRequest() {
+        view.update(demand("coolantTemperature"));
+        for (long t : new long[]{1,3000,8000}) {
+            VehicleScheduler.Op op = engine.next(t*MS);
+            assertTrue(op.request instanceof ReadDID);
+            engine.finish(op,null,(t+1)*MS);
+        }
+        assertEquals(Capability.UNVERIFIED,stream.field("coolantTemperature").capability);
+        assertNull(engine.next(9000*MS));
+        view.update(demand("coolantTemperature","rpm"));
+        engine.finish(engine.next(9100*MS),ok(new GetVehicleDataResponse().setRpm(815)),9200*MS);
+        assertEquals(PowerState.ENGINE_RUNNING,engine.power);
+        assertEquals("coolantTemperature",engine.next(9300*MS).id);
+        assertEquals(PowerState.UNKNOWN,PowerState.UNKNOWN.observe("rpm",0d));
+        assertEquals(PowerState.ENGINE_STOPPED,engine.power.observe("rpm",0d));
+    }
+    @Test public void onceWaitsForNewDataAndReleasesFieldsIndividually() throws Exception {
+        java.util.concurrent.BlockingQueue<Map<String,FieldState>> results = new java.util.concurrent.LinkedBlockingQueue<>();
+        List<String> ids = Arrays.asList("rpm","odometer","prndl");
+        stream.readOnce(ids,5000,Runnable::run,results::add);
+        VehicleScheduler.Op first = engine.next(MS);
+        engine.finish(first,ok(new GetVehicleDataResponse().setRpm(0)),2*MS);
+        assertFalse(stream.wanted().contains("rpm"));
+        VehicleScheduler.Op second = engine.next(3*MS);
+        engine.finish(second,ok(new GetVehicleDataResponse().setOdometer(45)),4*MS);
+        assertNull(engine.next(5*MS));
+        Map<String,FieldState> values = results.poll(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(0d,values.get("rpm").last.value);
+        assertEquals(Reason.NO_ROUTE,values.get("prndl").reason);
+        assertTrue(stream.wanted().isEmpty());
+        stream.readOnce(Collections.singleton("odometer"),5000,Runnable::run,results::add);
+        assertTrue(results.isEmpty());
+        engine.finish(engine.next(6*MS),null,7*MS);
+        assertNull(results.poll(1,java.util.concurrent.TimeUnit.SECONDS).get("odometer").last);
+        assertTrue(stream.wanted().isEmpty());
+    }
+    @Test public void fastestDemandWinsAndSlowClientRemains() {
+        List<String> ids = Collections.singletonList("odometer");
+        view.update(Demand.every(ids,3000,Mode.LATEST));
+        Subscription fast = stream.subscribe(Demand.every(ids,500,Mode.ALL_SAMPLES),new Sink());
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse().setOdometer(45)),10*MS);
+        assertNull(engine.next(500*MS));
+        engine.finish(engine.next(501*MS),ok(new GetVehicleDataResponse().setOdometer(45)),520*MS);
+        fast.close();
+        assertNull(engine.next(1001*MS));
+        assertNotNull(engine.next(3501*MS));
+    }
+    @Test public void onceTimeoutAndCancellation() throws Exception {
+        java.util.concurrent.BlockingQueue<Map<String,FieldState>> results = new java.util.concurrent.LinkedBlockingQueue<>();
+        List<String> ids = Collections.singletonList("rpm");
+        stream.readOnce(ids,10,Runnable::run,results::add);
+        assertEquals(Reason.TIMEOUT,results.poll(2,java.util.concurrent.TimeUnit.SECONDS).get("rpm").reason);
+        stream.readOnce(ids,5000,Runnable::run,results::add).close();
+        assertTrue(stream.wanted().isEmpty());
+    }
+    @Test public void slowReplyDoesNotAccumulateOrPollAfterRelease() {
+        view.update(demand("coolantTemperature","gear"));
+        VehicleScheduler.Op op = engine.next(MS);
+        for (int i=1;i<10;i++) assertNull(engine.next(i*500*MS));
+        view.close();
+        engine.demandChanged(4800*MS);
+        assertNull(engine.next(6000*MS));
+        engine.finish(op,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x038F,"124B")))),7000*MS);
+        assertNull(stream.field("coolantTemperature").last);
+    }
+}

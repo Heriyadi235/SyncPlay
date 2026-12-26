@@ -96,34 +96,6 @@ public class StateRenderer {
     /** 上一次看到的连接等级是不是 FULL，用来识别「刚刚进入 FULL」 */
     private boolean wasFull;
 
-    /**
-     * 软键测试模式：往第 2、3、4、5、6 格塞测试软键，用来探测车机真实能显示几个。
-     *
-     * 0 = 关闭，只发第 1 个播放/暂停软键
-     * N = 一共发 N 个（第 1 个仍是播放/暂停，其余是「键2」「键3」…）
-     *
-     * 本车 softButtonCapabilities 只声明了 1 项，但实车到底画不画多个、
-     * 画了之后「更多…」还占不占第 4 格，只有试了才知道。
-     */
-    /**
-     * 软键数量上限。
-     *
-     * 车机自己在底栏只画 3 格，多出来的靠 `>` / `<` 翻页，
-     * 所以「声明的数量」和「一屏放得下几个」是两回事：
-     * 实测送 2~6 个车机全部 SUCCESS 并自行翻页。
-     *
-     * 这里放到 12，用来摸车机到底能注册多少个 —— 超出上限时车机会
-     * 回 INVALID_DATA 或直接截断，试出来再收窄。
-     */
-    /**
-     * 软键数量上限：**8 个**（车机实测上限，见 AGENTS.md 6.4）。
-     * 超过 8 个车机自己会翻页/截断，没必要再往上试。
-     */
-    public static final int SOFT_KEY_MAX = 8;
-
-    /** 基础软键数：播放/暂停、占位 -、计时。**不能少于这个数** */
-    public static final int SOFT_KEY_DEFAULT = 3;
-
     /** 第 1 格是「播放/暂停」键（下标 0）。暂停态时高亮 */
     public static final int PLAY_KEY_INDEX = 0;
 
@@ -132,8 +104,6 @@ public class StateRenderer {
 
     /** 第 2 格是「导航」优先开关（下标 1）。仅在混合模式下才显示为「导航」 */
     public static final int NAV_KEY_INDEX = 1;
-
-    private volatile int softKeyCount = SOFT_KEY_DEFAULT;
 
     /**
      * 导航优先开关（只在混合模式 {@link State#D_BOTH} 下有意义）。
@@ -173,21 +143,6 @@ public class StateRenderer {
     }
 
     /**
-     * 设置软键数量。
-     *
-     * ★ <b>下限锁死在 3</b>：格1 播放/暂停、格2 占位、格3 计时 都是有正常功能的，
-     *   「软键测试」只能把测试键<b>追加在后面</b>，不能把它们挤掉。
-     *   （以前下限是 1，调到 1 个时计时键就没了，等于测试侵犯了正常功能。）
-     */
-    public void setSoftKeyCount(int n) {
-        this.softKeyCount = Math.max(SOFT_KEY_DEFAULT, Math.min(SOFT_KEY_MAX, n));
-        Log2.i(TAG, "软键 " + softKeyCount);
-        markDirty("softKeyCount");
-    }
-
-    public int getSoftKeyCount() { return softKeyCount; }
-
-    /**
      * 第 1 个软键（最左格）上显示的文本。
      *
      * ★ 按当前播放状态实时算，<b>不</b>依赖 doShow() 是否执行过。
@@ -212,24 +167,9 @@ public class StateRenderer {
      *   <li>混合模式（{@link State#D_BOTH}）→ 「导航」，按压切换导航优先</li>
      *   <li>其他状态 → 「-」纯占位（那会儿没有谁优先的问题）</li>
      * </ul>
-     * 「软键测试」把数量调到 >3 时，第 4 格起追加「键4」「键5」…；
-     * 调到 <3 时计时键会跟着消失（那是测试模式，属预期）。
      */
     public java.util.List<String> getSoftKeyTexts() {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        out.add(getSoftKey1());
-        // 混合模式才显示「导航」，否则第 2 格是纯占位
-        final boolean showNavKey = isMixedState();
-        for (int i = 2; i <= softKeyCount; i++) {
-            if (i - 1 == TIMER_KEY_INDEX) {
-                out.add("\u8ba1\u65f6");                     // 格3「计时」：始终显示这几个字
-            } else if (i - 1 == NAV_KEY_INDEX) {
-                out.add(showNavKey ? "导航" : "-");          // 格2：混合模式显示「导航」
-            } else {
-                out.add("\u952e" + i);                       // 「键4」「键5」…
-            }
-        }
-        return out;
+        return java.util.Arrays.asList(getSoftKey1(), isMixedState() ? "导航" : "-", "计时");
     }
 
     /** 软键 ID：第 1 格固定 9001，依次 +1（计时键 = 9003，导航键 = 9002） */
@@ -256,24 +196,7 @@ public class StateRenderer {
      * <p>三格有可能同时亮（暂停 + 导航优先 + 计时器），规格上允许，实车会怎样待验证。</p>
      */
     public boolean[] softKeyHighlights() {
-        int n = Math.max(0, softKeyCount);
-        boolean[] out = new boolean[n];
-
-        // 格 1「播放/暂停」：暂停态时高亮（提示"按下去是继续播放"）
-        if (PLAY_KEY_INDEX < n && isSongPaused()) {
-            out[PLAY_KEY_INDEX] = true;
-        }
-
-        // 格 2「导航」：只有混合模式且导航优先开着才高亮
-        if (NAV_KEY_INDEX < n) {
-            out[NAV_KEY_INDEX] = isMixedState() && navPriority;
-        }
-
-        // 格 3「计时」：时钟格被计时器占用时高亮
-        if (TIMER_KEY_INDEX < n && isTimerOccupyingClock()) {
-            out[TIMER_KEY_INDEX] = true;
-        }
-        return out;
+        return new boolean[]{isSongPaused(), isMixedState() && navPriority, isTimerOccupyingClock()};
     }
 
     // ---- 节流 ----
@@ -1050,8 +973,7 @@ public class StateRenderer {
             case D_BOTH:
             default: {
                 /*
-                 * ★ 混合模式：导航与歌曲争第 1 屏，由「导航优先」开关决定（车机软键 2 /
-                 *   手机「导航模式」按钮，两处同一个开关）。
+                 * ★ 混合模式：导航与歌曲争第 1 屏，由「导航优先」开关决定，可用车机第 2 个软键切换。
                  *
                  *   开（默认）  f1/f2 = 导航（指令 / 路名）     f3/f4 = 歌曲
                  *   关          f1/f2 = 歌曲                     f3/f4 = 导航（指令 / 路名）
@@ -1149,7 +1071,7 @@ public class StateRenderer {
             trackStep = 0;
         }
 
-        // ★ 底栏软键（第 1 格播放/暂停，第 3 格计时，其余是测试键）
+        // 底栏依次为播放、导航或占位、计时。
         java.util.List<String> keys = getSoftKeyTexts();
         f.softKeys = keys.toArray(new String[0]);
         // ★ 每格一个布尔：格2 导航优先（仅混合模式）、格3 计时，可同时高亮
