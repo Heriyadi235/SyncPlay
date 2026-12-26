@@ -25,6 +25,15 @@ public class VehicleProfileTest {
         assertSame(focus,VehicleProfile.select(all,"Ford","C346A FOCUS CHINA   ","2015"));
         assertNull(base.routes.get("speed").did);
         assertNotNull(focus.routes.get("vin"));
+        Set<String> nativeIds = new TreeSet<>();
+        focus.routes.forEach((id,route) -> {
+            if (route.sources.contains(VehicleProfile.Path.GET) || route.sources.contains(VehicleProfile.Path.SUBSCRIBE))
+                nativeIds.add(id);
+        });
+        assertEquals(new TreeSet<>(Arrays.asList("vin","odometer","speed","rpm","externalTemperature")),nativeIds);
+        assertEquals(100d,focus.routes.get("engineLoad").did.decode(did(0xF404,"FF")),0);
+        assertEquals(5d,focus.routes.get("fuelRate").did.decode(did(0xF45E,"0064")),0);
+        assertEquals(-5d,focus.routes.get("engineTorquePercent").did.decode(did(0xF462,"78")),0);
         DidProfile coolant = focus.routes.get("coolantTemperature").did;
         assertEquals(73.171875,coolant.decode(did(0x38f,"124B")),0);
         assertEquals(-1d,coolant.decode(did(0x38f,"FFC0")),0);

@@ -58,7 +58,11 @@ final class VehicleSignals {
             case "batteryVoltage": return n > 0 && n <= 32;
             case "throttleAngle": return n >= 0 && n <= 128;
             case "rangeRemaining": return n >= 0 && n <= 6553.5;
-            case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
+            case "intakeTemperature": return n >= -40 && n <= 215;
+            case "manifoldPressure": return n >= 0 && n <= 255;
+            case "fuelRate": return n >= 0 && n <= 3276.75;
+            case "engineTorquePercent": return n >= -125 && n <= 100;
+            case "engineLoad": case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
             default: return id.startsWith("tirePressure.") && n >= 0 && n < 1034.22;
         }
     }

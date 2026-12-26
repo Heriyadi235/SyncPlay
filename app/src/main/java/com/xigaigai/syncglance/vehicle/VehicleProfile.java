@@ -45,7 +45,8 @@ final class VehicleProfile {
         year = match != null && match.has("year") ? match.get("year").getAsString().trim() : "";
         if (base != null && (make.isEmpty() || model.isEmpty())) throw new IllegalArgumentException(name);
         didInterval = root.has("didIntervalMs") ? Math.max(500,root.get("didIntervalMs").getAsLong()) : 500;
-        Map<String,Route> map = base == null ? new HashMap<>() : new HashMap<>(base.routes);
+        Map<String,Route> map = base == null || (root.has("inherit") && !root.get("inherit").getAsBoolean())
+                ? new HashMap<>() : new HashMap<>(base.routes);
         for (Map.Entry<String,JsonElement> entry : root.getAsJsonObject("fields").entrySet()) {
             String id = entry.getKey();
             if (!Catalog.FIELDS.containsKey(id)) throw new IllegalArgumentException(id);

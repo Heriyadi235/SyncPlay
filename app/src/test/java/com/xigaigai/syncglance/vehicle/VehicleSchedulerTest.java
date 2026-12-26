@@ -126,18 +126,18 @@ public class VehicleSchedulerTest {
     }
 
     @Test public void unavailableFallsBackButDenialDoesNot() {
-        view.update(demand("fuelLevel"));
+        view.update(demand("speed"));
         VehicleScheduler.Op first = engine.next(MS);
         GetVehicleDataResponse failed = new GetVehicleDataResponse();
         failed.setSuccess(false);
         failed.setResultCode(Result.VEHICLE_DATA_NOT_AVAILABLE);
         engine.finish(first,failed,5*MS);
         VehicleScheduler.Op did = engine.next(6*MS);
-        assertEquals(Collections.singletonList(0xF42F),((ReadDID)did.request).getDidLocation());
+        assertEquals(Collections.singletonList(0xF40D),((ReadDID)did.request).getDidLocation());
         engine.finish(did,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
-                VehicleProfileTest.did(0xF42F,"00")))),300*MS);
-        assertEquals(0d,stream.field("fuelLevel").last.value);
-        assertTrue(engine.diagnostics().get("fuelLevel").contains("VEHICLE_DATA_NOT_AVAILABLE"));
+                VehicleProfileTest.did(0xF40D,"00")))),300*MS);
+        assertEquals(0d,stream.field("speed").last.value);
+        assertTrue(engine.diagnostics().get("speed").contains("VEHICLE_DATA_NOT_AVAILABLE"));
         engine.configure(focus,new PermissionProfile(grants),false,400*MS);
         failed.setResultCode(Result.DISALLOWED);
         engine.finish(engine.next(500*MS),failed,600*MS);

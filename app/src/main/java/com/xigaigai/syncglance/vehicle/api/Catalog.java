@@ -25,6 +25,11 @@ public final class Catalog {
         add("averageFuelConsumption", "平均油耗", "L/100 km", STATUS, 60000);
         add("speed", "车速", "km/h", TELEMETRY, TELEMETRY_MS);
         add("rpm", "发动机转速", "rpm", TELEMETRY, TELEMETRY_MS);
+        add("engineLoad", "发动机负荷", "%", TELEMETRY, TELEMETRY_MS);
+        add("intakeTemperature", "进气温度", "°C", TELEMETRY, TELEMETRY_MS);
+        add("manifoldPressure", "进气歧管绝对压力", "kPa", TELEMETRY, TELEMETRY_MS);
+        add("fuelRate", "燃油消耗速率", "L/h", TELEMETRY, TELEMETRY_MS);
+        add("engineTorquePercent", "发动机实际扭矩百分比", "%", TELEMETRY, TELEMETRY_MS);
         add("gear", "实际挡位", "挡", TELEMETRY, TELEMETRY_MS);
         add("prndl", "换挡杆位置", "", TELEMETRY, TELEMETRY_MS, "PARK","REVERSE","NEUTRAL","DRIVE","SPORT",
                 "LOWGEAR","FIRST","SECOND","THIRD","FOURTH","FIFTH","SIXTH","SEVENTH","EIGHTH","NINTH","TENTH");
