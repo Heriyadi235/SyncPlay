@@ -3,9 +3,11 @@
         <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
             <!-- 空容器首次测量不占高度，复测时随标题区撑满，保留独立背景转场。 -->
             <FrameLayout android:id="@+id/vehicleSky" android:transitionName="vehicleSky" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/home_sky" />
-            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="14dp" android:paddingBottom="126dp">
-                <TextView android:id="@+id/backHome" android:layout_width="54dp" android:layout_height="54dp" android:text="‹" android:contentDescription="返回首页" android:textSize="32sp" android:textColor="#FFFFFF" android:gravity="center" />
-                <TextView android:id="@+id/vehicleTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="54dp" android:layout_marginHorizontal="52dp" android:gravity="center" android:text="我的车辆" android:textSize="17sp" android:textStyle="bold" android:textColor="#FFFFFF" />
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="130dp">
+                <TextView android:id="@+id/backHome" android:layout_width="76dp" android:layout_height="64dp" android:layout_marginStart="16dp"
+                    android:text="‹  首页" android:contentDescription="返回首页" android:textSize="16sp" android:textColor="#FFFFFF" android:gravity="center_vertical" />
+                <TextView android:id="@+id/vehicleTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="92dp" android:layout_marginEnd="92dp"
+                    android:minHeight="64dp" android:maxLines="2" android:ellipsize="end" android:gravity="center" android:text="我的车辆" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF" />
             </FrameLayout>
         </FrameLayout>
         <ImageView android:id="@+id/vehicle" android:layout_width="match_parent" android:layout_height="142dp" android:scaleType="fitCenter"
