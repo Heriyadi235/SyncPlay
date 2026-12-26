@@ -15,6 +15,7 @@ import com.xigaigai.syncglance.sdl.SessionTrace;
 import com.xigaigai.syncglance.sdl.sdk.Sdl58Connection;
 import com.xigaigai.syncglance.service.NotificationCatcher;
 import com.xigaigai.syncglance.service.SdlService;
+import com.xigaigai.syncglance.R;
 import com.xigaigai.syncglance.util.AppInfo;
 import com.xigaigai.syncglance.util.Log2;
 
@@ -130,7 +131,7 @@ final class BugReport {
             try {
                 Uri uri = FileProvider.getUriForFile(host, host.getPackageName() + ".feedback", create(host, includeRaw));
                 host.runOnUiThread(() -> {
-                    if (!host.isFinishing() && !host.isDestroyed()) openMail(host, address, uri);
+                    if (!host.isFinishing() && !host.isDestroyed()) openMail(host, address, uri, false);
                 });
             } catch (IOException | RuntimeException e) {
                 host.runOnUiThread(() -> Toast.makeText(host, "无法生成反馈附件", Toast.LENGTH_SHORT).show());
@@ -138,11 +139,31 @@ final class BugReport {
         }, "BugReport").start();
     }
 
-    private static void openMail(Activity host, String address, Uri uri) {
+    static void shareScan(Activity host, String json) {
+        new Thread(() -> {
+            try {
+                File dir = new File(host.getCacheDir(), "feedback");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+                File file = File.createTempFile("SyncPlay-vehicle-", ".json", dir);
+                try (FileOutputStream output = new FileOutputStream(file)) {
+                    output.write(json.getBytes(StandardCharsets.UTF_8));
+                }
+                Uri uri = FileProvider.getUriForFile(host,host.getPackageName() + ".feedback",file);
+                host.runOnUiThread(() -> {
+                    if (!host.isFinishing() && !host.isDestroyed())
+                        openMail(host,host.getString(R.string.feedback_email),uri,true);
+                });
+            } catch (IOException | RuntimeException error) {
+                host.runOnUiThread(() -> Toast.makeText(host,"无法生成探测报告",Toast.LENGTH_SHORT).show());
+            }
+        },"VehicleReport").start();
+    }
+
+    private static void openMail(Activity host, String address, Uri uri, boolean scan) {
         Intent mail = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, "SyncPlay " + AppInfo.versionName(host) + " 问题反馈")
-                .putExtra(Intent.EXTRA_TEXT, "车型及车机屏幕：\n发生时间：\n复现步骤：\n实际现象：\n预期表现：\n")
+        Intent send = new Intent(Intent.ACTION_SEND).setType(scan ? "application/json" : "text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "SyncPlay " + AppInfo.versionName(host) + (scan ? " 车辆能力探测" : " 问题反馈"))
+                .putExtra(Intent.EXTRA_TEXT, scan ? "车型及年款：\n测试时车辆状态：\n补充说明：\n" : "车型及车机屏幕：\n发生时间：\n复现步骤：\n实际现象：\n预期表现：\n")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if (!address.isEmpty()) send.putExtra(Intent.EXTRA_EMAIL, new String[]{address});

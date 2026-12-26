@@ -43,6 +43,9 @@ public final class VehicleData {
     private String salt;
     public enum ScanMode { GET, SUBSCRIBE, DID }
     private CapabilityScan scan;
+    private String make, model, year;
+    private volatile String lastReport;
+    public String lastReport() { return lastReport; }
     private volatile String scanText = "请停车后选择车辆状态和探测方式。";
     private volatile boolean scanning;
     public boolean scanning() { return scanning; }
@@ -56,6 +59,14 @@ public final class VehicleData {
                 return;
             }
             scan = new CapabilityScan(mode,profile,manual,power());
+            scan.report.addProperty("make",make);
+            scan.report.addProperty("model",model);
+            scan.report.addProperty("modelYear",year);
+            scan.report.addProperty("protocol",owner.headUnit().protocol);
+            scan.report.addProperty("display",owner.headUnit().display);
+            scan.report.addProperty("permissions",permissions.describeRules());
+            scan.report.addProperty("build",com.xigaigai.syncglance.util.AppInfo.GIT_REVISION);
+            lastReport = null;
             scanning = true;
             scanText = scan.status();
             tick();
@@ -75,6 +86,7 @@ public final class VehicleData {
     }
     private void publishScan() {
         scanText = scan.status();
+        if (scan.done) lastReport = scan.export(power());
         scanning = !scan.done;
     }
     private boolean scanTick(long now) {
@@ -123,6 +135,7 @@ public final class VehicleData {
         worker.execute(() -> {
             if (profiles.isEmpty() || !session.live()) return;
             stopScan();
+            make = model = year = null;
             owner = session;
             link = next;
             profile = profiles.get(0);
@@ -138,7 +151,10 @@ public final class VehicleData {
         if (type == null) return;
         worker.execute(() -> {
             if (owner != session) return;
-            VehicleProfile selected = VehicleProfile.select(profiles,type.getMake(),type.getModel(),type.getModelYear());
+            make = type.getMake();
+            model = type.getModel();
+            year = type.getModelYear();
+            VehicleProfile selected = VehicleProfile.select(profiles,make,model,year);
             if (profile != selected) {
                 if (scanning) scan.cancelled = true;
                 profile = selected;

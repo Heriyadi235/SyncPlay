@@ -33,6 +33,10 @@ public class CapabilityScanTest {
         assertNull(scan.next(500*MS,grants,scheduler));
         assertTrue(scan.done);
         assertEquals(36,scan.rows.size());
+        com.google.gson.JsonObject report = com.google.gson.JsonParser.parseString(scan.export(PowerState.UNKNOWN)).getAsJsonObject();
+        assertEquals(1,report.get("attempts").getAsInt());
+        assertEquals(1,report.get("validValues").getAsInt());
+        assertEquals("ACCESSORY",report.get("testState").getAsString());
         assertTrue(scan.status().contains("VALID  0"));
         assertTrue(scan.status().contains("POLICY_DISALLOWED"));
         assertEquals("MISSING",CapabilityScan.classify("rpm",null));

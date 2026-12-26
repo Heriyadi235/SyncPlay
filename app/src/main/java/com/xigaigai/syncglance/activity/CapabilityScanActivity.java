@@ -25,6 +25,15 @@ public final class CapabilityScanActivity extends AppCompatActivity {
         state.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options));
         findViewById(R.id.scanBack).setOnClickListener(v -> finish());
         findViewById(R.id.scanCancel).setOnClickListener(v -> data.cancelScan());
+        findViewById(R.id.scanReport).setOnClickListener(v -> {
+            String report = data.lastReport();
+            if (report == null) return;
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("探测报告 · 仅本轮")
+                    .setMessage("包含原始报文，可能含 VIN、位置与车辆状态。确认后打开邮件草稿，由你决定是否发送。\n\n" + report)
+                    .setNegativeButton("关闭",null)
+                    .setPositiveButton("撰写邮件",(dialog,which) -> BugReport.shareScan(this,report)).show();
+        });
         bind(R.id.scanGet,VehicleData.ScanMode.GET);
         bind(R.id.scanSub,VehicleData.ScanMode.SUBSCRIBE);
         bind(R.id.scanDid,VehicleData.ScanMode.DID);
@@ -42,6 +51,7 @@ public final class CapabilityScanActivity extends AppCompatActivity {
             for (int id : new int[]{R.id.scanGet,R.id.scanSub,R.id.scanDid})
                 findViewById(id).setEnabled(!busy && ready);
             state.setEnabled(!busy);
+            findViewById(R.id.scanReport).setEnabled(!busy && data.lastReport() != null);
             findViewById(R.id.scanCancel).setEnabled(busy);
             String text = data.scanText();
             if (!text.contentEquals(output.getText())) output.setText(text);

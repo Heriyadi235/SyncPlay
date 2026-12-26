@@ -47,6 +47,35 @@ final class CapabilityScan {
         report.add("results",rows);
     }
 
+    private static void capture(JsonObject target, String name, RPCMessage message) {
+        if (message == null) return;
+        try {
+            target.add(name,JsonParser.parseString(message.serializeJSON().toString()));
+        } catch (Exception failure) {
+            target.addProperty(name + "Error",failure.getClass().getSimpleName());
+        }
+    }
+
+    String export(PowerState endState) {
+        report.addProperty("schema",1);
+        report.addProperty("cancelled",cancelled);
+        report.addProperty("observedEndState",endState.name());
+        report.addProperty("endedUtcMs",System.currentTimeMillis());
+        int attempts = 0, valid = 0, accepted = 0, notifications = 0;
+        for (JsonElement element : rows) {
+            JsonObject item = element.getAsJsonObject();
+            if (item.has("sentUtcMs")) attempts++;
+            if ("VALID".equals(item.get("result").getAsString())) valid++;
+            if (item.has("accepted")) accepted++;
+            if (item.has("notification")) notifications++;
+        }
+        report.addProperty("attempts",attempts);
+        report.addProperty("validValues",valid);
+        report.addProperty("acceptedSubscriptions",accepted);
+        report.addProperty("notificationsObserved",notifications);
+        return new GsonBuilder().setPrettyPrinting().create().toJson(report);
+    }
+
     String status() {
         return (done ? cancelled ? "已中止" : "已完成" : cancelled ? "正在结束" : "探测中")
                 + "  " + rows.size() + " / " + keys.size() + (row == null ? "" : "  " + key)
@@ -117,8 +146,10 @@ final class CapabilityScan {
     private RPCRequest send(RPCRequest request, long now) {
         sent = now;
         pending = request;
+        if (!(request instanceof UnsubscribeVehicleData)) row.addProperty("sentUtcMs",System.currentTimeMillis());
         if (!(request instanceof ReadDID)) request.setParameters(key,true);
         due = now + (mode == VehicleData.ScanMode.DID ? profile.didInterval : 250) * MS;
+        capture(row,request instanceof UnsubscribeVehicleData ? "unsubscribeRequest" : "request",request);
         return request;
     }
 
@@ -128,6 +159,7 @@ final class CapabilityScan {
         Object value = message.getParameters(key);
         if (value != null) {
             notified = true;
+            capture(row,"onVehicleData",message);
             row.addProperty("notification",classify(key,value));
         }
     }
@@ -151,6 +183,8 @@ final class CapabilityScan {
         if (done || request != pending || request == null) return;
         pending = null;
         boolean release = request instanceof UnsubscribeVehicleData;
+        capture(row,release ? "unsubscribeRequest" : "request",request);
+        capture(row,release ? "unsubscribeResponse" : "response",reply);
         boolean sub = request instanceof SubscribeVehicleData;
         try {
             String code = reply == null ? "TIMEOUT" : String.valueOf(reply.getResultCode());
@@ -182,6 +216,7 @@ final class CapabilityScan {
                 List<DIDResult> list = ((ReadDIDResponse)reply).getDidResult();
                 if (list != null) for (DIDResult result : list) {
                     if (result == null || !Objects.equals(result.getDidLocation(),def.did)) continue;
+                    row.addProperty("rawHex",result.getData());
                     row.addProperty("itemCode",String.valueOf(result.getResultCode()));
                     Double decoded = def.decode(result);
                     if (decoded != null) row.addProperty("value",decoded);
