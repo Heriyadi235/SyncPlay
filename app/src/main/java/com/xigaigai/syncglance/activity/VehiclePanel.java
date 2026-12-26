@@ -17,50 +17,41 @@ final class VehiclePanel {
     private static final int[] VIEWS = {R.id.fuelReading, R.id.distanceReading, R.id.fl, R.id.fr, R.id.rl, R.id.rr};
     private final MainActivity host;
     private final TextView status;
-    private Request request;
+    private static final VehicleReadCache CACHE = new VehicleReadCache();
     private String session;
-    private Map<String, FieldState> results = Collections.emptyMap();
 
     VehiclePanel(MainActivity host) {
         this.host = host;
         status = host.findViewById(R.id.readStatus);
-        status.setOnClickListener(v -> {
-            if (request == null) { cancel(); tick(); }
-        });
+        status.setOnClickListener(v -> render(true));
     }
 
     static String title(String label) {
         return label == null || label.trim().isEmpty() ? "我的车辆" : label.trim();
     }
 
-    void cancel() {
-        if (request != null) request.close();
-        request = null;
-        session = null;
-        results = Collections.emptyMap();
-    }
+    void leave() { session = null; }
 
-    void tick() {
+    void tick() { render(false); }
+
+    private void render(boolean manual) {
         ((TextView) host.findViewById(R.id.vehicleTitle)).setText(title(VehicleData.instance().registrationLabel()));
         Snapshot s = VehicleData.get().snapshot();
         boolean ready = s.session.connection == Connection.READY;
-        if (!ready) cancel();
-        else if (session == null || !session.equals(s.session.sessionId)) {
-            cancel();
+        if (!ready) {
+            leave();
+            if (s.session.connection == Connection.DISCONNECTED) CACHE.clear();
+        } else if (manual || !Objects.equals(session, s.session.sessionId)) {
             session = s.session.sessionId;
-            request = VehicleData.get().readOnce(IDS, 15000, new Handler(Looper.getMainLooper())::post, values -> {
-                request = null;
-                status.setTag(android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()));
-                results = values;
-                tick();
-            });
+            CACHE.read(VehicleData.get(), session, IDS, manual, android.os.SystemClock.elapsedRealtime(),
+                    new Handler(Looper.getMainLooper())::post);
         }
         status.setText(!ready ? (s.session.connection == Connection.DISCONNECTED ?
                 "等待连接车辆" : "请在车机上打开 SyncPlay") :
-                request != null ? "正在读取车辆数据…" : "查询于 " + status.getTag() + "    ·    点击刷新");
+                CACHE.loading() ? "正在读取车辆数据…" : "查询于 " + android.text.format.DateFormat.format("HH:mm:ss", CACHE.completed()) + "    ·    点击刷新");
         for (int i = 0; i < IDS.size(); i++) {
             String id = IDS.get(i);
-            FieldState f = results.get(id);
+            FieldState f = ready ? CACHE.get(id) : null;
             if (f == null) f = s.fields.get(id);
             Number n = ready ? value(f) : null;
             String label = i < 2 ? "" : new String[]{"左前","右前","左后","右后"}[i-2] + "\n";

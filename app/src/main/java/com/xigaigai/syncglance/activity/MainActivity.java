@@ -61,6 +61,7 @@ public class MainActivity extends AppCompatActivity {
                 .addTransition(new android.transition.ChangeImageTransform()).setDuration(380));
         connection = details && getIntent().getBooleanExtra("connectionTab", false);
         setContentView(connection ? R.layout.activity_connection_details : details ? R.layout.activity_vehicle_details : R.layout.activity_main);
+        if (!connection) getWindow().setStatusBarColor(getColor(R.color.sky_start));
         Log2.init(this);
 
         if (!details) {
@@ -97,7 +98,6 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.telemetryCard).setOnClickListener(v ->
                 startActivity(new Intent(this, TelemetryActivity.class)));
         parkingCard = new ParkingCard(this);
-        getWindow().setStatusBarColor(getColor(R.color.sky_start));
         new VehiclePhoto(this);
         tvTimerValue = findViewById(R.id.tvTimerValue);
         tvTimerHint = findViewById(R.id.tvTimerHint);
@@ -511,7 +511,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         main.removeCallbacks(stateTicker);
         super.onPause();
-        if (panel != null) panel.cancel();
+        if (panel != null) panel.leave();
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
