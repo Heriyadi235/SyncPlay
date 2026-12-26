@@ -3,7 +3,6 @@ package com.xigaigai.syncglance.activity;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.widget.*;
-import android.view.WindowManager;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AlertDialog;
 import com.xigaigai.syncglance.R;
@@ -30,12 +29,11 @@ public final class VehicleProbeActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_vehicle_probe);
         findViewById(R.id.probeBack).setOnClickListener(v -> finish());
         rows = findViewById(R.id.probeRows);
         status = findViewById(R.id.probeStatus);
-        note("仅限停车或台架使用。每次点击只发一条请求，结果仅在本页展示。", false);
+        note("仅限停车或台架使用。每次点击只发一条请求，开启原始 JSON 后，完整请求和响应也会写入日志。", false);
         for (VehicleProbe probe : VehicleProbe.values()) {
             if (probe == VehicleProbe.RPM) note("车辆数据 · 单项读取", true);
             if (probe == VehicleProbe.DID) {

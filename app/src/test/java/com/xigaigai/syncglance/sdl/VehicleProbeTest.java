@@ -88,6 +88,8 @@ public class VehicleProbeTest {
         reply.setRpm(0);
         assertTrue(VehicleProbe.RPM.describe(reply).endsWith("= 0"));
         reply.setVin("ABCDEF1234");
-        assertFalse(VehicleProbe.VIN.describe(reply).contains("ABCDEF"));
+        assertTrue(VehicleProbe.VIN.describe(reply).contains("ABCDEF1234"));
+        reply.setInfo("test detail");
+        assertTrue(VehicleProbe.VIN.describe(reply).contains("test detail"));
     }
 }

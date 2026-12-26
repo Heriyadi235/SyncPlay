@@ -12,7 +12,7 @@ public enum VehicleProbe {
     RPM("发动机转速 · RPM", "rpm"), SPEED("车速 · SPEED", "speed"),
     ODOMETER("累计里程 · ODOMETER", "odometer"),
     TEMPERATURE("车外温度 · EXTERNALTEMPERATURE", "externalTemperature"),
-    VIN("车架号 · VIN（仅显示末四位）", "vin"),
+    VIN("车架号 · VIN", "vin"),
     DID("读取单个 DID", "ReadDID"),
     SHOW("① 仅两行文字 · 前方右转 / 测试路", "ShowConstantTBT"),
     ETA("② 增加 ETA 16:25 和总距离 5 km", "ShowConstantTBT"),
@@ -80,6 +80,7 @@ public enum VehicleProbe {
     public String describe(RPCResponse response) {
         if (response == null) return "请求未发出或连接已断开";
         String status = response.getResultCode() + (Boolean.TRUE.equals(response.getSuccess()) ? " · 成功" : " · 失败");
+        if (response.getInfo() != null && !response.getInfo().isEmpty()) status += "\n" + response.getInfo();
         if (response instanceof ReadDIDResponse) {
             List<DIDResult> items = ((ReadDIDResponse) response).getDidResult();
             if (items == null || items.isEmpty()) return status + "\n未返回 DID 结果";
@@ -101,12 +102,12 @@ public enum VehicleProbe {
                 case TEMPERATURE: value = r.getExternalTemperature(); break;
                 case VIN:
                     String vin = r.getVin();
-                    value = vin == null || vin.isEmpty() ? null : "••••" + vin.substring(Math.max(0, vin.length()-4));
+                    value = vin == null || vin.isEmpty() ? null : vin;
                     break;
                 default: return status;
             }
             return status + "\n" + field + " = " + Objects.toString(value, "未返回");
         }
-        return status + (response.getInfo() == null ? "" : "\n" + response.getInfo());
+        return status;
     }
 }

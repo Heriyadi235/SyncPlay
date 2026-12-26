@@ -847,10 +847,17 @@ public class SdlService extends Service {
                 return;
             }
         }
-        if (probe.field == null && probe != VehicleProbe.DID)
-            Log2.i(TAG, "TBT 测试 " + probe.name() + " " + probe.rpc);
+        String target = probe == VehicleProbe.DID ? "ReadDID ECU=0x" + ecu + " DID=0x" + did
+                : probe.field != null ? "GetVehicleData " + probe.field : null;
+        long started = SystemClock.elapsedRealtime();
+        Log2.i(TAG, target == null ? "TBT 测试 " + probe.name() + " " + probe.rpc : "车辆测试 " + target);
         transmit(owner, connection, request, null, response -> {
             String result;
+            if (target != null) {
+                Log2.i(TAG, target + " #" + request.getCorrelationID() + " "
+                        + (SystemClock.elapsedRealtime() - started) + " ms "
+                        + (response == null ? "无响应" : response.getResultCode()));
+            }
             try { result = probe.describe(response); }
             catch (RuntimeException invalid) { result = "响应格式异常"; }
             callback.accept(result);
@@ -858,7 +865,6 @@ public class SdlService extends Service {
     }
     private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
                           java.util.function.Consumer<RPCResponse> result, boolean test) {
-        boolean sensitive = req instanceof ReadDID || req instanceof GetVehicleData;
         SessionTrace.Request attempt = session.trace.begin(req.getFunctionName(), SystemClock.elapsedRealtime());
         if (attempt == null) {
             if (result != null) result.accept(null);
@@ -870,10 +876,10 @@ public class SdlService extends Service {
             if (session != registration || !session.live() || !attempt.complete(success, SystemClock.elapsedRealtime())) return;
             try {
                 if (response != null) {
-                    if (!sensitive) Log2.rawMsg("←", response);
+                    Log2.rawMsg("←", response);
                     if (!success) {
                         Log2.w(TAG, response.getFunctionName() + " ← " + response.getResultCode()
-                                + (sensitive || response.getInfo() == null ? "" : " " + response.getInfo()));
+                                + (response.getInfo() == null ? "" : " " + response.getInfo()));
                         if (!test) onClockEndTimeRejected(req, response);
                     }
                 }
@@ -885,10 +891,9 @@ public class SdlService extends Service {
         try {
             manager.send(req, complete);
             Log2.i(TAG, "→ " + req.getFunctionName() + " #" + req.getCorrelationID());
-            if (!sensitive) logRawJson("→", req);
+            logRawJson("→", req);
         } catch (Exception e) {
-            if (sensitive) Log2.w(TAG, "发送失败 " + req.getFunctionName());
-            else Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
+            Log2.e(TAG, "发送失败: " + req.getFunctionName(), e);
             complete.accept(null);
         }
     }
