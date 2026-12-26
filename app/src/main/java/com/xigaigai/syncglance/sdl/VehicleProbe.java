@@ -16,8 +16,8 @@ public enum VehicleProbe {
     DID("读取单个 DID", "ReadDID"),
     SHOW("① 仅两行文字 · 前方右转 / 测试路", "ShowConstantTBT"),
     ETA("② 增加 ETA 16:25 和总距离 5 km", "ShowConstantTBT"),
-    FAR("③ 转向距离 800 / 1000", "ShowConstantTBT"),
-    NEAR("④ 转向距离 200 / 1000", "ShowConstantTBT"),
+    FAR("③ 转向距离 800.5 / 1000.5", "ShowConstantTBT"),
+    NEAR("④ 转向距离 200.5 / 1000.5", "ShowConstantTBT"),
     KEYS("⑤ 增加「测试」软键", "ShowConstantTBT"),
     LIST("⑥ 更新两条转向列表", "UpdateTurnList"),
     ALERT("⑦ 播报测试转向", "AlertManeuver"),
@@ -49,7 +49,7 @@ public enum VehicleProbe {
         if (this == SHOW) return request;
         request.setEta("16:25").setTotalDistance("5 km");
         if (this == ETA) return request;
-        request.setDistanceToManeuver(this == FAR ? 800d : 200d).setDistanceToManeuverScale(1000d);
+        request.setDistanceToManeuver(this == FAR ? 800.5d : 200.5d).setDistanceToManeuverScale(1000.5d);
         if (this == KEYS) {
             SoftButton key = new SoftButton();
             key.setType(SoftButtonType.SBT_TEXT);

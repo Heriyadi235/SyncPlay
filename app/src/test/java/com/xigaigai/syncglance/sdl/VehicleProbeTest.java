@@ -47,8 +47,8 @@ public class VehicleProbeTest {
                 assertNull(msg.getDistanceToManeuver());
                 assertNull(msg.getDistanceToManeuverScale());
             } else {
-                assertEquals(1000d, msg.getDistanceToManeuverScale(), 0);
-                assertEquals(step == VehicleProbe.FAR ? 800d : 200d, msg.getDistanceToManeuver(), 0);
+                assertEquals(1000.5d, msg.getDistanceToManeuverScale(), 0);
+                assertEquals(step == VehicleProbe.FAR ? 800.5d : 200.5d, msg.getDistanceToManeuver(), 0);
             }
             if (step == VehicleProbe.KEYS) {
                 assertEquals(1, msg.getSoftButtons().size());
