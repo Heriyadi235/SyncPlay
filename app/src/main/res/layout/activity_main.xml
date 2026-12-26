@@ -4,7 +4,8 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_horizontal" android:orientation="vertical" android:paddingBottom="22dp">
         <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-            <View android:id="@+id/vehicleSky" android:transitionName="vehicleSky" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/home_sky" />
+            <!-- 空容器首次测量不占高度，复测时随标题区撑满，保留独立背景转场。 -->
+            <FrameLayout android:id="@+id/vehicleSky" android:transitionName="vehicleSky" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/home_sky" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="142dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:gravity="center_vertical" android:paddingLeft="22dp" android:paddingRight="22dp">
 
