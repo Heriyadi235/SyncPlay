@@ -186,12 +186,16 @@ final class VehicleScheduler {
         }
     }
 
+    private long period(String id, Channel c) {
+        long requested = stream.interval(id);
+        return requested > 0 ? requested : c.route.period;
+    }
     private void expire(long now) {
         for (String id : stream.wanted()) {
             FieldState state = stream.field(id);
             FieldSpec spec = Catalog.FIELDS.get(id);
             if (state.quality == Quality.VALID && state.last != null && spec.expiresMs > 0
-                    && !subscribed.contains(id) && now - state.last.elapsedNanos >= spec.expiresMs * MS)
+                    && !subscribed.contains(id) && now - state.last.elapsedNanos >= Math.max(spec.expiresMs,3 * stream.interval(id)) * MS)
                 stream.state(id,state.capability,Quality.STALE,Reason.EXPIRED,now);
         }
     }
@@ -227,16 +231,30 @@ final class VehicleScheduler {
         long earliest = Long.MAX_VALUE;
         for (String id : wanted) {
             Channel c = channels.get(id);
-            if (c == null || c.due > now || c.due >= earliest) continue;
+            if (c == null) continue;
+            boolean once = stream.immediate(id);
             VehicleProfile.Path candidate = choose(id,c);
+            if (candidate == null && once && permissions != PermissionProfile.UNKNOWN) {
+                availability(id,c,now);
+                stream.resolve(id,stream.field(id));
+                continue;
+            }
+            long rate = stream.interval(id);
+            boolean subscribedNow = subscribed.contains(id);
+            boolean refresh = candidate == SUBSCRIBE && subscribedNow && !c.failed.contains(GET)
+                    && c.route.sources.contains(GET) && permitted("GetVehicleData",VehicleSignals.parameter(id));
+            long due = c.due;
+            if (c.probed && c.errors == 0 && rate > 0 && (candidate != SUBSCRIBE || refresh))
+                due = c.lastAttempt + rate * MS;
+            if (once) due = 0;
+            if (due > now || due >= earliest) continue;
             if (candidate == null || (candidate == DID && now < nextDid)) continue;
             if (candidate == SUBSCRIBE && subscribed.contains(id)) {
-                if (!c.probed && !c.failed.contains(GET) &&
-                        c.route.sources.contains(GET) && permitted("GetVehicleData",VehicleSignals.parameter(id))) candidate = GET;
+                if (refresh && (!c.probed || once || rate > 0)) candidate = GET;
                 else continue;
             }
-            if (c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
-            earliest = c.due;
+            if (!once && rate == 0 && c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
+            earliest = due;
             selected = id;
             path = candidate;
         }
@@ -278,6 +296,7 @@ final class VehicleScheduler {
                 if (value == null) continue;
                 if (accept(id,value,now,Source.NOTIFICATION)) {
                     c.probed = true;
+                    c.lastAttempt = now;
                     c.errors = 0;
                 } else invalidNotification(id,c,now);
             } catch (RuntimeException invalid) {
@@ -342,14 +361,14 @@ final class VehicleScheduler {
         if (success && value != null && accept(id,value,now,op.path == DID ? Source.DIAGNOSTIC : Source.QUERY)) {
             c.probed = true;
             c.errors = 0;
-            c.due = choose(id,c) == SUBSCRIBE ? now : op.sent + c.route.period * MS;
+            c.due = choose(id,c) == SUBSCRIBE ? now : op.sent + period(id,c) * MS;
             if (op.path == GET && op.param.equals("tirePressure")) {
                 for (String sibling : stream.wanted()) {
                     if (id.equals(sibling) || !sibling.startsWith("tireStatus.")) continue;
                     Channel other = channels.get(sibling);
                     if (other != null && choose(sibling,other) == GET &&
                             accept(sibling,VehicleSignals.read(response,sibling),now,Source.QUERY))
-                        other.due = c.due;
+                        other.due = op.sent + period(sibling,other) * MS;
                 }
             }
             return;
@@ -369,16 +388,18 @@ final class VehicleScheduler {
             diagnostics.put(id,c.fallback + fallback);
             c.due = now;
         } else {
-            c.due = now + Math.max(c.route.period, Math.min(60000L,2000L << Math.min(5,c.errors++))) * MS;
+            c.due = now + Math.max(period(id,c), Math.min(60000L,2000L << Math.min(5,c.errors++))) * MS;
             if (!denied && op.path == GET) c.failed.remove(GET);
             if (!denied && op.path == DID && c.errors >= 3) {
                 // 未请求转速时也能恢复。冷却后至多每分钟重试一次。
-                c.due = now + Math.max(60000L,c.route.period) * MS;
+                c.due = now + Math.max(60000L,period(id,c)) * MS;
+                stream.resolve(id,new FieldState(Capability.UNVERIFIED,Quality.UNAVAILABLE,reason,null));
                 stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,reason,now);
                 return;
             }
         }
         stream.state(id,denied ? Capability.DENIED : Capability.UNVERIFIED,
                 reason == Reason.INVALID_VALUE ? Quality.INVALID : Quality.UNAVAILABLE,reason,now);
+        if (fallback == null || fallback == op.path) stream.resolve(id,stream.field(id));
     }
 }

@@ -39,9 +39,91 @@ final class VehicleStream implements VehicleDataProvider {
         return client;
     }
 
+    private final Set<Once> reads = new LinkedHashSet<>();
+    private static final class Timer {
+        static final ScheduledThreadPoolExecutor INSTANCE = new ScheduledThreadPoolExecutor(1,r -> {
+            Thread t = new Thread(r,"vehicle-deadline");
+            t.setDaemon(true);
+            return t;
+        });
+        static { INSTANCE.setRemoveOnCancelPolicy(true); }
+    }
+    synchronized boolean immediate(String id) {
+        for (Once read : reads) if (read.remaining.contains(id)) return true;
+        return false;
+    }
+    synchronized long interval(String id) {
+        long best = Long.MAX_VALUE;
+        for (Client c : clients) if (c.demand.ids.contains(id) && c.demand.intervalMs > 0)
+            best = Math.min(best,c.demand.intervalMs);
+        return best == Long.MAX_VALUE ? 0 : best;
+    }
+    synchronized void resolve(String id, FieldState state) {
+        if (reads.isEmpty()) return;
+        for (Once read : new ArrayList<>(reads)) {
+            if (!read.remaining.remove(id)) continue;
+            read.results.put(id,state.quality == Quality.VALID ? state :
+                    new FieldState(state.capability,state.quality,state.reason,null));
+            if (read.remaining.isEmpty()) read.finish();
+        }
+        merge();
+    }
+    @Override public synchronized Request readOnce(Collection<String> ids, long timeoutMs, Executor executor,
+            java.util.function.Consumer<Map<String,FieldState>> callback) {
+        if (ids.isEmpty() || timeoutMs <= 0) throw new IllegalArgumentException("需要字段和正超时");
+        Once read = new Once(new Demand(ids,Mode.LATEST).ids,executor,callback);
+        reads.add(read);
+        read.timer = Timer.INSTANCE.schedule(() -> {
+            synchronized (VehicleStream.this) {
+                if (reads.contains(read)) read.fail(Reason.TIMEOUT);
+            }
+        },timeoutMs,TimeUnit.MILLISECONDS);
+        if (session.connection != Connection.READY) read.fail(session.reason);
+        else {
+            merge();
+            changed.run();
+        }
+        return read;
+    }
+    private final class Once implements Request {
+        final Set<String> remaining;
+        final Map<String,FieldState> results = new LinkedHashMap<>();
+        final Executor executor;
+        final java.util.function.Consumer<Map<String,FieldState>> callback;
+        ScheduledFuture<?> timer;
+        volatile boolean closed;
+        Once(Set<String> ids, Executor executor, java.util.function.Consumer<Map<String,FieldState>> callback) {
+            remaining = new LinkedHashSet<>(ids);
+            this.executor = Objects.requireNonNull(executor);
+            this.callback = Objects.requireNonNull(callback);
+        }
+        void fail(Reason reason) {
+            for (String id : remaining)
+                results.put(id,new FieldState(fields.get(id).capability,Quality.UNAVAILABLE,reason,null));
+            finish();
+            merge();
+        }
+        void finish() {
+            reads.remove(this);
+            timer.cancel(false);
+            CompletableFuture.runAsync(() -> {
+                if (!closed) executor.execute(() -> {
+                    if (!closed) callback.accept(Collections.unmodifiableMap(results));
+                });
+            });
+        }
+        public void close() {
+            synchronized (VehicleStream.this) {
+                closed = true;
+                timer.cancel(false);
+                if (reads.remove(this)) merge();
+            }
+        }
+    }
     private void merge() {
         Set<String> next = new LinkedHashSet<>();
         for (Client client : clients) next.addAll(client.demand.ids);
+        for (Once read : reads) next.addAll(read.remaining);
         gaps.keySet().retainAll(next);
         if (!wanted.equals(next)) {
             wanted = Collections.unmodifiableSet(next);
@@ -50,7 +132,10 @@ final class VehicleStream implements VehicleDataProvider {
     }
 
     synchronized void connect(Session next, long now) {
-        if (!Objects.equals(next.sessionId, session.sessionId)) reset();
+        boolean different = !Objects.equals(next.sessionId,session.sessionId);
+        if (different || next.connection != Connection.READY)
+            for (Once read : new ArrayList<>(reads)) read.fail(different ? Reason.OFFLINE : next.reason);
+        if (different) reset();
         session = next;
         emit(now, Kind.SESSION, null, null);
         if (next.connection != Connection.READY) {
@@ -78,6 +163,7 @@ final class VehicleStream implements VehicleDataProvider {
         if (old.last != null && old.last.elapsedNanos > now) return;
         if ("odometer".equals(id) && old.last != null && (Double) value < (Double) old.last.value) {
             state(id, old.capability, Quality.INVALID, Reason.ODOMETER_ROLLBACK, now);
+            resolve(id,fields.get(id));
             return;
         }
         Gap gap = gaps.remove(id);
@@ -86,6 +172,7 @@ final class VehicleStream implements VehicleDataProvider {
         fields.put(id, new FieldState(Capability.AVAILABLE, Quality.VALID, Reason.OK, sample));
         if (old.capability != Capability.AVAILABLE) emit(now, Kind.CATALOG, id, null);
         emit(now, Kind.SAMPLE, id, null);
+        resolve(id,fields.get(id));
     }
 
     private void emit(long now, Kind kind, String id, Gap gap) {
@@ -98,6 +185,7 @@ final class VehicleStream implements VehicleDataProvider {
         final Listener listener;
         final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "vehicle-listener"));
         final ArrayDeque<Object> queue = new ArrayDeque<>();
+        final Map<String,Long> nextSample = new HashMap<>();
         Demand demand;
         boolean closed, draining;
 
@@ -109,6 +197,7 @@ final class VehicleStream implements VehicleDataProvider {
             synchronized (VehicleStream.this) {
                 if (closed) return;
                 demand = Objects.requireNonNull(replacement);
+                nextSample.clear();
                 enqueue(snapshot());
                 merge();
             }
@@ -126,6 +215,16 @@ final class VehicleStream implements VehicleDataProvider {
 
         // 队列过载时压缩连续样本为显式缺口；极端控制事件风暴用完整快照重新同步。
         void enqueue(Object item) {
+            if (item instanceof Event && demand.intervalMs > 0) {
+                Event e = (Event)item;
+                if (e.kind == Kind.SESSION || e.kind == Kind.GAP) nextSample.clear();
+                if (e.kind == Kind.SAMPLE) {
+                    long due = nextSample.getOrDefault(e.fieldId,0L);
+                    long step = demand.intervalMs * 1000000L;
+                    if (e.elapsedNanos + Math.min(step / 10,50000000L) < due) return;
+                    nextSample.put(e.fieldId,(due > 0 && Math.abs(e.elapsedNanos-due) < step/2 ? due : e.elapsedNanos) + step);
+                }
+            }
             if (demand.mode == Mode.LATEST && item instanceof Event && ((Event)item).kind == Kind.SAMPLE) {
                 // 仅合并同一段尚未投递的样本，不跨会话、快照或状态边界。
                 Iterator<Object> it = queue.descendingIterator();

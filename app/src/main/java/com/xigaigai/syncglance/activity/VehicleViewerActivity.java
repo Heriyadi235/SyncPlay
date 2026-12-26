@@ -48,19 +48,63 @@ public final class VehicleViewerActivity extends AppCompatActivity {
         synchronized Long interval(String id) { return intervals.get(id); }
     }
 
-    private Demand demand() { return new Demand(selected,Mode.ALL_SAMPLES); }
+    private long interval;
+    private Request request;
+    private String result = "";
+    private Demand demand() {
+        return interval == 0 ? new Demand(Collections.emptyList(),Mode.LATEST)
+                : Demand.every(selected,interval,Mode.ALL_SAMPLES);
+    }
+    private void selectionChanged() {
+        if (request != null) request.close();
+        request = null;
+        result = "";
+        lastRead = Collections.emptyMap();
+        if (subscription != null) subscription.update(demand());
+        render();
+    }
+    private void fetch() {
+        if (interval > 0) {
+            VehicleData.instance().reprobe(selected);
+            return;
+        }
+        request = VehicleData.get().readOnce(selected,30000,ui::post,values -> {
+            int valid = 0;
+            for (FieldState value : values.values()) if (value.quality == Quality.VALID) valid++;
+            result = "本次有效 " + valid + " / " + values.size();
+            lastRead = values;
+            request = null;
+            render();
+        });
+        lastRead = Collections.emptyMap();
+        render();
+    }
+    private Map<String,FieldState> lastRead = Collections.emptyMap();
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         setContentView(R.layout.activity_vehicle_viewer);
         status = findViewById(R.id.viewerStatus);
         findViewById(R.id.viewerBack).setOnClickListener(v -> finish());
-        findViewById(R.id.viewerProbe).setOnClickListener(v -> VehicleData.instance().reprobe(selected));
+        Spinner rate = findViewById(R.id.viewerRate);
+        long[] periods = {0,500,1000,2000,5000,10000,30000,60000};
+        rate.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"单次查询","持续 · 500 ms","持续 · 1 秒","持续 · 2 秒","持续 · 5 秒",
+                        "持续 · 10 秒","持续 · 30 秒","持续 · 60 秒"}));
+        rate.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, android.view.View v, int index, long id) {
+                if (interval != periods[index]) {
+                    interval = periods[index];
+                    selectionChanged();
+                }
+            }
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        findViewById(R.id.viewerProbe).setOnClickListener(v -> fetch());
         findViewById(R.id.viewerClear).setOnClickListener(v -> {
             selected.clear();
             for (CheckBox check : checks.values()) check.setChecked(false);
-            if (subscription != null) subscription.update(demand());
-            render();
+            selectionChanged();
         });
         if (saved != null && saved.getStringArrayList("ids") != null)
             selected.addAll(saved.getStringArrayList("ids"));
@@ -92,8 +136,7 @@ public final class VehicleViewerActivity extends AppCompatActivity {
             check.setOnCheckedChangeListener((button,on) -> {
                 if (stats != null) stats.clear(field.id);
                 if (!(on ? selected.add(field.id) : selected.remove(field.id))) return;
-                if (subscription != null) subscription.update(demand());
-                render();
+                selectionChanged();
             });
         }
     }
@@ -110,6 +153,8 @@ public final class VehicleViewerActivity extends AppCompatActivity {
     }
     @Override protected void onStop() {
         ui.removeCallbacks(refresh);
+        if (request != null) request.close();
+        request = null;
         subscription.close();
         subscription = null;
         super.onStop();
@@ -126,11 +171,15 @@ public final class VehicleViewerActivity extends AppCompatActivity {
         boolean ready = s.session.connection == Connection.READY;
         status.setText(data.profileName() + "  ·  " + s.session.hmi + "  ·  " + data.power().label + "  ·  已选 " + selected.size()
                 + (ready ? "" : "\n等待车机进入 SyncPlay 主画面"));
-        findViewById(R.id.viewerProbe).setEnabled(ready && !selected.isEmpty());
+        Button button = findViewById(R.id.viewerProbe);
+        button.setText(interval > 0 ? "重新探测已选" : request != null ? "正在查询…" : "查询一次");
+        button.setEnabled(ready && !selected.isEmpty() && request == null);
+        if (!result.isEmpty()) status.append("\n" + result);
         findViewById(R.id.viewerClear).setEnabled(!selected.isEmpty());
         long now = SystemClock.elapsedRealtimeNanos();
         for (FieldSpec f : s.catalog.values()) {
             FieldState state = s.fields.get(f.id);
+            if (interval == 0 && lastRead.containsKey(f.id)) state = lastRead.get(f.id);
             String route = data.routes(f.id);
             String text = route == null ? "无已授权路径" : "候选  " + route;
             text += "  ·  " + state.capability + " / " + state.reason;
@@ -139,7 +188,7 @@ public final class VehicleViewerActivity extends AppCompatActivity {
                 String value = f.sensitive ? "车辆标识 " + sample.value.toString().substring(0,8)
                         : sample.value instanceof Double ? String.format(Locale.ROOT,"%.2f %s",sample.value,f.unit)
                         : sample.value.toString();
-                Long interval = stats.interval(f.id);
+                Long interval = stats == null ? null : stats.interval(f.id);
                 text += "\n" + value + "  ·  " + state.quality + "  ·  " + sample.source
                         + "\n" + Math.max(0,(now-sample.elapsedNanos)/1000000000L) + " 秒前"
                         + (interval == null ? "" : "  ·  间隔 " + interval + " ms");

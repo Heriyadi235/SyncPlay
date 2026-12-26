@@ -5,6 +5,10 @@ import java.util.*;
 /** 订阅与快照按同一水位衔接。时间均为手机接收时的 elapsedRealtimeNanos。 */
 public interface VehicleDataProvider {
     Snapshot snapshot();
+    /** 每项最多一个新值，失败时 last 为 null。结果在指定执行器上一次交付。 */
+    Request readOnce(Collection<String> ids, long timeoutMs, java.util.concurrent.Executor executor,
+                     java.util.function.Consumer<Map<String,FieldState>> callback);
+    interface Request extends AutoCloseable { @Override void close(); }
     Subscription subscribe(Demand demand, Listener listener);
 
     interface Listener {
@@ -28,7 +32,15 @@ public interface VehicleDataProvider {
     final class Demand {
         public final Set<String> ids;
         public final Mode mode;
-        public Demand(Collection<String> ids, Mode mode) {
+        public final long intervalMs;
+        /** 保留原有事件驱动模式。显式周期请使用 every。 */
+        public Demand(Collection<String> ids, Mode mode) { this(ids,mode,0); }
+        public static Demand every(Collection<String> ids, long intervalMs, Mode mode) {
+            if (intervalMs < 100 || intervalMs > 86400000L) throw new IllegalArgumentException("周期须为 100～86400000 ms");
+            return new Demand(ids,mode,intervalMs);
+        }
+        private Demand(Collection<String> ids, Mode mode, long intervalMs) {
+            this.intervalMs = intervalMs;
             if (!Catalog.FIELDS.keySet().containsAll(ids)) throw new IllegalArgumentException("未知车辆字段");
             this.ids = Collections.unmodifiableSet(new LinkedHashSet<>(ids));
             this.mode = Objects.requireNonNull(mode);

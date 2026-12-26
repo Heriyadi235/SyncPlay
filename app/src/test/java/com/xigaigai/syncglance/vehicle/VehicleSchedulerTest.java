@@ -159,6 +159,45 @@ public class VehicleSchedulerTest {
         assertEquals(PowerState.UNKNOWN,PowerState.UNKNOWN.observe("rpm",0d));
         assertEquals(PowerState.ENGINE_STOPPED,engine.power.observe("rpm",0d));
     }
+    @Test public void onceWaitsForNewDataAndReleasesFieldsIndividually() throws Exception {
+        java.util.concurrent.BlockingQueue<Map<String,FieldState>> results = new java.util.concurrent.LinkedBlockingQueue<>();
+        List<String> ids = Arrays.asList("rpm","odometer","prndl");
+        stream.readOnce(ids,5000,Runnable::run,results::add);
+        VehicleScheduler.Op first = engine.next(MS);
+        engine.finish(first,ok(new GetVehicleDataResponse().setRpm(0)),2*MS);
+        assertFalse(stream.wanted().contains("rpm"));
+        VehicleScheduler.Op second = engine.next(3*MS);
+        engine.finish(second,ok(new GetVehicleDataResponse().setOdometer(45)),4*MS);
+        assertNull(engine.next(5*MS));
+        Map<String,FieldState> values = results.poll(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(0d,values.get("rpm").last.value);
+        assertEquals(Reason.NO_ROUTE,values.get("prndl").reason);
+        assertTrue(stream.wanted().isEmpty());
+        stream.readOnce(Collections.singleton("odometer"),5000,Runnable::run,results::add);
+        assertTrue(results.isEmpty());
+        engine.finish(engine.next(6*MS),null,7*MS);
+        assertNull(results.poll(1,java.util.concurrent.TimeUnit.SECONDS).get("odometer").last);
+        assertTrue(stream.wanted().isEmpty());
+    }
+    @Test public void fastestDemandWinsAndSlowClientRemains() {
+        List<String> ids = Collections.singletonList("odometer");
+        view.update(Demand.every(ids,3000,Mode.LATEST));
+        Subscription fast = stream.subscribe(Demand.every(ids,500,Mode.ALL_SAMPLES),new Sink());
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse().setOdometer(45)),10*MS);
+        assertNull(engine.next(500*MS));
+        engine.finish(engine.next(501*MS),ok(new GetVehicleDataResponse().setOdometer(45)),520*MS);
+        fast.close();
+        assertNull(engine.next(1001*MS));
+        assertNotNull(engine.next(3501*MS));
+    }
+    @Test public void onceTimeoutAndCancellation() throws Exception {
+        java.util.concurrent.BlockingQueue<Map<String,FieldState>> results = new java.util.concurrent.LinkedBlockingQueue<>();
+        List<String> ids = Collections.singletonList("rpm");
+        stream.readOnce(ids,10,Runnable::run,results::add);
+        assertEquals(Reason.TIMEOUT,results.poll(2,java.util.concurrent.TimeUnit.SECONDS).get("rpm").reason);
+        stream.readOnce(ids,5000,Runnable::run,results::add).close();
+        assertTrue(stream.wanted().isEmpty());
+    }
     @Test public void slowReplyDoesNotAccumulateOrPollAfterRelease() {
         view.update(demand("coolantTemperature","gear"));
         VehicleScheduler.Op op = engine.next(MS);
