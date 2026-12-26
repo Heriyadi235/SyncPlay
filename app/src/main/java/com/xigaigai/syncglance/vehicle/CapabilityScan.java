@@ -23,6 +23,22 @@ final class CapabilityScan {
     final JsonObject report = new JsonObject();
     final JsonArray rows = new JsonArray();
     final StringBuilder lines = new StringBuilder();
+    private DidBenchmark benchmark;
+    void benchmark(DidBenchmark batch) {
+        benchmark = batch;
+        keys.clear();
+        for (List<String> group : batch.plan) keys.add(groupLabel(group));
+        report.addProperty("rounds",batch.rounds);
+        report.addProperty("minIntervalMs",profile.didInterval);
+    }
+    private static String groupLabel(List<String> ids) {
+        StringBuilder text = new StringBuilder();
+        for (String id : ids) {
+            if (text.length() > 0) text.append(" + ");
+            text.append(id);
+        }
+        return text.toString();
+    }
     private RPCRequest pending;
     private long sent, due, waitUntil;
     private String key;
@@ -69,6 +85,7 @@ final class CapabilityScan {
             if (item.has("accepted")) accepted++;
             if (item.has("notification")) notifications++;
         }
+        if (benchmark != null) report.add("batchStatistics",benchmark.summary());
         report.addProperty("attempts",attempts);
         report.addProperty("validValues",valid);
         report.addProperty("acceptedSubscriptions",accepted);
@@ -79,6 +96,7 @@ final class CapabilityScan {
     String status() {
         return (done ? cancelled ? "已中止" : "已完成" : cancelled ? "正在结束" : "探测中")
                 + "  " + rows.size() + " / " + keys.size() + (row == null ? "" : "  " + key)
+                + (benchmark == null ? "" : benchmark.display())
                 + (keys.isEmpty() ? "\n该车型没有 DID 配置" : "\n" + lines);
     }
     void abort() {
@@ -115,12 +133,19 @@ final class CapabilityScan {
             key = keys.get(rows.size());
             row = new JsonObject();
             row.addProperty("parameter",key);
-            boolean did = mode == VehicleData.ScanMode.DID;
+            boolean did = mode == VehicleData.ScanMode.DID || benchmark != null;
             boolean sub = mode == VehicleData.ScanMode.SUBSCRIBE;
             String rpc = did ? "ReadDID" : sub ? "SubscribeVehicleData" : "GetVehicleData";
             PermissionProfile.Decision decision = grants.check(rpc,"FULL",did ? new String[0] : new String[]{key});
             row.addProperty("permission",decision.name());
             if (decision != PermissionProfile.Decision.ALLOWED) { record(decision.name()); continue; }
+            if (benchmark != null) {
+                boolean denied = false;
+                for (String id : benchmark.plan.get(rows.size()))
+                    if (scheduler.userDenied(VehicleSignals.parameter(id))) denied = true;
+                if (denied) { record("USER_DISALLOWED"); continue; }
+                return send(benchmark.request(rows.size(),row),now);
+            }
             if (did) {
                 String param = VehicleSignals.parameter(key);
                 if (param != null && scheduler.userDenied(param)) { record("USER_DISALLOWED"); continue; }
@@ -148,7 +173,7 @@ final class CapabilityScan {
         pending = request;
         if (!(request instanceof UnsubscribeVehicleData)) row.addProperty("sentUtcMs",System.currentTimeMillis());
         if (!(request instanceof ReadDID)) request.setParameters(key,true);
-        due = now + (mode == VehicleData.ScanMode.DID ? profile.didInterval : 250) * MS;
+        due = now + (request instanceof ReadDID ? profile.didInterval : 250) * MS;
         capture(row,request instanceof UnsubscribeVehicleData ? "unsubscribeRequest" : "request",request);
         return request;
     }
@@ -208,6 +233,11 @@ final class CapabilityScan {
                     cleanup = true;
                     waitUntil = now + (accepted ? 3000 : 0) * MS;
                 } else record(fieldCode);
+                return;
+            }
+            if (benchmark != null) {
+                record(benchmark.result(rows.size(),(ReadDIDResponse)reply,row,sent,now));
+                if ("DISALLOWED".equals(code) || "USER_DISALLOWED".equals(code)) cancelled = true;
                 return;
             }
             if (!ok) { record(code); return; }

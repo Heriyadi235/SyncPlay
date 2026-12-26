@@ -55,6 +55,44 @@ public class CapabilityScanTest {
         assertNull(s.next(700*MS,grants,scheduler));
         assertTrue(s.done);
     }
+    @Test public void batchRunsSingleControlsThenMatchesUnorderedResults() throws Exception {
+        VehicleProfile focus = VehicleProfileTest.read("ford-focus-c346a",profile);
+        DidBenchmark batch = new DidBenchmark(focus,Arrays.asList("coolantTemperature","engineLoad"),1);
+        CapabilityScan scan = new CapabilityScan(VehicleData.ScanMode.BATCH,focus,PowerState.ENGINE_RUNNING,PowerState.UNKNOWN);
+        scan.benchmark(batch);
+        grants = new PermissionProfile(Collections.singletonMap("ReadDID",
+                new PermissionProfile.Rule(Collections.singleton("FULL"),null,null,null)));
+        int[] addresses = {0x038F,0xF404};
+        for (int i=0;i<2;i++) {
+            ReadDID req = (ReadDID)scan.next(i*500*MS,grants,scheduler);
+            assertEquals(Collections.singletonList(addresses[i]),req.getDidLocation());
+            scan.finish(req,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                    VehicleProfileTest.did(addresses[i],i==0?"124B":"80")))),(i*500+100)*MS);
+        }
+        assertNull(scan.next(999*MS,grants,scheduler));
+        ReadDID req = (ReadDID)scan.next(1000*MS,grants,scheduler);
+        assertEquals(Arrays.asList(0x038F,0xF404),req.getDidLocation());
+        scan.finish(req,ok(new ReadDIDResponse().setDidResult(Arrays.asList(
+                VehicleProfileTest.did(0xF404,"80"),VehicleProfileTest.did(0x038F,"124B")))),1300*MS);
+        assertNull(scan.next(1500*MS,grants,scheduler));
+        assertTrue(scan.done);
+        assertEquals(2,batch.summary().getAsJsonObject("2").get("validItems").getAsInt());
+        assertEquals(300,batch.summary().getAsJsonObject("2").get("p95Ms").getAsInt());
+        assertTrue(scan.export(PowerState.UNKNOWN).contains("batchStatistics"));
+    }
+    @Test public void partialAndDuplicateAreNotComplete() throws Exception {
+        VehicleProfile focus = VehicleProfileTest.read("ford-focus-c346a",profile);
+        DidBenchmark b = new DidBenchmark(focus,Arrays.asList("tirePressure.fl","tirePressure.fr"),1);
+        DIDResult left = VehicleProfileTest.did(0x2813,"0291");
+        assertTrue(b.result(2,ok(new ReadDIDResponse().setDidResult(Arrays.asList(left,left))),
+                new com.google.gson.JsonObject(),0,MS).endsWith("0/2"));
+        assertTrue(b.result(2,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(left))),
+                new com.google.gson.JsonObject(),0,MS).endsWith("1/2"));
+    }
+    @Test(expected=IllegalArgumentException.class) public void rejectsMixedEcu() throws Exception {
+        new DidBenchmark(VehicleProfileTest.read("ford-focus-c346a",profile),
+                Arrays.asList("coolantTemperature","tirePressure.fr"),1);
+    }
     @Test public void noDidOnUnknownModel() {
         CapabilityScan s = scan(VehicleData.ScanMode.DID);
         assertNull(s.next(0,grants,scheduler));

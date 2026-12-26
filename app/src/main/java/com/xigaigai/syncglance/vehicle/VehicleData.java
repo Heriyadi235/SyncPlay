@@ -41,7 +41,7 @@ public final class VehicleData {
     private Link link;
     private ScheduledFuture<?> timer;
     private String salt;
-    public enum ScanMode { GET, SUBSCRIBE, DID }
+    public enum ScanMode { GET, SUBSCRIBE, DID, BATCH }
     private CapabilityScan scan;
     private String make, model, year;
     private volatile String lastReport;
@@ -50,7 +50,21 @@ public final class VehicleData {
     private volatile boolean scanning;
     public boolean scanning() { return scanning; }
     public String scanText() { return scanText; }
+    public Map<String,String> didOptions() {
+        Map<String,String> options = new LinkedHashMap<>();
+        VehicleProfile current = profile;
+        if (current != null) for (FieldSpec spec : stream.snapshot().catalog.values()) {
+            VehicleProfile.Route route = current.routes.get(spec.id);
+            if (route != null && route.did != null) options.put(spec.id,String.format(Locale.ROOT,
+                    "%03X / %04X  %s",route.did.ecu,route.did.did,spec.name));
+        }
+        return options;
+    }
     public void startScan(ScanMode mode, PowerState manual) {
+        startScan(mode,manual,Collections.emptyList(),1);
+    }
+    public void startScan(ScanMode mode, PowerState manual, Collection<String> ids, int rounds) {
+        List<String> selection = new ArrayList<>(ids);
         worker.execute(() -> {
             if (scanning) return;
             if (owner == null || owner.state() != RegistrationSession.State.FULL ||
@@ -59,6 +73,10 @@ public final class VehicleData {
                 return;
             }
             scan = new CapabilityScan(mode,profile,manual,power());
+            if (mode == ScanMode.BATCH) {
+                try { scan.benchmark(new DidBenchmark(profile,selection,rounds)); }
+                catch (IllegalArgumentException e) { scanText = e.getMessage(); return; }
+            }
             scan.report.addProperty("make",make);
             scan.report.addProperty("model",model);
             scan.report.addProperty("modelYear",year);

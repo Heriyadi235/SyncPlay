@@ -18,6 +18,8 @@
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
         <Button android:id="@+id/scanDid" style="@style/PillButton" android:text="验证车型已配置的 DID"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+        <Button android:id="@+id/scanBatch" style="@style/PillButton" android:text="批量 DID 性能对照"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
         <Button android:id="@+id/scanCancel" style="@style/PillButton" android:text="停止探测"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
         <Button android:id="@+id/scanReport" style="@style/PillButton" android:text="预览并分享本次报告"
