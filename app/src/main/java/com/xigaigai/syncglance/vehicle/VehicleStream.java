@@ -3,7 +3,7 @@ package com.xigaigai.syncglance.vehicle;
 import com.xigaigai.syncglance.vehicle.api.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.Consumer;
+
 import java.util.function.LongSupplier;
 
 /** 采集端串行写入，订阅端各自消费。锁内只更新状态和投递不可变对象。 */
@@ -126,6 +126,18 @@ final class VehicleStream implements VehicleDataProvider {
 
         // 队列过载时压缩连续样本为显式缺口；极端控制事件风暴用完整快照重新同步。
         void enqueue(Object item) {
+            if (demand.mode == Mode.LATEST && item instanceof Event && ((Event)item).kind == Kind.SAMPLE) {
+                // 仅合并同一段尚未投递的样本，不跨会话、快照或状态边界。
+                Iterator<Object> it = queue.descendingIterator();
+                while (it.hasNext()) {
+                    Object old = it.next();
+                    if (!(old instanceof Event) || ((Event)old).kind != Kind.SAMPLE) break;
+                    if (((Event)item).fieldId.equals(((Event)old).fieldId)) {
+                        it.remove();
+                        break;
+                    }
+                }
+            }
             if (queue.size() >= 128) {
                 Snapshot initial = queue.peekFirst() instanceof Snapshot ? (Snapshot) queue.removeFirst() : null;
                 Set<String> lost = new LinkedHashSet<>();

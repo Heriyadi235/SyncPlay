@@ -165,6 +165,7 @@ public class SettingsActivity extends AppCompatActivity {
 
         // ==================== 调试工具 ====================
 
+        findViewById(R.id.btnVehicleViewer).setOnClickListener(v -> startActivity(new Intent(this, VehicleViewerActivity.class)));
         findViewById(R.id.btnVehicleProbe).setOnClickListener(v -> startActivity(new Intent(this, VehicleProbeActivity.class)));
         findViewById(R.id.btnNavMode).setOnClickListener(v -> toggleNavMode());
 

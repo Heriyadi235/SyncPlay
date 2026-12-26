@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:fitsSystemWindows="true" android:background="@color/settings_bg" android:paddingHorizontal="16dp">
+    <TextView android:id="@+id/viewerBack" android:layout_width="match_parent" android:layout_height="52dp"
+        android:gravity="center_vertical" android:text="‹  设置     车辆数据查看器" android:textColor="@color/text_primary"
+        android:textStyle="bold" android:textSize="19sp" android:background="?android:attr/selectableItemBackground"/>
+    <TextView android:id="@+id/viewerStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:lineSpacingExtra="2dp" android:textColor="@color/accent" android:textSize="14sp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
+        android:paddingVertical="8dp">
+        <Button android:id="@+id/viewerProbe" style="@style/PillButton" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="wrap_content" android:text="重新探测已选" android:layout_marginEnd="8dp"/>
+        <Button android:id="@+id/viewerClear" style="@style/PillButton" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="wrap_content" android:text="全部取消"/>
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:clipToPadding="false" android:paddingBottom="24dp">
+        <LinearLayout android:id="@+id/viewerFields" android:orientation="vertical" android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp"
+                android:textColor="@color/text_secondary" android:lineSpacingExtra="3dp"
+                android:text="停车后勾选采集，离开页面自动释放。遥测目标 500 ms，多项诊断共享带宽。间隔按实际接收计算，订阅值不变时可能没有新通知。诊断换算待实车核对。"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

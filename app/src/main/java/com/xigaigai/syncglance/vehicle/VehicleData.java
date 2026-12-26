@@ -34,6 +34,7 @@ public final class VehicleData {
     private final VehicleScheduler scheduler = new VehicleScheduler(stream,this::vehicleKey);
     private List<VehicleProfile> profiles = Collections.emptyList();
     private volatile VehicleProfile profile;
+    private volatile Map<String,String> routes = Collections.emptyMap();
     private volatile Map<String,String> debug = Collections.emptyMap();
     private RegistrationSession owner;
     private PermissionProfile permissions = PermissionProfile.UNKNOWN;
@@ -72,6 +73,7 @@ public final class VehicleData {
             stream.connect(new Session(UUID.randomUUID().toString(),null,"CONNECTING",Connection.CONNECTING,
                     Reason.WAITING,now,utc),now);
             scheduler.configure(profile,permissions,true,now);
+            routes = Collections.emptyMap();
             debug = Collections.emptyMap();
         });
     }
@@ -116,6 +118,7 @@ public final class VehicleData {
             owner = null;
             link = null;
             debug = Collections.emptyMap();
+            routes = Collections.emptyMap();
             profile = null;
             if (timer != null) timer.cancel(false);
         });
@@ -135,10 +138,20 @@ public final class VehicleData {
         return p == null ? "未匹配" : p.name;
     }
     public String diagnostic(String id) { return debug.get(id); }
-    public void reprobe() { worker.execute(this::reset); }
+    public String routes(String id) { return routes.get(id); }
+    public void reprobe(Set<String> ids) {
+        Set<String> selection = new HashSet<>(ids);
+        worker.execute(() -> {
+            if (owner == null) return;
+            scheduler.reprobe(selection,SystemClock.elapsedRealtimeNanos());
+            debug = scheduler.diagnostics();
+            tick();
+        });
+    }
     private void reset() {
         if (owner == null) return;
         scheduler.configure(profile,permissions,false,SystemClock.elapsedRealtimeNanos());
+        routes = scheduler.routes();
         debug = Collections.emptyMap();
         tick();
     }
@@ -157,7 +170,9 @@ public final class VehicleData {
         try {
             if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
             long now = SystemClock.elapsedRealtimeNanos();
+            boolean timeout = scheduler.timedOut(now);
             VehicleScheduler.Op op = scheduler.next(now);
+            if (timeout) debug = scheduler.diagnostics();
             if (op == null) return;
             Log2.i("Vehicle",profile.name + " " + op.id + " " + op.path);
             link.send(current,permissions,op.request,reply -> {

@@ -75,6 +75,29 @@ public class VehicleSchedulerTest {
                 VehicleProfileTest.did(0xF40C,"1000")))),650*MS);
         assertEquals(1024d,stream.field("rpm").last.value);
     }
+    @Test public void silentSubscriptionWithoutQueryReleasesBeforeDid() {
+        grants.remove("GetVehicleData");
+        engine.configure(focus,new PermissionProfile(grants),false,0);
+        view.update(demand("rpm"));
+        VehicleScheduler.Op sub = engine.next(MS);
+        assertTrue(sub.request instanceof SubscribeVehicleData);
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(sub,ok(new SubscribeVehicleDataResponse().setRpm(accepted)),2*MS);
+        assertNull(engine.next(3001*MS));
+        VehicleScheduler.Op release = engine.next(3002*MS);
+        assertTrue(release.request instanceof UnsubscribeVehicleData);
+        engine.finish(release,ok(new UnsubscribeVehicleDataResponse().setRpm(accepted)),3003*MS);
+        assertTrue(engine.next(3004*MS).request instanceof ReadDID);
+    }
+
+    @Test public void reprobeRestoresNativePriority() {
+        view.update(demand("rpm"));
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse()),2*MS);
+        assertTrue(engine.diagnostics().get("rpm").contains("DID"));
+        engine.reprobe(Collections.singleton("rpm"),3*MS);
+        assertTrue(engine.next(4*MS).request instanceof GetVehicleData);
+    }
+
     @Test public void permissionChangeAndLateResponse() {
         view.update(demand("speed"));
         engine.configure(focus,PermissionProfile.UNKNOWN,false,0);

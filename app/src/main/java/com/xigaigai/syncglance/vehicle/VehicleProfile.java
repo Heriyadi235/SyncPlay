@@ -18,7 +18,7 @@ final class VehicleProfile {
             List<Path> paths = new ArrayList<>();
             for (JsonElement value : row.getAsJsonArray("sources")) {
                 Path p = Path.valueOf(value.getAsString().toUpperCase(Locale.ROOT));
-                if (paths.contains(p) || p == Path.UNSUBSCRIBE ||
+                if (paths.contains(p) || paths.contains(Path.DID) || p == Path.UNSUBSCRIBE ||
                         (p != Path.DID && VehicleSignals.parameter(id) == null) ||
                         (p == Path.SUBSCRIBE && !paths.isEmpty()) ||
                         (id.equals("vin") && p != Path.GET))

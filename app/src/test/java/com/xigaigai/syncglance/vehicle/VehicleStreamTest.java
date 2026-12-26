@@ -16,6 +16,20 @@ public class VehicleStreamTest {
         public void onBatch(EventBatch b) { events.addAll(b.events); }
     }
 
+    @Test public void latestCoalescesPendingSamples() throws Exception {
+        VehicleStream s = new VehicleStream(System::nanoTime, () -> {});
+        s.connect(ready("A"),0);
+        Sink sink = new Sink();
+        try (Subscription view = s.subscribe(new Demand(Collections.singleton("speed"),Mode.LATEST),sink)) {
+            synchronized (s) {
+                s.sample("speed",1d,10,Source.QUERY);
+                s.sample("speed",2d,20,Source.QUERY);
+            }
+            assertEquals(Kind.CATALOG,sink.events.poll(2,TimeUnit.SECONDS).kind);
+            assertEquals(2d,sink.events.poll(2,TimeUnit.SECONDS).state.last.value);
+        }
+    }
+
     @Test public void reportReplay() throws Exception {
         VehicleStream s = new VehicleStream(System::nanoTime, () -> {});
         Sink recorder = new Sink();

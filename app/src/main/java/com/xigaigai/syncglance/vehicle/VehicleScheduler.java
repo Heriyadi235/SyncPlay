@@ -63,7 +63,6 @@ final class VehicleScheduler {
             nextDid = 0;
             subscribed.clear();
             unsubscribeAfter.clear();
-            diagnostics.clear();
         }
         diagnostics.clear();
         profile = next;
@@ -75,6 +74,36 @@ final class VehicleScheduler {
             channels.put(id,c);
             availability(id,c,now);
         }
+    }
+
+    void reprobe(Set<String> ids, long now) {
+        for (String id : ids) {
+            if (!stream.wanted().contains(id) || !channels.containsKey(id)) continue;
+            Channel c = new Channel(channels.get(id).route);
+            channels.put(id,c);
+            diagnostics.remove(id);
+            availability(id,c,now);
+        }
+    }
+
+    boolean timedOut(long now) { return pending != null && now - pending.sent >= 5000 * MS; }
+
+    Map<String,String> routes() {
+        Map<String,String> result = new HashMap<>();
+        for (Map.Entry<String,Channel> entry : channels.entrySet()) {
+            String id = entry.getKey(), param = VehicleSignals.parameter(id);
+            Channel c = entry.getValue();
+            if (c.route == null || userDenied(param) || c.denied) continue;
+            List<String> options = new ArrayList<>();
+            for (VehicleProfile.Path path : c.route.sources) {
+                if (path == SUBSCRIBE && canSubscribe(param)) options.add("订阅");
+                if (path == GET && permitted("GetVehicleData",param)) options.add("查询");
+                if (path == DID && permissions.permits("ReadDID",false))
+                    options.add(String.format(Locale.ROOT,"DID %03X/%04X",c.route.did.ecu,c.route.did.did));
+            }
+            if (!options.isEmpty()) result.put(id,options.toString().replace("[","").replace("]",""));
+        }
+        return result;
     }
 
     private boolean permitted(String rpc, String param) {
@@ -147,13 +176,24 @@ final class VehicleScheduler {
     Op next(long now) {
         if (stream.session().connection == Connection.READY) expire(now);
         if (pending != null) {
-            if (now - pending.sent < 5000 * MS) return null;
+            if (!timedOut(now)) return null;
             finish(pending,null,now);
         }
         if (stream.session().connection != Connection.READY || profile == null) return null;
         Set<String> wanted = stream.wanted();
         for (String id : subscribed) {
             Channel c = channels.get(id);
+            if (wanted.contains(id) && !c.probed && choose(id,c) == SUBSCRIBE
+                    && (c.failed.contains(GET) || !c.route.sources.contains(GET)
+                        || !permitted("GetVehicleData",VehicleSignals.parameter(id)))) {
+                if (c.due == 0) c.due = now + 3000 * MS;
+                if (now >= c.due && c.route.did != null && permissions.permits("ReadDID",false)) {
+                    c.failed.add(SUBSCRIBE);
+                    c.fallback = "SUBSCRIBE TIMEOUT → ";
+                    diagnostics.put(id,c.fallback + DID);
+                    stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.TIMEOUT,now);
+                }
+            }
             if ((!wanted.contains(id) || choose(id,c) != SUBSCRIBE)
                     && permitted("UnsubscribeVehicleData",VehicleSignals.parameter(id))
                     && now >= unsubscribeAfter.getOrDefault(id,0L))
@@ -168,11 +208,11 @@ final class VehicleScheduler {
             VehicleProfile.Path candidate = choose(id,c);
             if (candidate == null || (candidate == DID && now < nextDid)) continue;
             if (candidate == SUBSCRIBE && subscribed.contains(id)) {
-                if (!c.probed && stream.field(id).quality != Quality.VALID &&
+                if (!c.probed && !c.failed.contains(GET) &&
                         c.route.sources.contains(GET) && permitted("GetVehicleData",VehicleSignals.parameter(id))) candidate = GET;
                 else continue;
             }
-            if (c.route.period == 0 && stream.field(id).last != null) continue;
+            if (c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
             earliest = c.due;
             selected = id;
             path = candidate;
@@ -215,11 +255,17 @@ final class VehicleScheduler {
                 if (accept(id,value,now,Source.NOTIFICATION)) {
                     c.probed = true;
                     c.errors = 0;
-                } else stream.state(id,stream.field(id).capability,Quality.INVALID,Reason.INVALID_VALUE,now);
+                } else invalidNotification(id,c,now);
             } catch (RuntimeException invalid) {
-                stream.state(id,stream.field(id).capability,Quality.INVALID,Reason.INVALID_VALUE,now);
+                invalidNotification(id,c,now);
             }
         }
+    }
+
+    private void invalidNotification(String id, Channel c, long now) {
+        stream.state(id,stream.field(id).capability,Quality.INVALID,Reason.INVALID_VALUE,now);
+        c.probed = false;
+        c.due = now;
     }
 
     void finish(Op op, RPCResponse response, long now) {
