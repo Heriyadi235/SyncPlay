@@ -39,7 +39,6 @@ import com.xigaigai.syncglance.util.Log2;
 import com.xigaigai.syncglance.sdl.SessionTrace;
 import com.xigaigai.syncglance.sdl.RegistrationSession;
 import com.xigaigai.syncglance.sdl.PermissionProfile;
-import com.xigaigai.syncglance.sdl.VehicleProbe;
 import com.xigaigai.syncglance.vehicle.VehicleData;
 import com.xigaigai.syncglance.sdl.SdlProfiles;
 import android.os.SystemClock;
@@ -656,7 +655,6 @@ public class SdlService extends Service {
             proxyStartedAt = android.os.SystemClock.elapsedRealtime();   // 诊断用，见 handleConnectionClosed
 
             RegistrationSession session = new RegistrationSession(gen, proxyStartedAt);
-            lastTbtState = lastTbtButton = null;
             registration = session;
             vehicles.begin(session, this::sendVehicle);
             latestTrace = session.trace;
@@ -815,29 +813,6 @@ public class SdlService extends Service {
                 ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
     }
 
-    private volatile String lastTbtState, lastTbtButton;
-
-    public String tbtFeedback() {
-        String state = lastTbtState, key = lastTbtButton;
-        return "本次连接 · 最近通知\nOnTBTClientState  " + (state == null ? "未收到" : state)
-                + "\n测试软键  " + (key == null ? "未收到按键" : key);
-    }
-
-    private static String eventTime() {
-        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date());
-    }
-    public Object probeSessionKey() {
-        RegistrationSession owner = registration;
-        return owner != null && owner.live() ? owner : null;
-    }
-
-    public String probeBlock(VehicleProbe probe) {
-        if (!lifecycle.canSendRpc() || registration == null || registration.state() != RegistrationSession.State.FULL)
-            return "请在车机打开 SyncPlay 进入 FULL";
-        if (testing()) return "其他测试运行中";
-        return probe.allowed(currentPermissions()) ? null : "未获授权";
-    }
-
     private void sendVehicle(RegistrationSession owner, PermissionProfile grants, RPCRequest request,
                              java.util.function.Consumer<RPCResponse> result) {
         SdlConnection connection;
@@ -851,35 +826,6 @@ public class SdlService extends Service {
             }
         }
         transmit(owner,connection,request,null,result,false);
-    }
-    public void runProbe(VehicleProbe probe, String ecu, String did, java.util.function.Consumer<String> callback) {
-        RPCRequest request = probe.request(ecu, did);
-        RegistrationSession owner;
-        SdlConnection connection;
-        synchronized (this) {
-            String reason = probeBlock(probe);
-            owner = registration;
-            connection = sdlManager;
-            if (reason != null || owner == null || !owner.live() || connection == null) {
-                callback.accept(reason == null ? "连接已断开" : reason);
-                return;
-            }
-        }
-        String target = probe == VehicleProbe.DID ? "ReadDID ECU=0x" + ecu + " DID=0x" + did
-                : probe.field != null ? "GetVehicleData " + probe.field : null;
-        long started = SystemClock.elapsedRealtime();
-        Log2.i(TAG, target == null ? "TBT 测试 " + probe.name() + " " + probe.rpc : "车辆测试 " + target);
-        transmit(owner, connection, request, null, response -> {
-            String result;
-            if (target != null) {
-                Log2.i(TAG, target + " #" + request.getCorrelationID() + " "
-                        + (SystemClock.elapsedRealtime() - started) + " ms "
-                        + (response == null ? "无响应" : response.getResultCode()));
-            }
-            try { result = probe.describe(response); }
-            catch (RuntimeException invalid) { result = "响应格式异常"; }
-            callback.accept(result);
-        }, true);
     }
     private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
                           java.util.function.Consumer<RPCResponse> result, boolean test) {
@@ -1476,26 +1422,7 @@ public class SdlService extends Service {
         events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
         events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
         events.on(FunctionID.ON_VEHICLE_DATA, n -> vehicles.notification(session,(OnVehicleData)n));
-        events.on(FunctionID.ON_TBT_CLIENT_STATE, n -> {
-            synchronized (this) {
-                if (registration != session || !session.live()) return;
-                lastTbtState = ((OnTBTClientState) n).getState() + " · " + eventTime();
-                Log2.i(TAG, "OnTBTClientState " + lastTbtState);
-            }
-        });
-        events.on(FunctionID.ON_BUTTON_PRESS, n -> {
-            OnButtonPress press = (OnButtonPress) n;
-            if (press.getButtonName() == ButtonName.CUSTOM_BUTTON
-                    && Integer.valueOf(VehicleProbe.TBT_TEST_KEY).equals(press.getCustomButtonID())) {
-                synchronized (this) {
-                    if (registration != session || !session.live()) return;
-                    lastTbtButton = press.getButtonPressMode() + " · " + eventTime();
-                    Log2.i(TAG, "TBT 测试软键 " + lastTbtButton);
-                }
-                return;
-            }
-            onButtonPress(press);
-        });
+        events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
         events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
         events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
         events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange(session, (OnPermissionsChange) n));

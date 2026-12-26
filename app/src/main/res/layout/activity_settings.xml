@@ -176,24 +176,6 @@
         <Button
             android:id="@+id/btnVehicleViewer" style="@style/PillButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="车辆数据查看器" />
         <Button
-            android:id="@+id/btnVehicleProbe" style="@style/PillButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="车辆数据、ReadDID 与 TBT 测试" />
-        <Button
-            android:id="@+id/btnNavMode"
-            style="@style/PillButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="切换导航优先" />
-
-        <Button
-            android:id="@+id/btnSoftButton"
-            style="@style/PillButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="软键测试：1 个" />
-
-        <Button
             android:id="@+id/btnKeyMap"
             style="@style/PillButton"
             android:layout_width="match_parent"

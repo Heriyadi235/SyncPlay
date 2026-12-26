@@ -103,8 +103,6 @@
         <activity
             android:name=".activity.VehicleViewerActivity" android:exported="false" />
         <activity
-            android:name=".activity.VehicleProbeActivity" android:exported="false" />
-        <activity
             android:name=".activity.SettingsActivity"
             android:exported="false"
             android:label="设置"
