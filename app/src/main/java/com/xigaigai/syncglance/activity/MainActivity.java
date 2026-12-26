@@ -41,6 +41,7 @@ public class MainActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     // 状态卡片控件
+    private VehiclePanel panel;
     private boolean details;
     private boolean mediaAccess;
     private com.xigaigai.syncglance.display.ScreenPreviewView preview;
@@ -53,6 +54,10 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         details = getIntent().getBooleanExtra("vehicleDetails", false);
+        getWindow().requestFeature(android.view.Window.FEATURE_ACTIVITY_TRANSITIONS);
+        getWindow().setSharedElementEnterTransition(new android.transition.TransitionSet()
+                .addTransition(new android.transition.ChangeBounds())
+                .addTransition(new android.transition.ChangeImageTransform()).setDuration(380));
         setContentView(details ? R.layout.activity_vehicle_details : R.layout.activity_main);
         Log2.init(this);
 
@@ -60,6 +65,8 @@ public class MainActivity extends AppCompatActivity {
             bindHome();
         } else {
             bindViews();
+            new VehiclePhoto(this);
+            panel = new VehiclePanel(this);
 
             return;
         }
@@ -90,8 +97,13 @@ public class MainActivity extends AppCompatActivity {
         cardTimer = findViewById(R.id.cardTimer);
         cardTimer.setOnClickListener(v -> cycleTimer());
         cardTimer.setOnLongClickListener(v -> { showCountdownDialog(); return true; });
+        findViewById(R.id.vehicle).setOnClickListener(v -> startActivity(
+                new Intent(this, MainActivity.class).putExtra("vehicleDetails", true),
+                android.app.ActivityOptions.makeSceneTransitionAnimation(this, v, "vehicle").toBundle()));
+        findViewById(R.id.vehicleLink).setOnClickListener(v -> findViewById(R.id.vehicle).performClick());
         findViewById(R.id.details).setOnClickListener(v -> startActivity(
-                new Intent(this, MainActivity.class).putExtra("vehicleDetails", true)));
+                new Intent(this, MainActivity.class).putExtra("vehicleDetails", true)
+                        .putExtra("connectionTab", true)));
         findViewById(R.id.btnGoHome).setOnClickListener(v -> navigateTo("home", "回家"));
         findViewById(R.id.btnGoWork).setOnClickListener(v -> navigateTo("work", "去公司"));
         ((View) findViewById(R.id.navBubble).getParent()).setOnClickListener(v -> {
@@ -159,7 +171,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindViews() {
         preview = new com.xigaigai.syncglance.display.ScreenPreviewView(findViewById(R.id.previewInclude));
-        findViewById(R.id.backHome).setOnClickListener(v -> finish());
+        findViewById(R.id.backHome).setOnClickListener(v -> finishAfterTransition());
         findViewById(R.id.performance).setOnClickListener(v -> startActivity(new Intent(this, RpcPerformanceActivity.class)));
         findViewById(R.id.openSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         findViewById(R.id.openLog).setOnClickListener(v -> startActivity(new Intent(this, LogActivity.class)));
@@ -211,6 +223,7 @@ public class MainActivity extends AppCompatActivity {
     }
     private void refreshState() {
         if (!details) { refreshHome(); return; }
+        panel.tick();
         refreshPermissions();
         com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
         preview.render(frame);
@@ -487,6 +500,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPause() {
         main.removeCallbacks(stateTicker);
         super.onPause();
+        if (panel != null) panel.cancel();
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
