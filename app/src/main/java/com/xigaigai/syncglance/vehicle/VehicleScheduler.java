@@ -49,6 +49,22 @@ final class VehicleScheduler {
     private VehicleProfile profile;
     private Op pending;
     private long nextDid;
+    volatile PowerState power = PowerState.UNKNOWN;
+
+    private void observe(String id, Object value, long now) {
+        PowerState next = power.observe(id,value);
+        if (next == power) return;
+        power = next;
+        for (String field : stream.wanted()) {
+            Channel channel = channels.get(field);
+            if (field.equals(id) || channel == null || channel.denied ||
+                    (channel.failed.isEmpty() && channel.errors == 0)) continue;
+            Channel fresh = new Channel(channel.route);
+            channels.put(field,fresh);
+            diagnostics.remove(field);
+            availability(field,fresh,now);
+        }
+    }
     private final Map<String,String> diagnostics = new HashMap<>();
 
     VehicleScheduler(VehicleStream stream, Function<String,String> identity) {
@@ -58,6 +74,7 @@ final class VehicleScheduler {
     Map<String,String> diagnostics() { return new HashMap<>(diagnostics); }
 
     void configure(VehicleProfile next, PermissionProfile grants, boolean newSession, long now) {
+        if (newSession || stream.session().connection != Connection.READY) power = PowerState.UNKNOWN;
         if (newSession) {
             pending = null;
             nextDid = 0;
@@ -240,6 +257,7 @@ final class VehicleScheduler {
             value = key;
         }
         stream.sample(id,value,now,source);
+        observe(id,value,now);
         return true;
     }
 
@@ -348,8 +366,9 @@ final class VehicleScheduler {
             c.due = now + Math.max(c.route.period, Math.min(60000L,2000L << Math.min(5,c.errors++))) * MS;
             if (!denied && op.path == GET) c.failed.remove(GET);
             if (!denied && op.path == DID && c.errors >= 3) {
-                c.failed.add(DID);
-                stream.state(id,Capability.UNSUPPORTED,Quality.UNAVAILABLE,reason,now);
+                // 未请求转速时也能恢复。冷却后至多每分钟重试一次。
+                c.due = now + Math.max(60000L,c.route.period) * MS;
+                stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,reason,now);
                 return;
             }
         }

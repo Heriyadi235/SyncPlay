@@ -133,6 +133,7 @@ public final class VehicleData {
         });
     }
 
+    public PowerState power() { return scheduler.power; }
     public String profileName() {
         VehicleProfile p = profile;
         return p == null ? "未匹配" : p.name;

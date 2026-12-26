@@ -124,7 +124,7 @@ public final class VehicleViewerActivity extends AppCompatActivity {
         Snapshot s = VehicleData.get().snapshot();
         VehicleData data = VehicleData.instance();
         boolean ready = s.session.connection == Connection.READY;
-        status.setText(data.profileName() + "  ·  " + s.session.hmi + "  ·  已选 " + selected.size()
+        status.setText(data.profileName() + "  ·  " + s.session.hmi + "  ·  " + data.power().label + "  ·  已选 " + selected.size()
                 + (ready ? "" : "\n等待车机进入 SyncPlay 主画面"));
         findViewById(R.id.viewerProbe).setEnabled(ready && !selected.isEmpty());
         findViewById(R.id.viewerClear).setEnabled(!selected.isEmpty());

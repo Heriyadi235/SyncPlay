@@ -143,6 +143,22 @@ public class VehicleSchedulerTest {
         engine.finish(engine.next(500*MS),failed,600*MS);
         assertNull(engine.next(10000*MS));
     }
+    @Test public void powerChangeResumesPausedDidWithoutExtraRpmRequest() {
+        view.update(demand("coolantTemperature"));
+        for (long t : new long[]{1,3000,8000}) {
+            VehicleScheduler.Op op = engine.next(t*MS);
+            assertTrue(op.request instanceof ReadDID);
+            engine.finish(op,null,(t+1)*MS);
+        }
+        assertEquals(Capability.UNVERIFIED,stream.field("coolantTemperature").capability);
+        assertNull(engine.next(9000*MS));
+        view.update(demand("coolantTemperature","rpm"));
+        engine.finish(engine.next(9100*MS),ok(new GetVehicleDataResponse().setRpm(815)),9200*MS);
+        assertEquals(PowerState.ENGINE_RUNNING,engine.power);
+        assertEquals("coolantTemperature",engine.next(9300*MS).id);
+        assertEquals(PowerState.UNKNOWN,PowerState.UNKNOWN.observe("rpm",0d));
+        assertEquals(PowerState.ENGINE_STOPPED,engine.power.observe("rpm",0d));
+    }
     @Test public void slowReplyDoesNotAccumulateOrPollAfterRelease() {
         view.update(demand("coolantTemperature","gear"));
         VehicleScheduler.Op op = engine.next(MS);
