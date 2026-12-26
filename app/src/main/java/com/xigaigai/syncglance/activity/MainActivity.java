@@ -89,6 +89,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void bindHome() {
         new WeatherCard(this);
+        findViewById(R.id.telemetryCard).setOnClickListener(v ->
+                startActivity(new Intent(this, TelemetryActivity.class)));
         parkingCard = new ParkingCard(this);
         getWindow().setStatusBarColor(getColor(R.color.sky_start));
         new VehiclePhoto(this);
@@ -166,6 +168,8 @@ public class MainActivity extends AppCompatActivity {
         }
         bubble(R.id.linkBubble, state, core.lifecycle() != null && core.lifecycle().canSendRpc());
         refreshTimerCard();
+        ((TextView) findViewById(R.id.telemetryHint)).setText(TelemetryRecorder.active ?
+                TelemetryRecorder.status : "查看实时数据   ›");
         if (parkingCard != null) parkingCard.refresh();
     }
 
