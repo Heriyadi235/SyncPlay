@@ -25,6 +25,37 @@ public class VehicleProbeTest {
             assertEquals(0x2813 + i, Integer.parseInt(wheels[i].did, 16));
         }
     }
+    @Test public void navigationFitsAuditedAppLinkCoreFields() {
+        for (VehicleProbe step : VehicleProbe.values()) {
+            if (!"ShowConstantTBT".equals(step.rpc)) continue;
+            ShowConstantTbt msg = (ShowConstantTbt) step.request("", "");
+            assertNull(msg.getTimeToDestination());
+            assertNull(msg.getTurnIcon());
+            assertNull(msg.getNextTurnIcon());
+            if (step == VehicleProbe.COMPLETE) {
+                assertEquals(Boolean.TRUE, msg.getManeuverComplete());
+                assertNull(msg.getNavigationText1());
+                assertNull(msg.getDistanceToManeuver());
+                continue;
+            }
+            assertNull(msg.getManeuverComplete());
+            assertEquals("前方右转", msg.getNavigationText1());
+            assertEquals("测试路", msg.getNavigationText2());
+            assertEquals(step == VehicleProbe.SHOW ? null : "16:25", msg.getEta());
+            assertEquals(step == VehicleProbe.SHOW ? null : "5 km", msg.getTotalDistance());
+            if (step == VehicleProbe.SHOW || step == VehicleProbe.ETA) {
+                assertNull(msg.getDistanceToManeuver());
+                assertNull(msg.getDistanceToManeuverScale());
+            } else {
+                assertEquals(1000d, msg.getDistanceToManeuverScale(), 0);
+                assertEquals(step == VehicleProbe.FAR ? 800d : 200d, msg.getDistanceToManeuver(), 0);
+            }
+            if (step == VehicleProbe.KEYS) {
+                assertEquals(1, msg.getSoftButtons().size());
+                assertEquals(Integer.valueOf(VehicleProbe.TBT_TEST_KEY), msg.getSoftButtons().get(0).getSoftButtonID());
+            } else assertNull(msg.getSoftButtons());
+        }
+    }
     @Test public void exactRpcNames() {
         for (VehicleProbe p : VehicleProbe.values()) {
             assertEquals(p.rpc, p.request("0x0123", "abcd").getFunctionName());

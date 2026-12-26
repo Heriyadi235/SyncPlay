@@ -653,6 +653,7 @@ public class SdlService extends Service {
             proxyStartedAt = android.os.SystemClock.elapsedRealtime();   // 诊断用，见 handleConnectionClosed
 
             RegistrationSession session = new RegistrationSession(gen, proxyStartedAt);
+            lastTbtState = lastTbtButton = null;
             registration = session;
             latestTrace = session.trace;
             everGotHmiStatus = false;
@@ -810,6 +811,17 @@ public class SdlService extends Service {
                 ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
     }
 
+    private volatile String lastTbtState, lastTbtButton;
+
+    public String tbtFeedback() {
+        String state = lastTbtState, key = lastTbtButton;
+        return "本次连接 · 最近通知\nOnTBTClientState  " + (state == null ? "未收到" : state)
+                + "\n测试软键  " + (key == null ? "未收到按键" : key);
+    }
+
+    private static String eventTime() {
+        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date());
+    }
     public Object probeSessionKey() {
         RegistrationSession owner = registration;
         return owner != null && owner.live() ? owner : null;
@@ -835,6 +847,8 @@ public class SdlService extends Service {
                 return;
             }
         }
+        if (probe.field == null && probe != VehicleProbe.DID)
+            Log2.i(TAG, "TBT 测试 " + probe.name() + " " + probe.rpc);
         transmit(owner, connection, request, null, response -> {
             String result;
             try { result = probe.describe(response); }
@@ -1435,7 +1449,26 @@ public class SdlService extends Service {
         long gen = session.generation;
         events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
         events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
-        events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
+        events.on(FunctionID.ON_TBT_CLIENT_STATE, n -> {
+            synchronized (this) {
+                if (registration != session || !session.live()) return;
+                lastTbtState = ((OnTBTClientState) n).getState() + " · " + eventTime();
+                Log2.i(TAG, "OnTBTClientState " + lastTbtState);
+            }
+        });
+        events.on(FunctionID.ON_BUTTON_PRESS, n -> {
+            OnButtonPress press = (OnButtonPress) n;
+            if (press.getButtonName() == ButtonName.CUSTOM_BUTTON
+                    && Integer.valueOf(VehicleProbe.TBT_TEST_KEY).equals(press.getCustomButtonID())) {
+                synchronized (this) {
+                    if (registration != session || !session.live()) return;
+                    lastTbtButton = press.getButtonPressMode() + " · " + eventTime();
+                    Log2.i(TAG, "TBT 测试软键 " + lastTbtButton);
+                }
+                return;
+            }
+            onButtonPress(press);
+        });
         events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
         events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
         events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange(session, (OnPermissionsChange) n));

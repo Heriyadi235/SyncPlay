@@ -15,7 +15,7 @@ import java.util.EnumMap;
 public final class VehicleProbeActivity extends AppCompatActivity {
     private final EnumMap<VehicleProbe, Button> buttons = new EnumMap<>(VehicleProbe.class);
     private LinearLayout rows;
-    private TextView status;
+    private TextView status, tbtFeedback;
     private Spinner didPicker;
     private final java.util.List<TextView> results = new java.util.ArrayList<>();
     private Object sessionKey;
@@ -53,7 +53,8 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             }
             if (probe == VehicleProbe.SHOW) {
                 note("TBT · 逐向导航", true);
-                note("模拟指令会影响车机显示或声音。请观察实际效果，完成标记仅用于结束转向提醒。", false);
+                note("请停车后按序点按。先核对两行文字、到达时间和总距离，再对比③④的进度变化。⑤出现软键后请在车机按「测试」。⑦会发声，⑧只标记转向完成。RPC 成功不代表屏幕已显示。", false);
+                tbtFeedback = note("等待车机通知", false);
             }
             Button button = new Button(this);
             button.setAllCaps(false);
@@ -104,6 +105,8 @@ public final class VehicleProbeActivity extends AppCompatActivity {
             }
         }
         status.setText(service == null ? "未连接" : service.currentPermissions().summary(service.currentLevel()));
+        String feedback = current == null ? "未连接" : service.tbtFeedback();
+        if (!feedback.contentEquals(tbtFeedback.getText())) tbtFeedback.setText(feedback);
         didPicker.setEnabled(!busy);
         buttons.forEach((probe, button) -> {
             String reason = service == null ? "未连接" : service.probeBlock(probe);

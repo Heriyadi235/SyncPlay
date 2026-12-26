@@ -3,6 +3,8 @@ package com.xigaigai.syncglance.sdl;
 import com.smartdevicelink.proxy.RPCRequest;
 import com.smartdevicelink.proxy.RPCResponse;
 import com.smartdevicelink.proxy.rpc.*;
+import com.smartdevicelink.proxy.rpc.enums.SoftButtonType;
+import com.smartdevicelink.proxy.rpc.enums.SystemAction;
 import com.xigaigai.syncglance.sdl.feature.VoiceFeature;
 import java.util.*;
 
@@ -12,10 +14,14 @@ public enum VehicleProbe {
     TEMPERATURE("车外温度 · EXTERNALTEMPERATURE", "externalTemperature"),
     VIN("车架号 · VIN（仅显示末四位）", "vin"),
     DID("读取单个 DID", "ReadDID"),
-    SHOW("显示转向提示", "ShowConstantTBT"),
-    LIST("更新两条转向列表", "UpdateTurnList"),
-    ALERT("播报测试转向", "AlertManeuver"),
-    COMPLETE("标记转向完成", "ShowConstantTBT");
+    SHOW("① 仅两行文字 · 前方右转 / 测试路", "ShowConstantTBT"),
+    ETA("② 增加 ETA 16:25 和总距离 5 km", "ShowConstantTBT"),
+    FAR("③ 转向距离 800 / 1000", "ShowConstantTBT"),
+    NEAR("④ 转向距离 200 / 1000", "ShowConstantTBT"),
+    KEYS("⑤ 增加「测试」软键", "ShowConstantTBT"),
+    LIST("⑥ 更新两条转向列表", "UpdateTurnList"),
+    ALERT("⑦ 播报测试转向", "AlertManeuver"),
+    COMPLETE("⑧ 标记转向完成", "ShowConstantTBT");
 
     public final String label, rpc, field;
     VehicleProbe(String label, String name) {
@@ -34,6 +40,26 @@ public enum VehicleProbe {
         return Integer.parseInt(value, 16);
     }
 
+    public static final int TBT_TEST_KEY = 13001;
+
+    // AppLinkCoreApp 1.x 只实现八个顶层字段。每次重带基准文字，不依赖车机合并增量。
+    private ShowConstantTbt navigation() {
+        ShowConstantTbt request = new ShowConstantTbt().setNavigationText1("前方右转")
+                .setNavigationText2("测试路");
+        if (this == SHOW) return request;
+        request.setEta("16:25").setTotalDistance("5 km");
+        if (this == ETA) return request;
+        request.setDistanceToManeuver(this == FAR ? 800d : 200d).setDistanceToManeuverScale(1000d);
+        if (this == KEYS) {
+            SoftButton key = new SoftButton();
+            key.setType(SoftButtonType.SBT_TEXT);
+            key.setSoftButtonID(TBT_TEST_KEY);
+            key.setText("测试");
+            key.setSystemAction(SystemAction.DEFAULT_ACTION);
+            request.setSoftButtons(Collections.singletonList(key));
+        }
+        return request;
+    }
     public RPCRequest request(String ecu, String did) {
         switch (this) {
             case RPM: return new GetVehicleData().setRpm(true);
@@ -42,8 +68,7 @@ public enum VehicleProbe {
             case TEMPERATURE: return new GetVehicleData().setExternalTemperature(true);
             case VIN: return new GetVehicleData().setVin(true);
             case DID: return new ReadDID().setEcuName(hex(ecu)).setDidLocation(Collections.singletonList(hex(did)));
-            case SHOW: return new ShowConstantTbt().setNavigationText1("测试·前方右转")
-                    .setNavigationText2("测试路").setEta("16:25").setTimeToDestination("10分钟").setTotalDistance("5 km");
+            case SHOW: case ETA: case FAR: case NEAR: case KEYS: return navigation();
             case LIST: return new UpdateTurnList().setTurnList(Arrays.asList(
                     new Turn().setNavigationText("测试·前方右转"), new Turn().setNavigationText("测试·直行两公里")));
             case ALERT: return new AlertManeuver().setTtsChunks(Collections.singletonList(VoiceFeature.tts("测试，前方右转")));
