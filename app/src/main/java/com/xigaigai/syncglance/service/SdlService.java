@@ -666,7 +666,7 @@ public class SdlService extends Service {
                     RESUME_HASH, VoiceCommandTable.SPOKEN_NAME);
             sdlManager = sdk.create(this, identity, newManagerListener(session), currentSession,
                     events -> registerNotifications(events, session),
-                    name -> Log2.w(TAG, "忽略响应编号不符 " + name));
+                    name -> Log2.w(TAG, "忽略编号或方法名不匹配的响应 " + name));
             lifecycle.onProxyCreated();
             // 把发送通道挂到 SyncPlayCore（渲染器与数据采集都在那边）
             com.xigaigai.syncglance.core.SyncPlayCore.get()
@@ -824,6 +824,8 @@ public class SdlService extends Service {
                 result.accept(null);
                 return;
             }
+            // 车辆采集与菜单等请求共用同一连接，不能混用 SDK 自动分配的编号。
+            request.setCorrelationID(nextCorr());
         }
         transmit(owner,connection,request,null,result,false);
     }
