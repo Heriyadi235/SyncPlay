@@ -37,6 +37,35 @@ public final class Catalog {
         add("engineOilTemperature", "发动机油温", "°C", TELEMETRY, TELEMETRY_MS);
         add("accPedalPosition", "加速踏板", "%", TELEMETRY, TELEMETRY_MS);
         add("throttleAngle", "节气门实际角度", "°", TELEMETRY, TELEMETRY_MS);
+        add("shortTrim", "短期燃油修正", "%", STATUS, 30000);
+        add("longTrim", "长期燃油修正", "%", STATUS, 30000);
+        add("catalyst", "催化器温度", "°C", STATUS, 30000);
+        add("absoluteLoad", "绝对发动机负荷", "%", STATUS, 30000);
+        add("lambdaB1", "氧传感器当量比", "λ", STATUS, 30000);
+        add("moduleVoltage", "控制模块电压", "V", STATUS, 30000);
+        add("pedalD", "加速踏板D", "%", STATUS, 30000);
+        add("oilTempObd", "机油温度（OBD）", "°C", STATUS, 30000);
+        add("coolantObd", "水温（OBD）", "°C", STATUS, 30000);
+        add("maf", "空气质量流量", "g/s", STATUS, 30000);
+        add("throttlePct", "节气门位置", "%", STATUS, 30000);
+        add("runTime", "发动机运行时间", "s", STATUS, 30000);
+        add("milDistance", "故障灯点亮里程", "km", STATUS, 30000);
+        add("warmups", "清码后暖机次数", "次", STATUS, 30000);
+        add("clearDistance", "清码后行驶里程", "km", STATUS, 30000);
+        add("baro", "大气压力", "kPa", STATUS, 30000);
+        add("relativeThrottle", "相对节气门位置", "%", STATUS, 30000);
+        add("pedalE", "加速踏板E", "%", STATUS, 30000);
+        add("oilLife", "机油剩余寿命", "%", STATUS, 30000);
+        add("referenceTorque", "参考扭矩", "N·m", STATUS, 30000);
+        add("batterySoc", "蓄电池电量", "%", STATUS, 30000);
+        add("batteryTemp", "蓄电池温度", "°C", STATUS, 30000);
+        add("steerTorque", "转向轴扭矩", "N·m", STATUS, 30000);
+        add("steerAngle", "转向角", "°", STATUS, 30000);
+        add("steerActual", "实际转向角", "°", STATUS, 30000);
+        add("clusterDistance", "仪表里程", "km", STATUS, 30000);
+        add("pid00", "支持位图01–20", "bits", STATUS, 0);
+        add("pid20", "支持位图21–40", "bits", STATUS, 0);
+        add("pid40", "支持位图41–60", "bits", STATUS, 0);
         FIELDS = Collections.unmodifiableMap(specs);
     }
     private static void add(String id, String label, String unit, Group group, long period, String... codes) {

@@ -19,7 +19,7 @@ public class VehicleSchedulerTest {
     Subscription view;
 
     @Before public void init() throws Exception {
-        focus = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
+        focus = VehicleProfileTest.read("probes/focus",VehicleProfileTest.read("default",null));
         for (String rpc : Arrays.asList("SubscribeVehicleData","GetVehicleData","OnVehicleData","UnsubscribeVehicleData","ReadDID"))
             grants.put(rpc,new PermissionProfile.Rule(Collections.singleton("FULL"),null,
                     Arrays.asList("speed","rpm","vin","externalTemperature","odometer","fuelLevel"),null));
@@ -208,5 +208,35 @@ public class VehicleSchedulerTest {
         engine.finish(op,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
                 VehicleProfileTest.did(0x038F,"124B")))),7000*MS);
         assertNull(stream.field("coolantTemperature").last);
+    }
+    @Test public void gatedBatchRequiresFreshRpmAndFallsBackOnPartial() throws Exception {
+        VehicleProfile real = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
+        engine.configure(real,new PermissionProfile(grants),true,0);
+        view.update(demand("tirePressure.fl","tirePressure.fr"));
+        VehicleScheduler.Op rpm = engine.next(MS);
+        assertEquals("rpm",rpm.id);
+        engine.finish(rpm,ok(new GetVehicleDataResponse().setRpm(200)),2*MS);
+        assertNull(engine.next(3*MS));
+        rpm = engine.next(3100*MS);
+        engine.finish(rpm,ok(new GetVehicleDataResponse().setRpm(850)),3200*MS);
+        engine.verified(Arrays.asList("tirePressure.fl","tirePressure.fr"));
+        VehicleScheduler.Op pair = engine.next(3300*MS);
+        assertEquals(Arrays.asList(0x2813,0x2814),((ReadDID)pair.request).getDidLocation());
+        engine.finish(pair,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"0287")))),3600*MS);
+        assertNull(stream.field("tirePressure.fl").last);
+        assertNull(engine.next(3700*MS));
+        assertEquals(1,((ReadDID)engine.next(3800*MS).request).getDidLocation().size());
+    }
+
+    @Test public void subscriptionDoesNotPollAtDisplayRate() {
+        view.update(Demand.every(Collections.singleton("rpm"),500,Mode.LATEST));
+        VehicleScheduler.Op sub = engine.next(MS);
+        assertTrue(sub.request instanceof SubscribeVehicleData);
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(sub,ok(new SubscribeVehicleDataResponse().setRpm(accepted)),2*MS);
+        engine.notification(new OnVehicleData().setRpm(880),3*MS);
+        assertNull(engine.next(505*MS));
+        assertTrue(engine.next(5010*MS).request instanceof GetVehicleData);
     }
 }

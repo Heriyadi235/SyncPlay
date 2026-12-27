@@ -10,7 +10,7 @@ public enum PowerState {
 
     PowerState observe(String id, Object value) {
         if ("rpm".equals(id)) {
-            if ((Double)value > 0) return ENGINE_RUNNING;
+            if ((Double)value > 200) return ENGINE_RUNNING;
             if (this == ENGINE_RUNNING) return ENGINE_STOPPED;
         }
         if ("ignitionState".equals(id)) {

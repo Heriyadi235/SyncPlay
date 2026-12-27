@@ -23,7 +23,16 @@ final class CapabilityScan {
     final JsonObject report = new JsonObject();
     final JsonArray rows = new JsonArray();
     final StringBuilder lines = new StringBuilder();
-    private DidBenchmark benchmark;
+    DidBenchmark benchmark;
+    Set<String> validKeys() {
+        Set<String> valid = new LinkedHashSet<>();
+        for (JsonElement element : rows) {
+            JsonObject item = element.getAsJsonObject();
+            String id = item.get("parameter").getAsString();
+            if ("VALID".equals(item.get("result").getAsString()) && !id.startsWith("pid")) valid.add(id);
+        }
+        return valid;
+    }
     void benchmark(DidBenchmark batch) {
         benchmark = batch;
         keys.clear();

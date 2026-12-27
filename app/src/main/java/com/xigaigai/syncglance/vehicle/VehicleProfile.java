@@ -14,6 +14,13 @@ final class VehicleProfile {
         final List<Path> sources;
         final DidProfile did;
         final long period;
+        Route(Route existing, DidProfile fallback) {
+            List<Path> paths = new ArrayList<>(existing.sources);
+            if (!paths.contains(Path.DID)) paths.add(Path.DID);
+            sources = Collections.unmodifiableList(paths);
+            period = existing.period;
+            did = fallback;
+        }
         Route(String id, JsonObject row) {
             List<Path> paths = new ArrayList<>();
             for (JsonElement value : row.getAsJsonArray("sources")) {
@@ -35,6 +42,31 @@ final class VehicleProfile {
     final String name, make, model, year;
     final Map<String,Route> routes;
     final long didInterval;
+    final boolean requireRunning;
+
+    private VehicleProfile(VehicleProfile base, Map<String,Route> effective) {
+        name = base.name;
+        make = base.make;
+        model = base.model;
+        year = base.year;
+        didInterval = base.didInterval;
+        requireRunning = true;
+        routes = Collections.unmodifiableMap(effective);
+    }
+
+    VehicleProfile apply(VehicleProfile candidates, Set<String> accepted) {
+        Map<String,Route> result = new HashMap<>(routes);
+        for (String id : accepted) {
+            Route route = candidates.routes.get(id);
+            if (route == null || route.did == null || id.startsWith("pid")) continue;
+            Route existing = routes.get(id);
+            if (existing != null && existing.sources.contains(Path.GET)) {
+                // 保留原生路径；显式验证的 DID 只做回退。转速必须独立于 DID。
+                if (!id.equals("rpm")) result.put(id,new Route(existing,route.did));
+            } else result.put(id,route);
+        }
+        return new VehicleProfile(this,result);
+    }
     VehicleProfile(Reader reader, VehicleProfile base) {
         JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
         if (root.get("version").getAsInt() != 1) throw new IllegalArgumentException("version");
@@ -44,7 +76,8 @@ final class VehicleProfile {
         model = base == null ? "" : match.get("model").getAsString().trim();
         year = match != null && match.has("year") ? match.get("year").getAsString().trim() : "";
         if (base != null && (make.isEmpty() || model.isEmpty())) throw new IllegalArgumentException(name);
-        didInterval = root.has("didIntervalMs") ? Math.max(500,root.get("didIntervalMs").getAsLong()) : 500;
+        requireRunning = root.has("requireRunning") && root.get("requireRunning").getAsBoolean();
+        didInterval = root.has("minDIDIntervalMs") ? Math.max(100,root.get("minDIDIntervalMs").getAsLong()) : 500;
         Map<String,Route> map = base == null || (root.has("inherit") && !root.get("inherit").getAsBoolean())
                 ? new HashMap<>() : new HashMap<>(base.routes);
         for (Map.Entry<String,JsonElement> entry : root.getAsJsonObject("fields").entrySet()) {
@@ -86,7 +119,7 @@ final class VehicleProfile {
         } catch (IOException | RuntimeException invalid) { Log2.w("Vehicle","通用车辆配置读取失败"); }
         return result;
     }
-    private static VehicleProfile read(AssetManager assets,String file,VehicleProfile base) throws IOException {
+    static VehicleProfile read(AssetManager assets,String file,VehicleProfile base) throws IOException {
         try (Reader reader = new InputStreamReader(assets.open("vehicles/" + file), StandardCharsets.UTF_8)) {
             return new VehicleProfile(reader,base);
         }

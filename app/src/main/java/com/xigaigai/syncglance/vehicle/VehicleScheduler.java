@@ -20,6 +20,7 @@ final class VehicleScheduler {
         final long sent;
         final RPCRequest request;
         final Channel channel;
+        List<Op> group;
         Op(String id, VehicleProfile.Path path, long now, Channel channel) {
             this.id = id; this.path = path; this.sent = now; this.channel = channel;
             param = VehicleSignals.parameter(id);
@@ -49,6 +50,49 @@ final class VehicleScheduler {
     private VehicleProfile profile;
     private Op pending;
     private long nextDid;
+    private long rpmUntil, retryRpm;
+    private boolean running;
+    private final Set<List<String>> groups = new LinkedHashSet<>();
+
+    void verified(List<String> ids) {
+        if (ids.size() < 2 || ids.size() > 5) return;
+        int ecu = -1;
+        Set<Integer> unique = new HashSet<>();
+        for (String id : ids) {
+            VehicleProfile.Route route = profile.routes.get(id);
+            if (route == null || route.did == null || !unique.add(route.did.did)
+                    || (ecu >= 0 && route.did.ecu != ecu)) return;
+            ecu = route.did.ecu;
+        }
+        groups.add(new ArrayList<>(ids));
+    }
+
+    boolean engineReady(long now) { return now < rpmUntil && running; }
+
+    Op checkRpm(long now) {
+        Channel rpm = channels.get("rpm");
+        if (pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
+                || userDenied("rpm") || !permitted("GetVehicleData","rpm")) return null;
+        retryRpm = now + 3000 * MS;
+        return pending = new Op("rpm",GET,now,rpm);
+    }
+
+    private void mergeDue(Op first, Set<String> due) {
+        List<String> best = null;
+        for (List<String> ids : groups)
+            if (ids.contains(first.id) && due.containsAll(ids) && (best == null || ids.size() > best.size()))
+                best = ids;
+        if (best == null) return;
+        List<Integer> addresses = new ArrayList<>();
+        first.group = new ArrayList<>();
+        for (String id : best) {
+            Channel c = channels.get(id);
+            c.lastAttempt = first.sent;
+            addresses.add(c.route.did.did);
+            first.group.add(id.equals(first.id) ? first : new Op(id,DID,first.sent,c));
+        }
+        ((ReadDID)first.request).setDidLocation(addresses);
+    }
     volatile PowerState power = PowerState.UNKNOWN;
 
     private void observe(String id, Object value, long now) {
@@ -81,6 +125,8 @@ final class VehicleScheduler {
             subscribed.clear();
             unsubscribeAfter.clear();
         }
+        if (newSession || profile != next) groups.clear();
+        rpmUntil = retryRpm = 0;
         diagnostics.clear();
         profile = next;
         permissions = grants;
@@ -150,7 +196,8 @@ final class VehicleScheduler {
         for (VehicleProfile.Path path : c.route.sources) {
             if (c.failed.contains(path)) continue;
             if (path == SUBSCRIBE && canSubscribe(param)) {
-                if (!c.probed && get && !subscribed.contains(id)) return GET;
+                if (!c.probed && get && !subscribed.contains(id)
+                        && (stream.interval(id) == 0 || stream.immediate(id))) return GET;
                 return SUBSCRIBE;
             }
             if (path == GET && get) return GET;
@@ -229,6 +276,7 @@ final class VehicleScheduler {
         String selected = null;
         VehicleProfile.Path path = null;
         long earliest = Long.MAX_VALUE;
+        Set<String> dueDids = new LinkedHashSet<>();
         for (String id : wanted) {
             Channel c = channels.get(id);
             if (c == null) continue;
@@ -247,22 +295,36 @@ final class VehicleScheduler {
             if (c.probed && c.errors == 0 && rate > 0 && (candidate != SUBSCRIBE || refresh))
                 due = c.lastAttempt + rate * MS;
             if (once) due = 0;
-            if (due > now || due >= earliest) continue;
+            if (due > now) continue;
             if (candidate == null || (candidate == DID && now < nextDid)) continue;
             if (candidate == SUBSCRIBE && subscribed.contains(id)) {
-                if (refresh && (!c.probed || once || rate > 0)) candidate = GET;
+                if (refresh && (once || !c.probed ||
+                        (rate > 0 && now - c.lastAttempt >= Math.max(5000L,rate) * MS))) candidate = GET;
                 else continue;
             }
             if (!once && rate == 0 && c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
+            if (candidate == DID) dueDids.add(id);
+            if (candidate == DID && profile.requireRunning && !engineReady(now)) continue;
+            if (due >= earliest) continue;
             earliest = due;
             selected = id;
             path = candidate;
+        }
+        if (!dueDids.isEmpty() && profile.requireRunning && !engineReady(now)) {
+            Op check = checkRpm(now);
+            if (check != null) return check;
+            for (String id : dueDids) {
+                stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.WAITING,now);
+                if (stream.immediate(id)) stream.resolve(id,stream.field(id));
+            }
         }
         if (selected == null) return null;
         Channel c = channels.get(selected);
         c.lastAttempt = now;
         if (path == DID) nextDid = now + profile.didInterval * MS;
-        return pending = new Op(selected,path,now,c);
+        pending = new Op(selected,path,now,c);
+        if (path == DID) mergeDue(pending,dueDids);
+        return pending;
     }
 
     boolean active() {
@@ -279,6 +341,10 @@ final class VehicleScheduler {
             if (s.vehicleKey == null) stream.connect(new Session(s.sessionId,key,s.hmi,s.connection,
                     Reason.IDENTITY,s.anchorElapsedNanos,s.anchorUtcMillis),now);
             value = key;
+        }
+        if (id.equals("rpm") && source != Source.DIAGNOSTIC) {
+            running = (Double)value > 200;
+            rpmUntil = now + 3000 * MS;
         }
         stream.sample(id,value,now,source);
         observe(id,value,now);
@@ -314,6 +380,40 @@ final class VehicleScheduler {
     void finish(Op op, RPCResponse response, long now) {
         if (op == null || pending != op) return;
         pending = null;
+        if (op.group == null) {
+            finishOne(op,response,now);
+            return;
+        }
+        // 任一项缺失、重复或无效，整组退回单项，不发布混合结果。
+        List<String> ids = new ArrayList<>();
+        for (Op part : op.group) ids.add(part.id);
+        if (!completeGroup(op,response)) {
+            groups.remove(ids);
+            for (Op part : op.group) {
+                part.channel.lastAttempt = 0;
+                part.channel.due = 0;
+            }
+            return;
+        }
+        for (Op part : op.group) finishOne(part,response,now);
+    }
+
+    private boolean completeGroup(Op op, RPCResponse response) {
+        try {
+            if (!(response instanceof ReadDIDResponse) || !Boolean.TRUE.equals(response.getSuccess())) return false;
+            List<DIDResult> values = ((ReadDIDResponse)response).getDidResult();
+            if (values == null || values.size() != op.group.size()) return false;
+            for (Op part : op.group) {
+                int count = 0;
+                for (DIDResult value : values)
+                    if (VehicleSignals.valid(part.id,part.channel.route.did.decode(value))) count++;
+                if (count != 1) return false;
+            }
+            return true;
+        } catch (RuntimeException malformed) { return false; }
+    }
+
+    private void finishOne(Op op, RPCResponse response, long now) {
         Channel c = channels.get(op.id);
         boolean success = response != null && Boolean.TRUE.equals(response.getSuccess());
         String code = response == null ? "TIMEOUT" : String.valueOf(response.getResultCode());
@@ -329,7 +429,7 @@ final class VehicleScheduler {
                 } else success = false;
             } else if (success && op.path == GET) {
                 value = VehicleSignals.read(response,op.id);
-            } else if (success && op.path == DID) {
+            } else if (response != null && op.path == DID) {
                 List<DIDResult> results = ((ReadDIDResponse)response).getDidResult();
                 if (results != null) for (DIDResult item : results) {
                     if (item != null && Objects.equals(item.getDidLocation(),op.channel.route.did.did)) {
@@ -349,6 +449,10 @@ final class VehicleScheduler {
         if (op.path == SUBSCRIBE && (success || response == null)) {
             subscribed.add(op.id);
             unsubscribeAfter.remove(op.id);
+        }
+        if (op.channel == c && op.path == GET && op.id.equals("rpm") && !stream.wanted().contains("rpm")) {
+            if (success) accept("rpm",value,now,Source.QUERY);
+            return;
         }
         if (op.channel != c || !stream.wanted().contains(op.id) || stream.session().connection != Connection.READY) return;
         String id = op.id;

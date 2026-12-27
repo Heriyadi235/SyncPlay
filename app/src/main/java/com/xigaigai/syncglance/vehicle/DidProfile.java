@@ -5,15 +5,17 @@ import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.VehicleDataResultCode;
 import java.util.Collections;
 
-/** 定长十六进制载荷。只允许单项 ReadDID，不执行配置提供的表达式。 */
+/** 定长十六进制载荷。构造单项 ReadDID，不执行配置提供的表达式。 */
 final class DidProfile {
-    final int ecu, did, bytes;
+    final int ecu, did, bytes, shift;
     final double mul, div, add;
     final boolean signed, littleEndian, allowAllOnes;
     DidProfile(JsonObject row) {
         ecu = hex(row.get("ecu").getAsString());
         did = hex(row.get("did").getAsString());
         bytes = row.get("bytes").getAsInt();
+        shift = row.has("shift") ? row.get("shift").getAsInt() : 0;
+        if (shift < 0 || shift >= bytes * 8) throw new IllegalArgumentException("shift");
         mul = row.has("mul") ? row.get("mul").getAsDouble() : 1;
         div = row.has("div") ? row.get("div").getAsDouble() : 1;
         add = row.has("add") ? row.get("add").getAsDouble() : 0;
@@ -43,6 +45,7 @@ final class DidProfile {
         long modulus = 1L << (bytes * 8);
         if (!allowAllOnes && n == modulus - 1) return null;
         if (signed && n >= modulus / 2) n -= modulus;
+        if (shift > 0) n >>>= shift;
         return n * mul / div + add;
     }
 }

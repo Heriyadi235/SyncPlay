@@ -63,6 +63,17 @@ final class VehicleSignals {
             case "fuelRate": return n >= 0 && n <= 3276.75;
             case "engineTorquePercent": return n >= -125 && n <= 100;
             case "engineLoad": case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
+            case "moduleVoltage": return n > 0 && n <= 32;
+            case "oilTempObd": case "coolantObd": return n >= -40 && n <= 210;
+            case "oilLife": case "batterySoc": return n >= 0 && n <= 100;
+            case "batteryTemp": return n >= -40 && n <= 100;
+            case "steerActual": case "steerAngle": return Math.abs(n) <= 790;
+            case "baro": return n >= 30 && n <= 120;
+            case "shortTrim": case "longTrim": case "catalyst": case "absoluteLoad":
+            case "lambdaB1": case "pedalD": case "pedalE": case "maf": case "throttlePct":
+            case "runTime": case "milDistance": case "warmups": case "clearDistance":
+            case "relativeThrottle": case "referenceTorque": case "steerTorque": case "clusterDistance":
+            case "pid00": case "pid20": case "pid40": return true;
             default: return id.startsWith("tirePressure.") && n >= 0 && n < 1034.22;
         }
     }

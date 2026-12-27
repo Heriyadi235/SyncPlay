@@ -8,6 +8,14 @@ public interface VehicleDataProvider {
     /** 每项最多一个新值，失败时 last 为 null。结果在指定执行器上一次交付。 */
     Request readOnce(Collection<String> ids, long timeoutMs, java.util.concurrent.Executor executor,
                      java.util.function.Consumer<Map<String,FieldState>> callback);
+    default Request readOnce(Collection<String> ids, long timeoutMs, java.util.concurrent.Executor executor,
+            java.util.function.BiConsumer<String,FieldState> progress,
+            java.util.function.Consumer<Map<String,FieldState>> callback) {
+        return readOnce(ids,timeoutMs,executor,values -> {
+            values.forEach(progress);
+            callback.accept(values);
+        });
+    }
     interface Request extends AutoCloseable { @Override void close(); }
     Subscription subscribe(Demand demand, Listener listener);
 

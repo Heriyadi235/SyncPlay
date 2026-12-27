@@ -64,14 +64,22 @@ final class VehicleStream implements VehicleDataProvider {
             if (!read.remaining.remove(id)) continue;
             read.results.put(id,state.quality == Quality.VALID ? state :
                     new FieldState(state.capability,state.quality,state.reason,null));
+            FieldState field = read.results.get(id);
+            if (read.progress != null) read.post(() -> read.progress.accept(id,field));
             if (read.remaining.isEmpty()) read.finish();
         }
         merge();
     }
     @Override public synchronized Request readOnce(Collection<String> ids, long timeoutMs, Executor executor,
             java.util.function.Consumer<Map<String,FieldState>> callback) {
+        return readOnce(ids,timeoutMs,executor,null,callback);
+    }
+    @Override public synchronized Request readOnce(Collection<String> ids, long timeoutMs, Executor executor,
+            java.util.function.BiConsumer<String,FieldState> progress,
+            java.util.function.Consumer<Map<String,FieldState>> callback) {
         if (ids.isEmpty() || timeoutMs <= 0) throw new IllegalArgumentException("需要字段和正超时");
         Once read = new Once(new Demand(ids,Mode.LATEST).ids,executor,callback);
+        read.progress = progress;
         reads.add(read);
         read.timer = Timer.INSTANCE.schedule(() -> {
             synchronized (VehicleStream.this) {
@@ -90,6 +98,12 @@ final class VehicleStream implements VehicleDataProvider {
         final Map<String,FieldState> results = new LinkedHashMap<>();
         final Executor executor;
         final java.util.function.Consumer<Map<String,FieldState>> callback;
+        java.util.function.BiConsumer<String,FieldState> progress;
+        CompletableFuture<Void> delivery = CompletableFuture.completedFuture(null);
+        void post(Runnable action) {
+            delivery = delivery.handleAsync((unused,error) -> (Void)null)
+                    .thenRunAsync(() -> { if (!closed) action.run(); },executor);
+        }
         ScheduledFuture<?> timer;
         volatile boolean closed;
         Once(Set<String> ids, Executor executor, java.util.function.Consumer<Map<String,FieldState>> callback) {
@@ -106,11 +120,7 @@ final class VehicleStream implements VehicleDataProvider {
         void finish() {
             reads.remove(this);
             timer.cancel(false);
-            CompletableFuture.runAsync(() -> {
-                if (!closed) executor.execute(() -> {
-                    if (!closed) callback.accept(Collections.unmodifiableMap(results));
-                });
-            });
+            post(() -> callback.accept(Collections.unmodifiableMap(results)));
         }
         public void close() {
             synchronized (VehicleStream.this) {

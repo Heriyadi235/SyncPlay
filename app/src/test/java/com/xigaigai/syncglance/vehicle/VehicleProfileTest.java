@@ -32,8 +32,21 @@ public class VehicleProfileTest {
         });
         assertEquals(new TreeSet<>(Arrays.asList("vin","odometer","speed","rpm","externalTemperature")),nativeIds);
         assertEquals(100d,focus.routes.get("engineLoad").did.decode(did(0xF404,"FF")),0);
-        assertEquals(5d,focus.routes.get("fuelRate").did.decode(did(0xF45E,"0064")),0);
-        assertEquals(-5d,focus.routes.get("engineTorquePercent").did.decode(did(0xF462,"78")),0);
+        assertEquals(14,focus.routes.size());
+        assertEquals(9,focus.routes.values().stream().filter(r -> r.did != null).count());
+        assertTrue(focus.requireRunning);
+        for (String model : Arrays.asList("focus","mondeo","kuga")) {
+            VehicleProfile probe = read("probes/"+model,base);
+            assertTrue(probe.routes.size() > 40);
+            assertFalse(focus.routes.containsKey("fuelRate"));
+            VehicleProfile applied = focus.apply(probe,new HashSet<>(Arrays.asList("fuelRate","pid00","rpm")));
+            assertNotNull(applied.routes.get("fuelRate"));
+            assertNull(applied.routes.get("rpm").did);
+            assertFalse(applied.routes.containsKey("pid00"));
+        }
+        VehicleProfile candidates = read("probes/focus",base);
+        assertEquals(5d,candidates.routes.get("fuelRate").did.decode(did(0xF45E,"0064")),0);
+        assertEquals(-5d,candidates.routes.get("engineTorquePercent").did.decode(did(0xF462,"78")),0);
         DidProfile coolant = focus.routes.get("coolantTemperature").did;
         assertEquals(73.171875,coolant.decode(did(0x38f,"124B")),0);
         assertEquals(-1d,coolant.decode(did(0x38f,"FFC0")),0);

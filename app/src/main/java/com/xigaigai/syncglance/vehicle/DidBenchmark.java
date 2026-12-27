@@ -71,10 +71,14 @@ final class DidBenchmark {
         s.valid += valid;
         s.duration += Math.max(end-start,profile.didInterval*1000000L);
         boolean ok = reply != null && Boolean.TRUE.equals(reply.getSuccess()) && valid == group.size();
-        if (ok) s.complete++;
+        if (ok) {
+            s.complete++;
+            if (group.size() > 1) verified.add(new ArrayList<>(group));
+        } else verified.remove(group);
         return (ok ? "完整" : reply == null ? "超时" : "未完整") + " " + valid + "/" + group.size();
     }
 
+    final Set<List<String>> verified = new LinkedHashSet<>();
     JsonObject summary() {
         JsonObject out = new JsonObject();
         stats.forEach((n,s) -> out.add(n.toString(),s.json(n)));
