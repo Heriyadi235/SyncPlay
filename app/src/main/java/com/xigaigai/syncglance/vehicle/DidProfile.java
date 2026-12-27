@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.VehicleDataResultCode;
 import java.util.Collections;
+import java.util.List;
 
 /** 定长十六进制载荷。构造单项 ReadDID，不执行配置提供的表达式。 */
 final class DidProfile {
@@ -31,6 +32,43 @@ final class DidProfile {
     }
     ReadDID request() {
         return new ReadDID().setEcuName(ecu).setDidLocation(Collections.singletonList(did));
+    }
+    /** 按地址匹配，重复项即使其中一条可解码也不采用。 */
+    static final class Item {
+        String status = "MISSING", code, hex;
+        Double value;
+    }
+
+    Item match(String id, List<DIDResult> results) {
+        Item out = new Item();
+        DIDResult found = null;
+        if (results != null) for (DIDResult item : results) {
+            if (item == null) continue;
+            try {
+                if (!Integer.valueOf(did).equals(item.getDidLocation())) continue;
+            } catch (RuntimeException malformedAddress) { continue; }
+            if (found != null) {
+                out.status = "DUPLICATE";
+                return out;
+            }
+            found = item;
+        }
+        if (found == null) return out;
+        out.status = "INVALID";
+        try {
+            out.code = String.valueOf(found.getResultCode());
+            out.hex = found.getData();
+            if (found.getResultCode() != VehicleDataResultCode.SUCCESS) {
+                if (found.getResultCode() != null) out.status = out.code;
+            } else {
+                Double decoded = decode(found);
+                if (VehicleSignals.valid(id,decoded)) {
+                    out.value = decoded;
+                    out.status = "VALID";
+                }
+            }
+        } catch (RuntimeException malformedItem) { /* 仅当前项无效 */ }
+        return out;
     }
     Double decode(DIDResult result) {
         if (result == null || !Integer.valueOf(did).equals(result.getDidLocation())

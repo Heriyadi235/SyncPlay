@@ -85,6 +85,14 @@ public class CapabilityScanTest {
         VehicleProfile focus = VehicleProfileTest.read("ford-focus-c346a",profile);
         DidBenchmark b = new DidBenchmark(focus,Arrays.asList("tirePressure.fl","tirePressure.fr"),1);
         DIDResult left = VehicleProfileTest.did(0x2813,"0291");
+        com.google.gson.JsonObject row = new com.google.gson.JsonObject();
+        DIDResult busy = VehicleProfileTest.did(0x2814,"").setResultCode(
+                com.smartdevicelink.proxy.rpc.enums.VehicleDataResultCode.IGNORED);
+        assertTrue(b.result(2,ok(new ReadDIDResponse().setDidResult(Arrays.asList(busy,left))),
+                row,0,MS).endsWith("1/2"));
+        assertEquals("IGNORED",row.getAsJsonObject("fields").getAsJsonObject("tirePressure.fr")
+                .get("status").getAsString());
+        assertTrue(b.verified.isEmpty());
         assertTrue(b.result(2,ok(new ReadDIDResponse().setDidResult(Arrays.asList(left,left))),
                 new com.google.gson.JsonObject(),0,MS).endsWith("0/2"));
         assertTrue(b.result(2,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(left))),

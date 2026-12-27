@@ -386,42 +386,32 @@ final class VehicleScheduler {
         if (op == null || pending != op) return;
         pending = null;
         if (op.group == null) {
-            finishOne(op,response,now);
+            finishOne(op,response,now,null);
             return;
         }
-        // 任一项缺失、重复或无效，整组退回单项，不发布混合结果。
+        List<DIDResult> values = null;
+        if (response instanceof ReadDIDResponse) {
+            try { values = ((ReadDIDResponse)response).getDidResult(); }
+            catch (RuntimeException malformed) { /* 无法解析的数组按缺项处理 */ }
+        }
         List<String> ids = new ArrayList<>();
-        for (Op part : op.group) ids.add(part.id);
-        if (!completeGroup(op,response)) {
+        boolean complete = values != null && values.size() == op.group.size();
+        for (Op part : op.group) {
+            ids.add(part.id);
+            DidProfile.Item item = part.channel.route.did.match(part.id,values);
+            complete &= item.value != null;
+            finishOne(part,response,now,item);
+        }
+        // 组合失效只影响后续组包，已交付的样本不回滚。
+        if (!complete || !Boolean.TRUE.equals(response.getSuccess())) {
             groups.remove(ids);
             rejected.add(ids);
-            for (Op part : op.group) {
-                part.channel.lastAttempt = 0;
-                part.channel.due = 0;
-            }
-            return;
         }
-        for (Op part : op.group) finishOne(part,response,now);
     }
 
     boolean rejected(List<String> ids) { return rejected.contains(ids); }
 
-    private boolean completeGroup(Op op, RPCResponse response) {
-        try {
-            if (!(response instanceof ReadDIDResponse) || !Boolean.TRUE.equals(response.getSuccess())) return false;
-            List<DIDResult> values = ((ReadDIDResponse)response).getDidResult();
-            if (values == null || values.size() != op.group.size()) return false;
-            for (Op part : op.group) {
-                int count = 0;
-                for (DIDResult value : values)
-                    if (VehicleSignals.valid(part.id,part.channel.route.did.decode(value))) count++;
-                if (count != 1) return false;
-            }
-            return true;
-        } catch (RuntimeException malformed) { return false; }
-    }
-
-    private void finishOne(Op op, RPCResponse response, long now) {
+    private void finishOne(Op op, RPCResponse response, long now, DidProfile.Item itemResult) {
         Channel c = channels.get(op.id);
         boolean success = response != null && Boolean.TRUE.equals(response.getSuccess());
         String code = response == null ? "TIMEOUT" : String.valueOf(response.getResultCode());
@@ -438,13 +428,13 @@ final class VehicleScheduler {
             } else if (success && op.path == GET) {
                 value = VehicleSignals.read(response,op.id);
             } else if (response != null && op.path == DID) {
-                List<DIDResult> results = ((ReadDIDResponse)response).getDidResult();
-                if (results != null) for (DIDResult item : results) {
-                    if (item != null && Objects.equals(item.getDidLocation(),op.channel.route.did.did)) {
-                        code = String.valueOf(item.getResultCode());
-                        value = op.channel.route.did.decode(item);
-                        break;
-                    }
+                if (itemResult == null) itemResult = op.channel.route.did.match(op.id,
+                        ((ReadDIDResponse)response).getDidResult());
+                if (!"DISALLOWED".equals(code) && !"USER_DISALLOWED".equals(code)
+                        && (success || !"MISSING".equals(itemResult.status))) {
+                    value = itemResult.value;
+                    code = value == null ? itemResult.status : "SUCCESS";
+                    success = value != null || "MISSING".equals(code);
                 }
             }
         } catch (RuntimeException invalid) { success = false; code = "INVALID_DATA"; }
@@ -488,6 +478,13 @@ final class VehicleScheduler {
         boolean denied = "USER_DISALLOWED".equals(code) || "DISALLOWED".equals(code);
         Reason reason = denied ? Reason.PERMISSION : response == null ? Reason.TIMEOUT :
                 !success ? Reason.REJECTED : value == null ? Reason.MISSING : Reason.INVALID_VALUE;
+        if (op.path == DID && "IGNORED".equals(code)) {
+            c.due = op.sent + period(id,c) * MS;
+            stream.state(id,stream.field(id).capability,Quality.UNAVAILABLE,Reason.REJECTED,now);
+            stream.resolve(id,stream.field(id));
+            return;
+        }
+        if ("INVALID".equals(code) || "DUPLICATE".equals(code)) reason = Reason.INVALID_VALUE;
         if (denied) c.denied = true;
         if (op.path == GET) {
             c.failed.add(GET);

@@ -224,9 +224,58 @@ public class VehicleSchedulerTest {
         assertEquals(Arrays.asList(0x2813,0x2814),((ReadDID)pair.request).getDidLocation());
         engine.finish(pair,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
                 VehicleProfileTest.did(0x2813,"0287")))),3600*MS);
-        assertNull(stream.field("tirePressure.fl").last);
+        assertNotNull(stream.field("tirePressure.fl").last);
+        assertEquals(Reason.MISSING,stream.field("tirePressure.fr").reason);
         assertNull(engine.next(3700*MS));
-        assertEquals(1,((ReadDID)engine.next(3800*MS).request).getDidLocation().size());
+        assertTrue(engine.rejected(Arrays.asList("tirePressure.fl","tirePressure.fr")));
+        engine.reprobe(Collections.singleton("tirePressure.fr"),3800*MS);
+        assertEquals(Collections.singletonList(0x2814),((ReadDID)engine.next(3800*MS).request).getDidLocation());
+    }
+
+    @Test public void mixedTiresResolveOnceIndividually() throws Exception {
+        List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr","tirePressure.rl","tirePressure.rr");
+        java.util.concurrent.BlockingQueue<Map<String,FieldState>> queue = new java.util.concurrent.LinkedBlockingQueue<>();
+        stream.readOnce(ids,5000,Runnable::run,queue::add);
+        engine.verified(ids);
+        VehicleScheduler.Op group = engine.next(MS);
+        assertEquals(4,group.group.size());
+        engine.finish(group,ok(new ReadDIDResponse().setDidResult(Arrays.asList(
+                VehicleProfileTest.did(0x2816,"0282"),VehicleProfileTest.did(0x2813,"0287"),
+                VehicleProfileTest.did(0x2814,"").setResultCode(VehicleDataResultCode.IGNORED),
+                VehicleProfileTest.did(0x2815,"0282")))),420*MS);
+        Map<String,FieldState> fields = queue.poll(2,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(4,fields.size());
+        for (String id : ids) {
+            if (id.equals("tirePressure.fr")) assertNull(fields.get(id).last);
+            else assertEquals(420*MS,fields.get(id).last.elapsedNanos);
+        }
+        assertTrue(engine.diagnostics().get("tirePressure.fr").contains("IGNORED"));
+        assertNull(engine.next(1000*MS));
+    }
+
+    @Test public void invalidAndDuplicateItemsAreIsolated() {
+        List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr","tirePressure.rl","tirePressure.rr");
+        view.update(demand(ids.toArray(new String[0])));
+        engine.verified(ids);
+        engine.finish(engine.next(MS),ok(new ReadDIDResponse().setDidResult(Arrays.asList(
+                VehicleProfileTest.did(0x2813,"0287"),VehicleProfileTest.did(0x2813,"bad"),
+                VehicleProfileTest.did(0x2814,"zzzz"),VehicleProfileTest.did(0x2816,"0282"),
+                VehicleProfileTest.did(0x2815,"").setResultCode(VehicleDataResultCode.VEHICLE_DATA_NOT_AVAILABLE)
+        ))),420*MS);
+        assertEquals(Quality.INVALID,stream.field("tirePressure.fl").quality);
+        assertEquals(Quality.INVALID,stream.field("tirePressure.fr").quality);
+        assertEquals(Quality.VALID,stream.field("tirePressure.rl").quality);
+        assertEquals(Quality.UNAVAILABLE,stream.field("tirePressure.rr").quality);
+    }
+
+    @Test public void batchTimeoutResolvesEveryField() {
+        List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr");
+        view.update(demand("tirePressure.fl","tirePressure.fr"));
+        engine.verified(ids);
+        VehicleScheduler.Op group = engine.next(MS);
+        assertEquals(2,group.group.size());
+        engine.next(5002*MS);
+        for (String id : ids) assertEquals(Reason.TIMEOUT,stream.field(id).reason);
     }
 
     @Test public void subscriptionDoesNotPollAtDisplayRate() {

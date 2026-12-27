@@ -50,18 +50,11 @@ final class DidBenchmark {
             DidProfile def = profile.routes.get(id).did;
             JsonObject field = new JsonObject();
             field.addProperty("did",String.format(Locale.ROOT,"%04X",def.did));
-            int count = 0;
-            Double value = null;
-            for (DIDResult item : values) {
-                if (item == null || !Objects.equals(item.getDidLocation(),def.did)) continue;
-                count++;
-                field.addProperty("code",String.valueOf(item.getResultCode()));
-                field.addProperty("hex",item.getData());
-                value = def.decode(item);
-            }
-            boolean good = count == 1 && VehicleSignals.valid(id,value);
-            field.addProperty("status",count == 0 ? "MISSING" : count > 1 ? "DUPLICATE" : good ? "VALID" : "INVALID");
-            if (good) { field.addProperty("value",value); valid++; }
+            DidProfile.Item item = def.match(id,values);
+            if (item.code != null) field.addProperty("code",item.code);
+            if (item.hex != null) field.addProperty("hex",item.hex);
+            field.addProperty("status",reply == null ? "TIMEOUT" : item.status);
+            if (item.value != null) { field.addProperty("value",item.value); valid++; }
             details.add(id,field);
         }
         row.add("fields",details);
