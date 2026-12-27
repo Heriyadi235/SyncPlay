@@ -2,39 +2,66 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@color/settings_bg" android:fitsSystemWindows="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="16dp">
+        android:orientation="vertical" android:paddingHorizontal="20dp" android:paddingTop="12dp" android:paddingBottom="32dp">
         <TextView android:id="@+id/scanBack" android:layout_width="match_parent" android:layout_height="52dp"
             android:gravity="center_vertical" android:text="‹  设置     车辆能力探测" android:textStyle="bold"
             android:textSize="19sp" android:textColor="@color/text_primary"/>
         <TextView android:id="@+id/scanHeader" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textSize="16sp" android:textColor="@color/accent"/>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="请在通风处停车，保持发动机运转，车机停留在 SyncPlay 主画面。DID 探测需要原生转速超过 200 rpm。探测会暂停常规轮询，可能读取 VIN、GPS 等数据。请选择实际车辆状态，离开页面将取消探测。"
+            android:text="请在通风处停车，保持发动机运转，车机停留在 SyncPlay 主画面。\n探测期间暂停常规轮询，可能读取 VIN、GPS。离开此页会取消探测。" android:lineSpacingExtra="4dp"
             android:layout_marginTop="12dp" android:textColor="@color/text_secondary"/>
-        <Button android:id="@+id/scanModel" style="@style/PillButton"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:text="选择车型"/>
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="车型与车辆状态" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
+        <Button android:id="@+id/scanModel" style="@style/PillButton" android:text="选择车型"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="0dp" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="探测模块（ECU）" android:textColor="@color/text_secondary"/>
-        <Spinner android:id="@+id/scanEcu" android:layout_width="match_parent" android:layout_height="52dp"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="记录本次车辆状态" android:textColor="@color/text_secondary"/>
+            android:layout_marginTop="16dp" android:text="记录本次车辆状态" android:textColor="@color/text_secondary"/>
         <Spinner android:id="@+id/scanState" android:layout_width="match_parent" android:layout_height="52dp"/>
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="原生车辆数据" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
         <Button android:id="@+id/scanGet" style="@style/PillButton" android:text="逐项查询 VehicleData"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="0dp" />
         <Button android:id="@+id/scanSub" style="@style/PillButton" android:text="验证订阅与通知"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" />
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="DID 测试" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="选择探测模块（ECU） · 需转速超过 200 rpm" android:textColor="@color/text_secondary"/>
+        <Spinner android:id="@+id/scanEcu" android:layout_width="match_parent" android:layout_height="52dp"/>
         <Button android:id="@+id/scanDid" style="@style/PillButton" android:text="逐项验证候选 DID"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" />
         <Button android:id="@+id/scanBatch" style="@style/PillButton" android:text="批量 DID 性能对照"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
-        <Button android:id="@+id/scanApply" style="@style/PillButton" android:text="应用探测结果"
-            android:layout_width="match_parent" android:layout_height="wrap_content"/>
-        <Button android:id="@+id/scanRestore" style="@style/PillButton" android:text="恢复内置参数"
-            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" />
         <Button android:id="@+id/scanCancel" style="@style/PillButton" android:text="停止探测"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="6dp"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" />
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="探测结果" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
+        <Button android:id="@+id/scanApply" style="@style/PillButton" android:text="应用探测结果"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="0dp" />
         <Button android:id="@+id/scanReport" style="@style/PillButton" android:text="预览并分享本次报告"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp"/>
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="12dp" />
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="重置配置" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
+        <Button android:id="@+id/scanRestore" style="@style/PillButton" android:text="恢复内置参数"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="0dp" />
+        <TextView style="@style/SettingsSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="探测记录" android:textSize="14sp"
+            android:textStyle="bold" android:textColor="@color/accent" />
         <TextView android:id="@+id/scanOutput" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:lineSpacingExtra="4dp" android:textColor="@color/text_primary" android:textIsSelectable="true"/>
     </LinearLayout>
