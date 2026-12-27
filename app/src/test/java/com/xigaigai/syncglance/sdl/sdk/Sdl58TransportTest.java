@@ -1,5 +1,8 @@
 package com.xigaigai.syncglance.sdl.sdk;
 
+import com.smartdevicelink.proxy.rpc.AddSubMenuResponse;
+import com.smartdevicelink.proxy.rpc.ReadDID;
+import com.smartdevicelink.proxy.rpc.ReadDIDResponse;
 import com.smartdevicelink.proxy.rpc.Show;
 import com.smartdevicelink.proxy.rpc.ShowResponse;
 import com.smartdevicelink.proxy.rpc.listeners.OnRPCResponseListener;
@@ -8,6 +11,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class Sdl58TransportTest {
+    @Test public void menuReplyCannotCompleteReadDidWithSameNumber() {
+        List<String> mismatches = new ArrayList<>();
+        List<Object> replies = new ArrayList<>();
+        ReadDID request = new ReadDID();
+        request.setCorrelationID(5);
+        OnRPCResponseListener callback = new Sdl58Transport(r -> {}, mismatches::add)
+                .listener(request, replies::add);
+        callback.onResponse(5, new AddSubMenuResponse());
+        assertTrue(replies.isEmpty());
+        assertEquals(Collections.singletonList("ReadDID"), mismatches);
+        ReadDIDResponse expected = new ReadDIDResponse();
+        callback.onResponse(5, expected);
+        assertEquals(Collections.singletonList(expected), replies);
+    }
+
     @Test public void wrongNumberAndDuplicateReplies() {
         List<String> events = new ArrayList<>();
         Show show = new Show();

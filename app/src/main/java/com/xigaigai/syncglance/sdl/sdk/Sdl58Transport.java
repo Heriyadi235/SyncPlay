@@ -29,7 +29,8 @@ public final class Sdl58Transport implements RpcTransport<RPCRequest, RPCRespons
         AtomicBoolean delivered = new AtomicBoolean();
         return new OnRPCResponseListener() {
             @Override public void onResponse(int correlationId, RPCResponse reply) {
-                if (!Objects.equals(request.getCorrelationID(), correlationId)) {
+                if (!Objects.equals(request.getCorrelationID(), correlationId)
+                        || (reply != null && !Objects.equals(request.getFunctionName(), reply.getFunctionName()))) {
                     mismatch.accept(request.getFunctionName());
                     return;
                 }
