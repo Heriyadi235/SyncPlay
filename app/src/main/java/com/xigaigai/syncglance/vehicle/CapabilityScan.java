@@ -51,6 +51,9 @@ final class CapabilityScan {
         }
         return text.toString();
     }
+    void expirePending(long now) {
+        if (pending != null && now - sent >= 5000 * MS) finish(pending,null,now);
+    }
     boolean needsEngine() {
         return !cancelled && pending == null && rows.size() < keys.size()
                 && (mode == VehicleData.ScanMode.DID || benchmark != null);
@@ -260,6 +263,7 @@ final class CapabilityScan {
             if (request instanceof ReadDID) {
                 DidProfile def = profile.routes.get(key).did;
                 List<DIDResult> list = ((ReadDIDResponse)reply).getDidResult();
+                if (list != null && list.size() > 1) { record("UNEXPECTED_RESULTS"); return; }
                 if (list != null) for (DIDResult result : list) {
                     if (result == null || !Objects.equals(result.getDidLocation(),def.did)) continue;
                     row.addProperty("rawHex",result.getData());

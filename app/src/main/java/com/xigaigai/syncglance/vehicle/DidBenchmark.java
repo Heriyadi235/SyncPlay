@@ -70,10 +70,11 @@ final class DidBenchmark {
         s.times.add((end-start)/1000000L);
         s.valid += valid;
         s.duration += Math.max(end-start,profile.didInterval*1000000L);
-        boolean ok = reply != null && Boolean.TRUE.equals(reply.getSuccess()) && valid == group.size();
+        boolean ok = reply != null && Boolean.TRUE.equals(reply.getSuccess())
+                && valid == group.size() && values.size() == group.size();
         if (ok) {
             s.complete++;
-            if (group.size() > 1) verified.add(new ArrayList<>(group));
+            if (group.size() > 1 && s.complete == rounds) verified.add(new ArrayList<>(group));
         } else verified.remove(group);
         return (ok ? "完整" : reply == null ? "超时" : "未完整") + " " + valid + "/" + group.size();
     }

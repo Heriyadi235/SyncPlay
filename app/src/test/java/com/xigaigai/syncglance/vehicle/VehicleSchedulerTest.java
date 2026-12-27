@@ -239,4 +239,20 @@ public class VehicleSchedulerTest {
         assertNull(engine.next(505*MS));
         assertTrue(engine.next(5010*MS).request instanceof GetVehicleData);
     }
+    @Test public void batchDecodesReorderedItemsAndNeverPullsUnrequestedFields() throws Exception {
+        VehicleProfile real = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
+        engine.configure(real,new PermissionProfile(grants),true,0);
+        engine.verified(Arrays.asList("tirePressure.fl","tirePressure.fr"));
+        view.update(demand("tirePressure.fl","tirePressure.fr"));
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse().setRpm(900)),2*MS);
+        VehicleScheduler.Op pair = engine.next(3*MS);
+        assertEquals(2,((ReadDID)pair.request).getDidLocation().size());
+        engine.finish(pair,ok(new ReadDIDResponse().setDidResult(Arrays.asList(
+                VehicleProfileTest.did(0x2814,"0291"),VehicleProfileTest.did(0x2813,"0287")))),410*MS);
+        assertEquals(226.49,(Double)stream.field("tirePressure.fr").last.value,0.02);
+        assertEquals(223.04,(Double)stream.field("tirePressure.fl").last.value,0.02);
+        view.update(demand("tirePressure.fr"));
+        engine.reprobe(Collections.singleton("tirePressure.fr"),510*MS);
+        assertEquals(Collections.singletonList(0x2814),((ReadDID)engine.next(520*MS).request).getDidLocation());
+    }
 }

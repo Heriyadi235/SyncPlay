@@ -37,7 +37,10 @@ public class VehicleProfileTest {
         assertTrue(focus.requireRunning);
         for (String model : Arrays.asList("focus","mondeo","kuga")) {
             VehicleProfile probe = read("probes/"+model,base);
-            assertTrue(probe.routes.size() > 40);
+            long expected = model.equals("focus") ? 53 : model.equals("mondeo") ? 51 : 55;
+            assertEquals(expected,probe.routes.values().stream().filter(route -> route.did != null).count());
+            assertEquals(model.equals("kuga"),probe.routes.containsKey("boosterPressure"));
+            assertEquals(!model.equals("focus"),probe.routes.containsKey("hybridSoc"));
             assertFalse(focus.routes.containsKey("fuelRate"));
             VehicleProfile applied = focus.apply(probe,new HashSet<>(Arrays.asList("fuelRate","pid00","rpm")));
             assertNotNull(applied.routes.get("fuelRate"));

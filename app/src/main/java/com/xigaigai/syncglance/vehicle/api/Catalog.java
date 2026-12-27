@@ -66,6 +66,12 @@ public final class Catalog {
         add("pid00", "支持位图01–20", "bits", STATUS, 0);
         add("pid20", "支持位图21–40", "bits", STATUS, 0);
         add("pid40", "支持位图41–60", "bits", STATUS, 0);
+        add("exhaustTemp", "排气温度", "°C", STATUS, 30000);
+        add("fuelTemp", "燃油温度", "°C", STATUS, 30000);
+        add("oilDistance", "换油后里程", "km", STATUS, 30000);
+        add("batteryAge", "蓄电池使用天数", "天", STATUS, 30000);
+        add("hybridSoc", "动力电池电量", "%", STATUS, 30000);
+        add("boosterPressure", "制动助力压力", "kPa", STATUS, 30000);
         FIELDS = Collections.unmodifiableMap(specs);
     }
     private static void add(String id, String label, String unit, Group group, long period, String... codes) {

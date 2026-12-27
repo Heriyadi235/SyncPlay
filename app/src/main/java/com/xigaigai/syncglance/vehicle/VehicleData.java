@@ -44,6 +44,7 @@ public final class VehicleData {
 
     // 仅在收到详情字段时保存。没有 VIN 时用会话隔离，避免串车。
     private void archive(VehicleScheduler.Op op, long received) {
+        if (op.path != VehicleProfile.Path.DID && !op.id.equals("odometer") && !op.id.equals("fuelLevel")) return;
         Snapshot snapshot = stream.snapshot();
         Session session = snapshot.session;
         String key = session.vehicleKey == null ? session.sessionId : session.vehicleKey;
@@ -141,15 +142,18 @@ public final class VehicleData {
                 if (applicable.isEmpty() || !key.equals(appliedSession)) return;
                 Set<String> ids = new LinkedHashSet<>(prefs.getStringSet(key,Collections.emptySet()));
                 ids.addAll(applicable);
-                prefs.edit().putStringSet(key,ids).apply();
+                prefs.edit().putStringSet(key,ids).putBoolean("hasProfiles",true).apply();
             }
             selectProfile();
             scanText = restore ? "已恢复内置配置" : "已应用有效 DID，原生数据优先";
         });
     }
 
-    private void identify() {
+    public void prepareScan() { worker.execute(() -> identify(true)); }
+
+    private void identify(boolean explicit) {
         if (owner == null || stream.session().connection != Connection.READY
+                || (!explicit && stream.wanted().isEmpty() && !prefs.getBoolean("hasProfiles",false))
                 || !permissions.permits("GetVehicleData",false,"vin")
                 || Objects.equals(identityAttempt,stream.session().sessionId)) return;
         if (stream.session().vehicleKey != null) return;
@@ -194,8 +198,7 @@ public final class VehicleData {
                 return;
             }
             boolean diagnostic = mode == ScanMode.DID || mode == ScanMode.BATCH;
-            if (diagnostic && identityAttempt != null && scheduler.busy(SystemClock.elapsedRealtimeNanos())
-                    && stream.session().vehicleKey == null && !stream.wanted().isEmpty()) {
+            if (diagnostic && stream.wanted().contains("vin") && stream.session().vehicleKey == null) {
                 scanText = "正在读取车辆信息，请稍后再试";
                 return;
             }
@@ -244,6 +247,10 @@ public final class VehicleData {
                 appliedSession = profileKey();
             }
             if (!scan.cancelled && scan.benchmark != null) {
+                for (List<String> group : scan.benchmark.plan) {
+                    tested.remove(group);
+                    scheduler.revoke(group);
+                }
                 for (List<String> group : scan.benchmark.verified) {
                     tested.add(group);
                     scheduler.verified(group);
@@ -256,9 +263,12 @@ public final class VehicleData {
         if (!scanning) return false;
         if (scheduler.busy(now)) return true;
         CapabilityScan active = scan;
+        active.expirePending(now);
         if (active.needsEngine() && !scheduler.engineReady(now)) {
             VehicleScheduler.Op rpm = scheduler.checkRpm(now);
-            scanText = "等待发动机运行（需原生 RPM > 200），请保持停车";
+            scanText = !permissions.permits("GetVehicleData",false,"rpm") || scheduler.userDenied("rpm")
+                    ? "缺少转速读取权限，请授权或停止探测"
+                    : "等待发动机运行（需原生 RPM > 200），请保持停车";
             if (rpm != null) dispatch(owner,rpm);
             return true;
         }
@@ -417,7 +427,7 @@ public final class VehicleData {
         if (owner == null) return;
         scheduler.configure(profile,permissions,false,SystemClock.elapsedRealtimeNanos());
         for (List<String> group : tested) scheduler.verified(group);
-        identify();
+        identify(false);
         routes = scheduler.routes();
         debug = Collections.emptyMap();
         tick();
@@ -425,6 +435,7 @@ public final class VehicleData {
 
     private void demand() {
         worker.execute(() -> {
+            identify(false);
             scheduler.demandChanged(SystemClock.elapsedRealtimeNanos());
             tick();
         });
@@ -437,6 +448,7 @@ public final class VehicleData {
             worker.execute(() -> {
                 if (owner != current || !current.live()) return;
                 scheduler.finish(op,reply,received);
+                if (op.group != null) tested.removeIf(scheduler::rejected);
                 archive(op,received);
                 debug = scheduler.diagnostics();
                 tick();

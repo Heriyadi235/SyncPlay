@@ -63,6 +63,12 @@ final class VehicleSignals {
             case "fuelRate": return n >= 0 && n <= 3276.75;
             case "engineTorquePercent": return n >= -125 && n <= 100;
             case "engineLoad": case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
+            case "exhaustTemp": return n >= 0 && n <= 1275;
+            case "fuelTemp": return n >= -50 && n <= 180;
+            case "batteryAge": return n >= 0 && n <= 10000;
+            case "oilDistance": return n >= 0 && n <= 65535;
+            case "hybridSoc": return n >= 0 && n <= 100;
+            case "boosterPressure": return Math.abs(n) <= 327;
             case "moduleVoltage": return n > 0 && n <= 32;
             case "oilTempObd": case "coolantObd": return n >= -40 && n <= 210;
             case "oilLife": case "batterySoc": return n >= 0 && n <= 100;

@@ -78,6 +78,7 @@ public class CapabilityScanTest {
         assertTrue(scan.done);
         assertEquals(2,batch.summary().getAsJsonObject("2").get("validItems").getAsInt());
         assertEquals(300,batch.summary().getAsJsonObject("2").get("p95Ms").getAsInt());
+        assertTrue(batch.verified.contains(Arrays.asList("coolantTemperature","engineLoad")));
         assertTrue(scan.export(PowerState.UNKNOWN).contains("batchStatistics"));
     }
     @Test public void partialAndDuplicateAreNotComplete() throws Exception {

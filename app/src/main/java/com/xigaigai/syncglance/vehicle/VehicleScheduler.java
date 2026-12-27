@@ -53,6 +53,9 @@ final class VehicleScheduler {
     private long rpmUntil, retryRpm;
     private boolean running;
     private final Set<List<String>> groups = new LinkedHashSet<>();
+    private final Set<List<String>> rejected = new HashSet<>();
+
+    void revoke(List<String> group) { groups.remove(group); rejected.remove(group); }
 
     void verified(List<String> ids) {
         if (ids.size() < 2 || ids.size() > 5) return;
@@ -73,6 +76,7 @@ final class VehicleScheduler {
         Channel rpm = channels.get("rpm");
         if (pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
                 || userDenied("rpm") || !permitted("GetVehicleData","rpm")) return null;
+        rpm.lastAttempt = now;
         retryRpm = now + 3000 * MS;
         return pending = new Op("rpm",GET,now,rpm);
     }
@@ -80,7 +84,7 @@ final class VehicleScheduler {
     private void mergeDue(Op first, Set<String> due) {
         List<String> best = null;
         for (List<String> ids : groups)
-            if (ids.contains(first.id) && due.containsAll(ids) && (best == null || ids.size() > best.size()))
+            if (!rejected.contains(ids) && ids.contains(first.id) && due.containsAll(ids) && (best == null || ids.size() > best.size()))
                 best = ids;
         if (best == null) return;
         List<Integer> addresses = new ArrayList<>();
@@ -125,7 +129,7 @@ final class VehicleScheduler {
             subscribed.clear();
             unsubscribeAfter.clear();
         }
-        if (newSession || profile != next) groups.clear();
+        if (newSession || profile != next) { groups.clear(); rejected.clear(); }
         rpmUntil = retryRpm = 0;
         diagnostics.clear();
         profile = next;
@@ -305,12 +309,13 @@ final class VehicleScheduler {
             if (!once && rate == 0 && c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
             if (candidate == DID) dueDids.add(id);
             if (candidate == DID && profile.requireRunning && !engineReady(now)) continue;
+            if (id.equals("vin") && once) due = -1;
             if (due >= earliest) continue;
             earliest = due;
             selected = id;
             path = candidate;
         }
-        if (!dueDids.isEmpty() && profile.requireRunning && !engineReady(now)) {
+        if (!"vin".equals(selected) && !dueDids.isEmpty() && profile.requireRunning && !engineReady(now)) {
             Op check = checkRpm(now);
             if (check != null) return check;
             for (String id : dueDids) {
@@ -389,6 +394,7 @@ final class VehicleScheduler {
         for (Op part : op.group) ids.add(part.id);
         if (!completeGroup(op,response)) {
             groups.remove(ids);
+            rejected.add(ids);
             for (Op part : op.group) {
                 part.channel.lastAttempt = 0;
                 part.channel.due = 0;
@@ -397,6 +403,8 @@ final class VehicleScheduler {
         }
         for (Op part : op.group) finishOne(part,response,now);
     }
+
+    boolean rejected(List<String> ids) { return rejected.contains(ids); }
 
     private boolean completeGroup(Op op, RPCResponse response) {
         try {

@@ -57,6 +57,10 @@
     "steerAngle": {"sources":["did"],"ecu":"760","did":"3201","bytes":1,"mul":6.25,"signed":true},
     "steerActual": {"sources":["did"],"ecu":"760","did":"3302","bytes":2,"div":10,"add":-780},
     "clusterDistance": {"sources":["did"],"ecu":"720","did":"404C","bytes":3,"div":10},
+    "exhaustTemp": {"sources":["did"],"ecu":"7E0","did":"03F4","bytes":1,"mul":5},
+    "fuelTemp": {"sources":["did"],"ecu":"7E0","did":"0429","bytes":2,"signed":true,"div":64},
+    "oilDistance": {"sources":["did"],"ecu":"7E0","did":"0542","bytes":2},
+    "batteryAge": {"sources":["did"],"ecu":"726","did":"4027","bytes":2},
     "pid00": {"sources":["did"],"ecu":"7E0","did":"F400","bytes":4,"allowAllOnes":true},
     "pid20": {"sources":["did"],"ecu":"7E0","did":"F420","bytes":4,"allowAllOnes":true},
     "pid40": {"sources":["did"],"ecu":"7E0","did":"F440","bytes":4,"allowAllOnes":true}

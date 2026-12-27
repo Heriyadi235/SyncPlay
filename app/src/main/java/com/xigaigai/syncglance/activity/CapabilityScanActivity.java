@@ -28,6 +28,7 @@ public final class CapabilityScanActivity extends AppCompatActivity {
         for (String module : modules) {
             String title;
             switch (module) {
+                case "7E4": title = "动力电池（混动车型）"; break;
                 case "7E0": title = "动力系统"; break;
                 case "726": title = "车身控制"; break;
                 case "760": title = "防抱死制动"; break;
@@ -163,7 +164,7 @@ public final class CapabilityScanActivity extends AppCompatActivity {
             ui.postDelayed(this,350);
         }
     };
-    @Override protected void onStart() { super.onStart(); refresh.run(); }
+    @Override protected void onStart() { super.onStart(); data.prepareScan(); refresh.run(); }
     @Override protected void onStop() {
         ui.removeCallbacks(refresh);
         if (!isChangingConfigurations()) data.cancelScan();
