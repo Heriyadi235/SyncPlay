@@ -16,12 +16,14 @@ final class VehiclePanel {
             "tirePressure.fl", "tirePressure.fr", "tirePressure.rl", "tirePressure.rr");
     private static final int[] VIEWS = {R.id.fuelReading, R.id.distanceReading, R.id.fl, R.id.fr, R.id.rl, R.id.rr};
     private final MainActivity host;
+    private final android.content.SharedPreferences archive;
     private final TextView status;
     private static final VehicleReadCache CACHE = new VehicleReadCache();
     private String session;
 
     VehiclePanel(MainActivity host) {
         this.host = host;
+        archive = host.getSharedPreferences("vehicle-local",0);
         status = host.findViewById(R.id.readStatus);
         status.setOnClickListener(v -> render(true));
     }
@@ -35,12 +37,20 @@ final class VehiclePanel {
     void tick() { render(false); }
 
     private void render(boolean manual) {
-        ((TextView) host.findViewById(R.id.vehicleTitle)).setText(title(VehicleData.instance().registrationLabel()));
         Snapshot s = VehicleData.get().snapshot();
         boolean ready = s.session.connection == Connection.READY;
+        VehicleData data = VehicleData.instance();
+        boolean offline = s.session.connection == Connection.DISCONNECTED;
+        String key = offline ? archive.getString("lastVehicle","") :
+                (s.session.vehicleKey == null ? s.session.sessionId : s.session.vehicleKey);
+        if (offline && !data.manualModel().isEmpty()
+                && !data.manualModel().equals(archive.getString(key+".model",""))) key = "";
+        String name = offline ? archive.getString(key+".name","") : data.registrationLabel();
+        if (name.isEmpty() && !data.database().isEmpty()) name = data.modelName();
+        ((TextView)host.findViewById(R.id.vehicleTitle)).setText(title(name));
         if (!ready) {
             leave();
-            if (s.session.connection == Connection.DISCONNECTED) CACHE.clear();
+            if (offline) CACHE.clear();
         } else if (manual || !Objects.equals(session, s.session.sessionId)) {
             session = s.session.sessionId;
             CACHE.read(VehicleData.get(), session, IDS, manual, android.os.SystemClock.elapsedRealtime(),
@@ -49,11 +59,18 @@ final class VehiclePanel {
         status.setText(!ready ? (s.session.connection == Connection.DISCONNECTED ?
                 "等待连接车辆" : "请在车机上打开 SyncPlay") :
                 CACHE.loading() ? "正在读取车辆数据…" : "查询于 " + android.text.format.DateFormat.format("HH:mm:ss", CACHE.completed()) + "    ·    点击刷新");
+        long oldest = Long.MAX_VALUE, latest = 0;
         for (int i = 0; i < IDS.size(); i++) {
             String id = IDS.get(i);
             FieldState f = ready ? CACHE.get(id) : null;
             if (f == null) f = s.fields.get(id);
             Number n = ready ? value(f) : null;
+            if (n == null && key != null && !key.isEmpty() && archive.contains(key+"."+id)) {
+                n = archive.getFloat(key+"."+id,0);
+                long when = archive.getLong(key+".time."+id,0);
+                oldest = Math.min(oldest,when);
+                latest = Math.max(latest,when);
+            }
             String label = i < 2 ? "" : new String[]{"左前","右前","左后","右后"}[i-2] + "\n";
             String reading = n == null ? (ready ? missing(f) : "—") :
                     Math.round(n.doubleValue()) + (i == 0 ? " %" : i == 1 ? " km" : "");
@@ -63,6 +80,14 @@ final class VehiclePanel {
                 bar.setVisibility(n == null ? View.INVISIBLE : View.VISIBLE);
                 bar.setProgress(n == null ? 0 : Math.round(n.floatValue()));
             }
+            ((TextView)host.findViewById(VIEWS[i])).setAlpha(value(f) == null && n != null || !ready ? 0.72f : 1f);
+        }
+        if (latest > 0) {
+            String date = android.text.format.DateFormat.format("MM-dd HH:mm",oldest).toString();
+            if (latest - oldest >= 60000)
+                date += " 至 " + android.text.format.DateFormat.format("MM-dd HH:mm",latest);
+            status.setText((offline ? "已断开 · 上次读数 " : ready ? "浅色为历史读数 " : "采集暂停 · 历史读数 ")
+                    + date + (ready ? CACHE.loading() ? " · 更新中" : " · 点击刷新" : ""));
         }
     }
 

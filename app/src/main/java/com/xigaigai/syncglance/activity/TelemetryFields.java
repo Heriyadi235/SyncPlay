@@ -31,6 +31,13 @@ final class TelemetryFields implements AutoCloseable {
         return Collections.unmodifiableSet(ids);
     }
 
+    static Set<String> supported(Collection<String> selected, Set<String> enabled) {
+        Set<String> result = new LinkedHashSet<>(select(selected));
+        result.retainAll(enabled);
+        if (result.isEmpty()) for (String id : DEFAULTS) if (enabled.contains(id)) result.add(id);
+        return Collections.unmodifiableSet(result);
+    }
+
     static Map<Long,List<String>> periods(Collection<String> ids) {
         Map<Long,List<String>> map = new LinkedHashMap<>();
         for (FieldSpec spec : OPTIONS)
@@ -49,7 +56,7 @@ final class TelemetryFields implements AutoCloseable {
         for (Long period : new ArrayList<>(groups.keySet()))
             if (!wanted.containsKey(period)) groups.remove(period).close();
         wanted.forEach((period, fields) -> {
-            Demand demand = Demand.every(fields, period, mode);
+            Demand demand = mode == Mode.ALL_SAMPLES ? Demand.record(fields,period) : Demand.every(fields, period, mode);
             Subscription old = groups.get(period);
             if (old == null) groups.put(period, VehicleData.get().subscribe(demand, listener));
             else old.update(demand);

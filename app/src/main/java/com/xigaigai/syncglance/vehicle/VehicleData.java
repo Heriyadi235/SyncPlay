@@ -41,6 +41,30 @@ public final class VehicleData {
     private Link link;
     private ScheduledFuture<?> timer;
     private String salt;
+
+    // 仅在收到详情字段时保存。没有 VIN 时用会话隔离，避免串车。
+    private void archive(VehicleScheduler.Op op, long received) {
+        Snapshot snapshot = stream.snapshot();
+        Session session = snapshot.session;
+        String key = session.vehicleKey == null ? session.sessionId : session.vehicleKey;
+        android.content.SharedPreferences.Editor editor = null;
+        List<VehicleScheduler.Op> parts = op.group == null ? Collections.singletonList(op) : op.group;
+        for (VehicleScheduler.Op part : parts) {
+            String id = part.id;
+            if (!(id.equals("fuelLevel") || id.equals("odometer") || id.startsWith("tirePressure."))) continue;
+            FieldState f = snapshot.fields.get(id);
+            if (f == null || f.quality != Quality.VALID || f.last == null || f.last.elapsedNanos != received
+                    || !(f.last.value instanceof Number)) continue;
+            if (editor == null) {
+                String title = registrationLabel.isEmpty() ? modelName() : registrationLabel;
+                editor = prefs.edit().putString("lastVehicle",key).putString(key+".name",title)
+                        .putString(key+".model",database);
+            }
+            editor.putFloat(key+"."+id,((Number)f.last.value).floatValue())
+                    .putLong(key+".time."+id,System.currentTimeMillis());
+        }
+        if (editor != null) editor.apply();
+    }
     private android.content.SharedPreferences prefs;
     private volatile Map<String,VehicleProfile> databases = Collections.emptyMap();
     private volatile String manualModel = "";
@@ -413,6 +437,7 @@ public final class VehicleData {
             worker.execute(() -> {
                 if (owner != current || !current.live()) return;
                 scheduler.finish(op,reply,received);
+                archive(op,received);
                 debug = scheduler.diagnostics();
                 tick();
             });

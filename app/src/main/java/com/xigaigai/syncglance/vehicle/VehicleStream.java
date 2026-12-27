@@ -225,7 +225,7 @@ final class VehicleStream implements VehicleDataProvider {
 
         // 队列过载时压缩连续样本为显式缺口；极端控制事件风暴用完整快照重新同步。
         void enqueue(Object item) {
-            if (item instanceof Event && demand.intervalMs > 0) {
+            if (item instanceof Event && !demand.rawSamples && demand.intervalMs > 0) {
                 Event e = (Event)item;
                 if (e.kind == Kind.SESSION || e.kind == Kind.GAP) nextSample.clear();
                 if (e.kind == Kind.SAMPLE) {

@@ -41,6 +41,11 @@ public interface VehicleDataProvider {
         public final Set<String> ids;
         public final Mode mode;
         public final long intervalMs;
+        public final boolean rawSamples;
+        public static Demand record(Collection<String> ids, long intervalMs) {
+            if (intervalMs < 100 || intervalMs > 86400000L) throw new IllegalArgumentException("周期超出范围");
+            return new Demand(ids,Mode.ALL_SAMPLES,intervalMs,true);
+        }
         /** 保留原有事件驱动模式。显式周期请使用 every。 */
         public Demand(Collection<String> ids, Mode mode) { this(ids,mode,0); }
         public static Demand every(Collection<String> ids, long intervalMs, Mode mode) {
@@ -48,6 +53,10 @@ public interface VehicleDataProvider {
             return new Demand(ids,mode,intervalMs);
         }
         private Demand(Collection<String> ids, Mode mode, long intervalMs) {
+            this(ids,mode,intervalMs,false);
+        }
+        private Demand(Collection<String> ids, Mode mode, long intervalMs, boolean raw) {
+            rawSamples = raw;
             this.intervalMs = intervalMs;
             if (!Catalog.FIELDS.keySet().containsAll(ids)) throw new IllegalArgumentException("未知车辆字段");
             this.ids = Collections.unmodifiableSet(new LinkedHashSet<>(ids));

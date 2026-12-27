@@ -30,7 +30,7 @@ public class TelemetryLogTest {
             assertFalse(log.accepts(new Session("a", "", "NONE", Connection.DISCONNECTED, Reason.OFFLINE, 0, 0)));
         }
         String text = TelemetryLog.read(TelemetryLog.list(folder.getRoot())[0], false);
-        assertTrue(text.contains("0.500 s"));
+        assertTrue(text.contains("0.500000000 s"));
         assertTrue(text.contains("0.0 km/h"));
         assertTrue(text.contains("850.0 rpm"));
     }
@@ -44,6 +44,11 @@ public class TelemetryLogTest {
         java.io.File[] files = TelemetryLog.list(folder.getRoot());
         assertEquals(10, files.length);
         assertEquals(100, TelemetryLog.read(files[0], false).split("\n").length);
+    }
+
+    @Test public void profileFiltersSelection() {
+        assertEquals(java.util.Collections.singleton("rpm"),TelemetryFields.supported(
+                java.util.Arrays.asList("gear","rpm"),java.util.Collections.singleton("rpm")));
     }
 
     @Test public void selectionFiltersIdentityAndPreservesCadence() throws Exception {

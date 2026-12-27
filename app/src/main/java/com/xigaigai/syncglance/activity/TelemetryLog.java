@@ -7,7 +7,7 @@ import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.*;
 import java.io.*;
 import java.util.*;
 
-/** 每行保存一条真实样本或缺口，使用相对时间，不保存车辆身份。仅在记录线程使用。 */
+/** 每行保存一条真实样本，使用相对时间，不保存车辆身份。仅在记录线程使用。 */
 final class TelemetryLog implements Closeable {
     private final File dir;
     private final long origin;
@@ -41,12 +41,7 @@ final class TelemetryLog implements Closeable {
     void append(Event e) throws IOException {
         if (!accepts(e.session) || e.elapsedNanos < origin) return;
         String data;
-        if (e.kind == Kind.GAP && out != null) {
-            Set<String> affected = new LinkedHashSet<>(e.gap.fields);
-            affected.retainAll(selected);
-            if (affected.isEmpty()) return;
-            data = "数据间断  " + affected + "  " + e.gap.reason;
-        } else if (e.kind == Kind.SAMPLE && selected.contains(e.fieldId)
+        if (e.kind == Kind.SAMPLE && selected.contains(e.fieldId)
                 && e.state.quality == Quality.VALID && e.state.last != null) {
             FieldSpec spec = com.xigaigai.syncglance.vehicle.api.Catalog.FIELDS.get(e.fieldId);
             if (spec == null || !spec.recordable || spec.sensitive || e.state.last.value == null) return;
@@ -61,7 +56,7 @@ final class TelemetryLog implements Closeable {
             }
             count++;
         } else return;
-        out.write(String.format(Locale.ROOT, "%7.3f s    %s%n", (e.elapsedNanos - origin) / 1e9, data));
+        out.write(String.format(Locale.ROOT, "%7.9f s    %s%n", (e.state.last.elapsedNanos - origin) / 1e9, data));
         out.flush();
     }
 

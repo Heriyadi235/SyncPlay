@@ -91,4 +91,30 @@ public class VehicleStreamTest {
             assertTrue(e.gap.dropped > 0);
         } finally { release.countDown(); }
     }
+    @Test public void incrementalResultsPrecedeCompletion() throws Exception {
+        VehicleStream stream = new VehicleStream(System::nanoTime,() -> {});
+        stream.connect(ready("A"),0);
+        java.util.concurrent.BlockingQueue<String> result = new java.util.concurrent.LinkedBlockingQueue<>();
+        stream.readOnce(Arrays.asList("rpm","speed"),5000,Runnable::run,
+                (id,f) -> result.add(id),map -> result.add("all"+map.size()));
+        stream.sample("rpm",860d,10,Source.NOTIFICATION);
+        assertEquals("rpm",result.poll(2,TimeUnit.SECONDS));
+        assertTrue(stream.wanted().contains("speed"));
+        stream.sample("speed",0d,20,Source.NOTIFICATION);
+        assertEquals("speed",result.poll(2,TimeUnit.SECONDS));
+        assertEquals("all2",result.poll(2,TimeUnit.SECONDS));
+    }
+
+    @Test public void recordingRetainsFasterNotifications() throws Exception {
+        VehicleStream stream = new VehicleStream(System::nanoTime,() -> {});
+        stream.connect(ready("A"),0);
+        Sink sink = new Sink();
+        try (Subscription sub = stream.subscribe(Demand.record(Collections.singleton("rpm"),500),sink)) {
+            stream.sample("rpm",810d,10,Source.NOTIFICATION);
+            stream.sample("rpm",820d,20,Source.NOTIFICATION);
+            assertEquals(Kind.CATALOG,sink.events.poll(2,TimeUnit.SECONDS).kind);
+            assertEquals(10,sink.events.poll(2,TimeUnit.SECONDS).state.last.elapsedNanos);
+            assertEquals(20,sink.events.poll(2,TimeUnit.SECONDS).state.last.elapsedNanos);
+        }
+    }
 }

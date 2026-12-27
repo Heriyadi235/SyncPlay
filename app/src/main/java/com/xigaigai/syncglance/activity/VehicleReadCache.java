@@ -26,7 +26,10 @@ final class VehicleReadCache {
             return;
         }
         started = now;
-        pending = provider.readOnce(fields, 15000, main, values -> {
+        results = new LinkedHashMap<>();
+        pending = provider.readOnce(fields, 15000, main, (field,value) -> {
+            if (Objects.equals(id,session) && pending != null) results.put(field,value);
+        }, values -> {
             if (!Objects.equals(id, session)) return;
             pending = null;
             results = values;

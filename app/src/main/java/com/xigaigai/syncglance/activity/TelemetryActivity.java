@@ -19,6 +19,18 @@ public final class TelemetryActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private TelemetryFields live;
     private Set<String> selected;
+    private Set<String> enabled = Collections.emptySet();
+
+    private void filterFields() {
+        Set<String> current = VehicleData.instance().supported();
+        if (enabled == current) return;
+        enabled = current;
+        selected = TelemetryFields.supported(getSharedPreferences("telemetry", MODE_PRIVATE)
+                .getStringSet("fields", Collections.emptySet()),enabled);
+        buildGrid();
+        if (live != null) live.update(selected);
+        if (!selected.isEmpty()) TelemetryRecorder.update(selected);
+    }
     private final Map<String, TextView> readings = new LinkedHashMap<>();
     private File dir;
     private Button toggle;
@@ -28,9 +40,7 @@ public final class TelemetryActivity extends AppCompatActivity {
         setContentView(R.layout.activity_telemetry);
         dir = new File(getNoBackupFilesDir(), "telemetry");
         findViewById(R.id.telemetryBack).setOnClickListener(v -> finish());
-        selected = TelemetryFields.select(getSharedPreferences("telemetry", MODE_PRIVATE)
-                .getStringSet("fields", Collections.emptySet()));
-        buildGrid();
+        filterFields();
         findViewById(R.id.addFields).setOnClickListener(v -> chooseFields());
         toggle = findViewById(R.id.toggleRecording);
         toggle.setOnClickListener(v -> {
@@ -57,6 +67,7 @@ public final class TelemetryActivity extends AppCompatActivity {
     }
 
     private void render() {
+        filterFields();
         Snapshot s = VehicleData.get().snapshot();
         boolean ready = s.session.connection == Connection.READY;
         text(R.id.liveState, ready ? "实时查看" : s.session.connection == Connection.DISCONNECTED ?
@@ -77,7 +88,7 @@ public final class TelemetryActivity extends AppCompatActivity {
         });
         text(R.id.recordState, TelemetryRecorder.status);
         toggle.setText(TelemetryRecorder.active ? "停止记录" : "开始记录");
-        toggle.setEnabled(ready || TelemetryRecorder.active);
+        toggle.setEnabled((ready && !selected.isEmpty()) || TelemetryRecorder.active);
         main.postDelayed(this::render, 500);
     }
 
@@ -128,6 +139,7 @@ public final class TelemetryActivity extends AppCompatActivity {
         Set<String> draft = new LinkedHashSet<>(selected);
         Group previous = null;
         for (FieldSpec spec : TelemetryFields.OPTIONS) {
+            if (!enabled.contains(spec.id)) continue;
             if (previous != spec.group) {
                 previous = spec.group;
                 TextView heading = new TextView(this);
