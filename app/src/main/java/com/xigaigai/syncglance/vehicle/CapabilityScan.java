@@ -29,7 +29,10 @@ final class CapabilityScan {
         for (JsonElement element : rows) {
             JsonObject item = element.getAsJsonObject();
             String id = item.get("parameter").getAsString();
-            if ("VALID".equals(item.get("result").getAsString()) && !id.startsWith("pid")) valid.add(id);
+            if (!id.startsWith("pid") && ("VALID".equals(item.get("result").getAsString())
+                    || ("NOTIFIED".equals(item.get("result").getAsString())
+                    && item.has("notification") && "VALID".equals(item.get("notification").getAsString()))))
+                valid.add(id);
         }
         return valid;
     }
@@ -47,6 +50,10 @@ final class CapabilityScan {
             text.append(id);
         }
         return text.toString();
+    }
+    boolean needsEngine() {
+        return !cancelled && pending == null && rows.size() < keys.size()
+                && (mode == VehicleData.ScanMode.DID || benchmark != null);
     }
     private RPCRequest pending;
     private long sent, due, waitUntil;

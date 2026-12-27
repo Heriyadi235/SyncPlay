@@ -41,6 +41,100 @@ public final class VehicleData {
     private Link link;
     private ScheduledFuture<?> timer;
     private String salt;
+    private android.content.SharedPreferences prefs;
+    private volatile Map<String,VehicleProfile> databases = Collections.emptyMap();
+    private volatile String manualModel = "";
+    private volatile String database = "";
+    private volatile Set<String> applicable = Collections.emptySet();
+    private String appliedSession;
+    private String identityAttempt;
+    private final Set<List<String>> tested = new LinkedHashSet<>();
+
+    public String manualModel() { return manualModel; }
+    public String database() { return database; }
+    public String modelName() {
+        VehicleProfile probe = databases.get(database);
+        return probe == null ? "未匹配" : probe.name;
+    }
+    public Set<String> supported() {
+        VehicleProfile current = profile;
+        return current == null ? Collections.emptySet() : current.routes.keySet();
+    }
+    public Set<String> applicable() { return applicable; }
+
+    private VehicleProfile baseProfile() {
+        if (manualModel.equals("focus")) {
+            for (VehicleProfile item : profiles)
+                if (item.model.equalsIgnoreCase("C346A FOCUS CHINA")) return item;
+        }
+        return manualModel.isEmpty() ? VehicleProfile.select(profiles,make,model,year) : profiles.get(0);
+    }
+
+    private String profileKey() {
+        String key = stream.session().vehicleKey;
+        return "enabled." + database + "." + (key == null ? "manual" : key);
+    }
+
+    private void selectProfile() {
+        VehicleProfile base = baseProfile();
+        String auto = Objects.toString(model,"").toLowerCase(Locale.ROOT);
+        database = manualModel;
+        if (database.isEmpty()) for (String id : databases.keySet())
+            if (auto.contains(id)) { database = id; break; }
+        VehicleProfile probe = databases.get(database);
+        String key = profileKey();
+        Set<String> saved = stream.session().vehicleKey != null || !manualModel.isEmpty()
+                ? prefs.getStringSet(key,Collections.emptySet()) : Collections.emptySet();
+        profile = probe == null || saved.isEmpty() ? base : base.apply(probe,saved);
+        appliedSession = key;
+        applicable = Collections.emptySet();
+        if (owner != null && owner.live()) reset();
+    }
+
+    public void selectModel(String id) {
+        worker.execute(() -> {
+            if (scanning || profiles.isEmpty() || (!id.isEmpty() && !databases.containsKey(id))) return;
+            manualModel = id;
+            prefs.edit().putString("manualModel",id).apply();
+            tested.clear();
+            selectProfile();
+            scanText = "已切换车型配置";
+        });
+    }
+
+    public void applyScan(boolean restore) {
+        worker.execute(() -> {
+            if (scanning || owner == null || database.isEmpty()) return;
+            if (stream.session().vehicleKey == null && manualModel.isEmpty()) {
+                scanText = "未取得 VIN，请先手动选择车型后重新探测";
+                return;
+            }
+            String key = profileKey();
+            if (restore) {
+                prefs.edit().remove(key).remove("enabled." + database + ".manual").apply();
+                tested.clear();
+            } else {
+                if (applicable.isEmpty() || !key.equals(appliedSession)) return;
+                Set<String> ids = new LinkedHashSet<>(prefs.getStringSet(key,Collections.emptySet()));
+                ids.addAll(applicable);
+                prefs.edit().putStringSet(key,ids).apply();
+            }
+            selectProfile();
+            scanText = restore ? "已恢复内置配置" : "已应用有效 DID，原生数据优先";
+        });
+    }
+
+    private void identify() {
+        if (owner == null || stream.session().connection != Connection.READY
+                || !permissions.permits("GetVehicleData",false,"vin")
+                || Objects.equals(identityAttempt,stream.session().sessionId)) return;
+        if (stream.session().vehicleKey != null) return;
+        identityAttempt = stream.session().sessionId;
+        RegistrationSession from = owner;
+        stream.readOnce(Collections.singleton("vin"),5000,worker,unused -> {
+            if (owner == from && !scanning && !profileKey().equals(appliedSession)) selectProfile();
+        });
+    }
     public enum ScanMode { GET, SUBSCRIBE, DID, BATCH }
     private CapabilityScan scan;
     private String make, model, year;
@@ -55,7 +149,7 @@ public final class VehicleData {
     public String scanText() { return scanText; }
     public Map<String,String> didOptions() {
         Map<String,String> options = new LinkedHashMap<>();
-        VehicleProfile current = profile;
+        VehicleProfile current = databases.get(database);
         if (current != null) for (FieldSpec spec : stream.snapshot().catalog.values()) {
             VehicleProfile.Route route = current.routes.get(spec.id);
             if (route != null && route.did != null) options.put(spec.id,String.format(Locale.ROOT,
@@ -75,9 +169,19 @@ public final class VehicleData {
                 scanText = "等待车机进入 FULL 并下发权限";
                 return;
             }
-            scan = new CapabilityScan(mode,profile,manual,power());
+            boolean diagnostic = mode == ScanMode.DID || mode == ScanMode.BATCH;
+            if (diagnostic && identityAttempt != null && scheduler.busy(SystemClock.elapsedRealtimeNanos())
+                    && stream.session().vehicleKey == null && !stream.wanted().isEmpty()) {
+                scanText = "正在读取车辆信息，请稍后再试";
+                return;
+            }
+            VehicleProfile source = diagnostic ? databases.get(database) : profile;
+            if (source == null) { scanText = "请先手动选择探测车型"; return; }
+            applicable = Collections.emptySet();
+            scan = new CapabilityScan(mode,source,manual,power());
+            if (mode == ScanMode.DID && !selection.isEmpty()) scan.keys.retainAll(selection);
             if (mode == ScanMode.BATCH) {
-                try { scan.benchmark(new DidBenchmark(profile,selection,rounds)); }
+                try { scan.benchmark(new DidBenchmark(source,selection,rounds)); }
                 catch (IllegalArgumentException e) { scanText = e.getMessage(); return; }
             }
             scan.report.addProperty("make",make);
@@ -107,13 +211,33 @@ public final class VehicleData {
     }
     private void publishScan() {
         scanText = scan.status();
-        if (scan.done) lastReport = scan.export(power());
+        if (scan.done) {
+            lastReport = scan.export(power());
+            if (!scan.cancelled && scan.mode == ScanMode.DID) {
+                Set<String> ids = scan.validKeys();
+                ids.remove("rpm");
+                applicable = Collections.unmodifiableSet(ids);
+                appliedSession = profileKey();
+            }
+            if (!scan.cancelled && scan.benchmark != null) {
+                for (List<String> group : scan.benchmark.verified) {
+                    tested.add(group);
+                    scheduler.verified(group);
+                }
+            }
+        }
         scanning = !scan.done;
     }
     private boolean scanTick(long now) {
         if (!scanning) return false;
         if (scheduler.busy(now)) return true;
         CapabilityScan active = scan;
+        if (active.needsEngine() && !scheduler.engineReady(now)) {
+            VehicleScheduler.Op rpm = scheduler.checkRpm(now);
+            scanText = "等待发动机运行（需原生 RPM > 200），请保持停车";
+            if (rpm != null) dispatch(owner,rpm);
+            return true;
+        }
         RPCRequest request = active.next(now,permissions,scheduler);
         publishScan();
         if (request != null) {
@@ -135,7 +259,16 @@ public final class VehicleData {
     public void init(Context app) {
         worker.execute(() -> {
             profiles = VehicleProfile.load(app.getAssets());
-            android.content.SharedPreferences prefs = app.getSharedPreferences("vehicle-local",0);
+            prefs = app.getSharedPreferences("vehicle-local",0);
+            Map<String,VehicleProfile> files = new LinkedHashMap<>();
+            if (profiles.isEmpty()) return;
+            for (String id : Arrays.asList("focus","mondeo","kuga")) {
+                try { files.put(id,VehicleProfile.read(app.getAssets(),"probes/"+id+".json",profiles.get(0))); }
+                catch (Exception bad) { Log2.w("Vehicle","候选库读取失败 " + id); }
+            }
+            databases = Collections.unmodifiableMap(files);
+            manualModel = prefs.getString("manualModel","");
+            selectProfile();
             salt = prefs.getString("salt",null);
             if (salt == null) {
                 salt = UUID.randomUUID().toString();
@@ -160,11 +293,13 @@ public final class VehicleData {
             make = model = year = null;
             owner = session;
             link = next;
-            profile = profiles.get(0);
+            tested.clear();
+            profile = baseProfile();
             permissions = PermissionProfile.UNKNOWN;
             stream.connect(new Session(UUID.randomUUID().toString(),null,"CONNECTING",Connection.CONNECTING,
                     Reason.WAITING,now,utc),now);
             scheduler.configure(profile,permissions,true,now);
+            selectProfile();
             routes = Collections.emptyMap();
             debug = Collections.emptyMap();
         });
@@ -178,12 +313,9 @@ public final class VehicleData {
             year = type.getModelYear();
             registrationLabel = ((year == null ? "" : year.trim()) + " "
                     + (model == null ? "" : model.trim())).trim();
-            VehicleProfile selected = VehicleProfile.select(profiles,make,model,year);
-            if (profile != selected) {
-                if (scanning) scan.cancelled = true;
-                profile = selected;
-                reset();
-            }
+            if (scanning) scan.cancelled = true;
+            tested.clear();
+            selectProfile();
         });
     }
     public void permissions(RegistrationSession session, PermissionProfile grants) {
@@ -224,7 +356,8 @@ public final class VehicleData {
             link = null;
             debug = Collections.emptyMap();
             routes = Collections.emptyMap();
-            profile = null;
+            applicable = Collections.emptySet();
+            tested.clear();
             if (timer != null) timer.cancel(false);
         });
     }
@@ -259,6 +392,8 @@ public final class VehicleData {
     private void reset() {
         if (owner == null) return;
         scheduler.configure(profile,permissions,false,SystemClock.elapsedRealtimeNanos());
+        for (List<String> group : tested) scheduler.verified(group);
+        identify();
         routes = scheduler.routes();
         debug = Collections.emptyMap();
         tick();
@@ -271,6 +406,19 @@ public final class VehicleData {
         });
     }
 
+    private void dispatch(RegistrationSession current, VehicleScheduler.Op op) {
+        Log2.i("Vehicle",profile.name + " " + op.id + " " + op.path);
+        link.send(current,permissions,op.request,reply -> {
+            long received = SystemClock.elapsedRealtimeNanos();
+            worker.execute(() -> {
+                if (owner != current || !current.live()) return;
+                scheduler.finish(op,reply,received);
+                debug = scheduler.diagnostics();
+                tick();
+            });
+        });
+    }
+
     private void tick() {
         if (timer != null) timer.cancel(false);
         RegistrationSession current = owner;
@@ -279,20 +427,15 @@ public final class VehicleData {
             if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
             long now = SystemClock.elapsedRealtimeNanos();
             if (scanTick(now)) return;
+            if (stream.session().vehicleKey != null && !profileKey().equals(appliedSession)) {
+                selectProfile();
+                return;
+            }
             boolean timeout = scheduler.timedOut(now);
             VehicleScheduler.Op op = scheduler.next(now);
             if (timeout) debug = scheduler.diagnostics();
             if (op == null) return;
-            Log2.i("Vehicle",profile.name + " " + op.id + " " + op.path);
-            link.send(current,permissions,op.request,reply -> {
-                long received = SystemClock.elapsedRealtimeNanos();
-                worker.execute(() -> {
-                    if (owner != current || !current.live()) return;
-                    scheduler.finish(op,reply,received);
-                    debug = scheduler.diagnostics();
-                    tick();
-                });
-            });
+            dispatch(current,op);
         } catch (RuntimeException error) {
             Log2.e("Vehicle","采集失败",error);
         } finally {
