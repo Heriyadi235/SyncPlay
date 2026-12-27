@@ -49,6 +49,8 @@ public final class Log2 {
      * 而车机上的行为往往无法复现，事后开关就晚了。
      */
     private static volatile boolean rawEnabled = true;
+    private static volatile boolean detailedConnection;
+    private static final ConnectionSummary summary = new ConnectionSummary();
 
     // ---------------- 落盘 ----------------
 
@@ -103,6 +105,7 @@ public final class Log2 {
     public static void init(Context ctx) {
         if (appContext == null) {
             appContext = ctx.getApplicationContext();
+            detailedConnection = appContext.getSharedPreferences("logging", 0).getBoolean("connection", false);
             rawEnabled = appContext.getSharedPreferences("logging", 0).getBoolean("raw", true);
         }
         if (logFile == null) {
@@ -212,6 +215,20 @@ public final class Log2 {
         i("Config", "原始JSON记录：" + (on ? "开" : "关"));
     }
 
+    public static boolean isDetailedConnection() { return detailedConnection; }
+
+    public static void setDetailedConnection(boolean enabled) {
+        detailedConnection = enabled;
+        if (appContext != null) appContext.getSharedPreferences("logging", 0)
+                .edit().putBoolean("connection", enabled).apply();
+    }
+
+    public static void connection(String tag, String message) {
+        if (detailedConnection) emit(tag, message, false);
+    }
+
+    public static synchronized String connectionSummary() { return summary.text(); }
+
     public static boolean isRawEnabled() { return rawEnabled; }
 
     // ---------------- 正常日志 ----------------
@@ -276,10 +293,15 @@ public final class Log2 {
     private static final int MAX_TRACE_LINES = 40;
 
     private static void emit(String tag, String msg) {
+        emit(tag, msg, true);
+    }
+
+    private static void emit(String tag, String msg, boolean includeInSummary) {
         final String ui = TS_UI.format(new Date()) + "  " + msg;
         final String full = TS_FULL.format(new Date()) + "  [" + tag + "] " + msg;
 
         synchronized (Log2.class) {
+            if (includeInSummary) summary.add(tag, msg, ui);
             uiLines.addLast(ui);
             while (uiLines.size() > MAX_UI_LINES) uiLines.removeFirst();
 
@@ -362,6 +384,7 @@ public final class Log2 {
     public static void clear() {
         synchronized (Log2.class) {
             uiLines.clear();
+            summary.clear();
             fullLog.setLength(0);
             pending.setLength(0);
         }

@@ -251,10 +251,7 @@ public class MainActivity extends AppCompatActivity {
                     + "   ·   待确认 " + s.total.pending;
         }
         ((TextView)findViewById(R.id.rpcSummary)).setText(summary);
-        String log = Log2.getUiLog().trim();
-        int start = log.length();
-        for (int i = 0; i < 3 && start >= 0; i++) start = log.lastIndexOf('\n', start - 1);
-        ((TextView)findViewById(R.id.logSummary)).setText(log.isEmpty() ? "暂无日志" : log.substring(start + 1));
+        ((TextView)findViewById(R.id.logSummary)).setText(Log2.connectionSummary());
     }
 
     /** 计时卡 */
@@ -406,7 +403,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (!openAmap()) return;
         toast("已打开高德，正在连接…");
-        Log2.i(TAG, "手动拉起高德，5 秒后重绑 AmapLink");
+        Log2.connection(TAG, "手动拉起高德，5 秒后重绑 AmapLink");
         main.postDelayed(amap::wakeUpFromMapLaunch, 5000);
     }
 
@@ -491,20 +488,6 @@ public class MainActivity extends AppCompatActivity {
         // 只在页面可见时刷新状态；onPause 会停掉
         main.removeCallbacks(stateTicker);
         main.postDelayed(stateTicker, STATE_TICK_MS);
-
-        /*
-         * 用户回到主界面 = 一次「他可能刚开过高德」的时机。
-         * 这是**一次性**调用，不是轮询：只在页面可见时触发，没有定时器。
-         * wakeUp() 内部自带幂等：已连接 / 正在连接中都会静默返回。
-         */
-        main.postDelayed(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            AmapLinkClient amap = AmapLinkClient.get(this);
-            if (!amap.isRegistered()) {
-                Log2.i(TAG, "主界面恢复，补一次 AmapLink 重试（若已连接则静默跳过）");
-                amap.wakeUp();
-            }
-        }, 1500);
     }
 
     @Override

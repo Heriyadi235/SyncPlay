@@ -67,6 +67,9 @@ public class SettingsActivity extends AppCompatActivity {
 
         new VehiclePhoto(this);
         new WeatherSettings(this);
+        android.widget.Switch details = findViewById(R.id.swConnectionLog);
+        details.setChecked(Log2.isDetailedConnection());
+        details.setOnCheckedChangeListener((button, enabled) -> Log2.setDetailedConnection(enabled));
         android.widget.Switch rawJson = findViewById(R.id.swRawJson);
         rawJson.setChecked(Log2.isRawEnabled());
         rawJson.setOnCheckedChangeListener((button, enabled) -> Log2.setRawEnabled(enabled));
@@ -132,12 +135,12 @@ public class SettingsActivity extends AppCompatActivity {
         findViewById(R.id.btnReconnectNav).setOnClickListener(v -> {
             AmapLinkClient amap = AmapLinkClient.get(this);
             if (amap.isRegistered() && amap.isLinkAlive()) {
-                Log2.i(TAG, "手动重新连接 → 连接正常，跳过");
+                Log2.connection(TAG, "手动重新连接 → 连接正常，跳过");
                 toast("连接正常，无需重连");
                 return;
             }
             toast("正在重新连接高德…");
-            Log2.i(TAG, "手动重新连接 AmapLink（连接已失效或未连接）");
+            Log2.connection(TAG, "手动重新连接 AmapLink（连接已失效或未连接）");
             amap.wakeUpFromMapLaunch();
         });
 

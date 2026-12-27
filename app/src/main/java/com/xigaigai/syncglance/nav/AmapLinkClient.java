@@ -152,8 +152,12 @@ public class AmapLinkClient {
 
     // 绑定代际，防止旧回调污染
     private long generation = 0;
-    private boolean closed = false;
-    private int attempts = 0;
+    private final AmapRetryWindow window = new AmapRetryWindow();
+    private final Runnable delayedBind = () -> {
+        if (window.consume()) bind();
+    };
+    private volatile boolean closed = false;
+    private volatile int attempts = 0;
     private volatile Attempt current;
     private int remoteUid = -1;
 
@@ -163,6 +167,7 @@ public class AmapLinkClient {
 
     private AmapLinkClient(Context ctx) {
         this.ctx = ctx;
+        if (ctx instanceof android.app.Application) observeForeground((android.app.Application) ctx);
         try {
             remoteUid = ctx.getPackageManager()
                     .getApplicationInfo(PKG, 0).uid;
@@ -241,11 +246,9 @@ public class AmapLinkClient {
         }
         boolean alive = isLinkAlive();
         if (!alive) {
-            Log2.w(TAG, "⚠ 主动探测发现连接已死（binder 不可用），高德可能被关闭");
+            Log2.connection(TAG, "高德连接探活失败");
             if (reconnectIfDead) {
-                // 把假活的 registered 清掉，否则 wakeUp 会以为"已连接"直接返回
-                releaseDeadBinding();
-                wakeUpFromMapLaunch();
+                wakeUp();
             }
         }
         return alive;
@@ -276,21 +279,7 @@ public class AmapLinkClient {
         return inst != null && inst.isLinkAlive();
     }
 
-    /**
-     * 清掉已经死掉的绑定状态。
-     *
-     * <p>不能只置 {@code registered = false} —— 旧的 {@code Attempt} 还占着
-     * {@code current}，会导致 {@code bind()} 里的 {@code if (current != null) return}
-     * 永远挡住新连接。必须 retire 掉。</p>
-     */
-    private void releaseDeadBinding() {
-        Attempt old;
-        synchronized (this) {
-            old = current;
-            current = null;
-        }
-        if (old != null) old.retire();
-    }
+
 
     /**
      * 主界面「导航」那一行显示的状态。
@@ -355,20 +344,37 @@ public class AmapLinkClient {
 
     // ---------------- 启动 / 停止 ----------------
 
-    public void start() {
-        synchronized (this) {
-            if (!closed && current != null) {
-                Log2.i(TAG, "已在运行");
-                return;
+    private void observeForeground(android.app.Application app) {
+        app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            private int visible;
+            private boolean opened;
+            private final Runnable resume = () -> {
+                if (!closed && visible > 0) wake(AmapRetryWindow.Trigger.FOREGROUND);
+            };
+            public void onActivityStarted(android.app.Activity a) {
+                if (++visible == 1 && opened) main.postDelayed(resume, 1500);
+                opened = true;
             }
-            closed = false;
-            attempts = 0;
-        }
-        Log2.i(TAG, "开始绑定高德导航服务…");
-        bind();
+            public void onActivityStopped(android.app.Activity a) {
+                if (--visible == 0) {
+                    main.removeCallbacks(resume);
+                    if (a.isChangingConfigurations()) opened = false;
+                }
+            }
+            public void onActivityCreated(android.app.Activity a, android.os.Bundle b) {}
+            public void onActivityResumed(android.app.Activity a) {}
+            public void onActivityPaused(android.app.Activity a) {}
+            public void onActivityDestroyed(android.app.Activity a) {}
+            public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) {}
+        });
     }
 
+    public void start() { wake(AmapRetryWindow.Trigger.START); }
+
     public void stop() {
+        if (Looper.myLooper() != main.getLooper()) { main.post(this::stop); return; }
+        main.removeCallbacks(delayedBind);
+        window.reset();
         synchronized (this) {
             closed = true;
             generation++;
@@ -405,156 +411,77 @@ public class AmapLinkClient {
         return !closed && generation == token;
     }
 
-    /**
-     * 重试间隔。
-     *
-     * <p>以前是固定 2 秒 × 50 次 ≈ 100 秒的持续唤醒：高德没在跑时（很常见），
-     * 开车路上就会一直 bindService + 起 watchdog，非常费电。</p>
-     *
-     * <p>现在：前 5 次 2 秒（覆盖"高德刚启动、需要快点连上"的场景），
-     * 之后拉长到 10 秒，总共 10 次 ≈ 60 秒就停。唤醒次数从 50 降到 10。</p>
-     */
-    /**
-     * 重试间隔：递增退避，与参考实现 hypercar 一致。
-     *
-     * <pre>
-     *   第 1 次 2s → 第 2 次 4s → 第 3 次 6s … 封顶 15s
-     * </pre>
-     *
-     * 比起固定 2 秒，同样能把"高德刚起"的竞态覆盖住，
-     * 但试到后面时唤醒间隔拉长，总唤醒次数少很多。
-     */
+    /** 退避从 2 秒递增到最多 15 秒。 */
     private long retryDelay() {
         return Math.min(RETRY_BASE_MS * Math.max(1, attempts), RETRY_MAX_MS);
     }
 
-    /**
-     * 外部唤醒：重新开始一轮重试。
-     *
-     * 触发时机：
-     *   - 用户点了「高德地图」/「重新连接」按钮
-     *   - 收到高德的通知（说明它启动了）
-     *   - 主界面 onResume 补一次
-     */
-    public void wakeUp() {
-        wakeUp(false);
-    }
+    public void wakeUp() { wake(AmapRetryWindow.Trigger.NOTIFICATION); }
 
-    /**
-     * 用户**拉起高德地图**时的唤醒 —— 对应参考实现 hypercar 的
-     * {@code AmapLinkProbe.start(context, mapStarted = true)}。
-     *
-     * <h3>为什么它和普通 wakeUp 不同</h3>
-     * "用户刚打开高德"是最确定的信号：地图马上会起服务。这时值得
-     * <b>无条件重置重试预算、并且打断当前正在进行的尝试立刻重绑</b>，
-     * 而不是等退避定时器慢慢到期。
-     *
-     * <p>这正是解决「高德被关闭后再打开、导航数据不再推送」的关键入口：
-     * 试满 8 次后预算耗尽，用户点一下「高德地图」按钮就能满血复活。</p>
-     */
-    public void wakeUpFromMapLaunch() {
-        Log2.i(TAG, "用户拉起高德地图 → 重置重试预算并立即重绑");
-        wakeUp(true);
-    }
+    public void wakeUpFromMapLaunch() { wake(AmapRetryWindow.Trigger.USER); }
 
-    /**
-     * @param force true = 立即打断当前尝试重新绑定（ignores "正在连接中"）
-     */
-    private void wakeUp(boolean force) {
-        Attempt old = null;
-        synchronized (this) {
-            /*
-             * ★ 用 isLinkAlive() 而不是 registered 判断"已连接"。
-             *
-             *   registered 可能是**假的 true** —— 高德被强制关闭时系统
-             *   不一定回调 onServiceDisconnected，标志就一直挂着。
-             *   只看 registered 会导致 wakeUp 永远静默返回，
-             *   界面显示"已连接不再重连"（实车踩过，见 docs/development.md 8.28）。
-             */
-            if (!force && isLinkAlive()) {
-                return;                          // 真的活着，静默返回（通知触发会很频繁）
-            }
-            if (isRegistered() && !isLinkAlive()) {
-                Log2.w(TAG, "registered=true 但 binder 已死，按未连接处理");
-                old = current;
-                current = null;
-            }
-            if (closed) {
-                Log2.i(TAG, "服务已关闭，重新启动");
-                closed = false;
-            }
-            if (current != null) {
-                if (!force) return;             // 正在连接中，静默忽略
-                old = current;                  // force：先把旧尝试作废
-                current = null;
-            }
-            attempts = 0;                       // 重置重试计数
+    private void wake(AmapRetryWindow.Trigger trigger) {
+        if (Looper.myLooper() != main.getLooper()) { main.post(() -> wake(trigger)); return; }
+        if (current != null) {
+            if (!isRegistered() || isLinkAlive()) return;
+            Attempt dead = current;
+            current = null;
+            dead.retire();
+            window.reset();
+            Log2.w(TAG, "高德导航连接已断开");
         }
-        if (old != null) old.retire();
-        Log2.i(TAG, "收到唤醒，重新尝试连接高德");
+        boolean pending = window.waiting();
+        if (!window.wake(trigger, SystemClock.elapsedRealtime())) return;
+        main.removeCallbacks(delayedBind);
+        if (!pending) attempts = 0;
+        closed = false;
+        Log2.connection(TAG, "启动高德连接，来源 " + trigger);
         bind();
     }
 
     private void bind() {
-        main.post(() -> {
-            if (closed) return;
-            if (current != null) return;
+        if (closed) return;
+        if (current != null) return;
 
-            if (remoteUid < 0) {
-                Log2.w(TAG, "高德未安装，退出");
-                return;
-            }
-            if (!beginAttempt()) {
-                Log2.w(TAG, "已重试 " + MAX_ATTEMPTS + " 次，停止。"
-                        + "检查高德是否在跑、有没有给本应用「关联启动」权限");
-                return;
-            }
+        if (remoteUid < 0 || !beginAttempt()) return;
+        Log2.connection(TAG, "高德绑定尝试 " + attempts + "/" + MAX_ATTEMPTS);
+        Attempt a = new Attempt(generation);
+        current = a;
 
-            Attempt a = new Attempt(generation);
-            current = a;
+        Intent intent = new Intent(SERVICE_ACTION)
+                .setComponent(new ComponentName(PKG, SERVICE_CLASS));
 
-            Intent intent = new Intent(SERVICE_ACTION)
-                    .setComponent(new ComponentName(PKG, SERVICE_CLASS));
+        try {
+            a.bound = ctx.bindService(intent, a.connection, Context.BIND_AUTO_CREATE);
+        } catch (Exception e) {
+            Log2.e(TAG, "bindService 异常", e);
+            a.bound = false;
+        }
 
-            try {
-                a.bound = ctx.bindService(intent, a.connection, Context.BIND_AUTO_CREATE);
-            } catch (Exception e) {
-                Log2.e(TAG, "bindService 异常", e);
-                a.bound = false;
-            }
-
-            if (a.bound) {
-                main.postDelayed(a.watchdog, WATCHDOG_MS);
-            } else {
-                retry(a, "未接受绑定（需要「关联启动」权限？）");
-            }
-        });
+        if (a.bound) {
+            main.postDelayed(a.watchdog, WATCHDOG_MS);
+        } else {
+            retry(a, "未接受绑定（需要「关联启动」权限？）");
+        }
     }
 
     private void retry(Attempt a, String reason) {
         if (closed || current != a) return;
-
-        /*
-         * ★ 连接策略与界面显示解耦（用户 2026-11-27 决定，方案 B）。
-         *
-         *   以前这里有一条 `if (!shouldDecode()) { 挂起; return; }` ——
-         *   shouldDecode() 是「车机连着 || 预览可见」，本来是给**解密**用的
-         *   （AES-GCM 是 CPU 大头，没人看就是白解密）。
-         *
-         *   但把**重连**也挂在这个条件上，后果是：
-         *     没连车机 + 没开预览 → 绑定 47 毫秒后就放弃
-         *     → 界面卡在「尝试重连中 (1/8)」不动
-         *     → 高德启动也连不上，用户必须先开一次预览才能用
-         *
-         *   现在两者彻底分开：
-         *     · 连接（bind / 注册 / 收回调）—— 维持，不受没人看影响
-         *     · 解密 + 解析导航包 —— 仍然受 shouldDecode() 约束（在 handleXxx 里判断）
-         *
-         *   保持连接的代价很小：不解密时，一条回调只是把字符串读出来再丢掉。
-         */
-        a.retire();
+        if (a.regged) {
+            Log2.w(TAG, "高德导航连接已断开：" + reason);
+            attempts = 0;
+        }
         current = null;
-        main.postDelayed(this::bind, retryDelay());
+        a.retire();
+        Log2.connection(TAG, "绑定结束：" + reason);
+        if (attempts >= MAX_ATTEMPTS) {
+            String summary = "高德导航服务暂不可用，已尝试 " + attempts + " 次，最后原因：" + reason;
+            if (window.exhausted(SystemClock.elapsedRealtime())) Log2.w(TAG, summary);
+            else Log2.connection(TAG, summary);
+            return;
+        }
+        window.schedule();
+        main.postDelayed(delayedBind, retryDelay());
     }
 
     // ---------------- 单次绑定 ----------------
@@ -581,7 +508,7 @@ public class AmapLinkClient {
             public void onServiceConnected(ComponentName name, IBinder service) {
                 if (retired) return;
                 remote = service;
-                Log2.i(TAG, "✓ 服务已连接，descriptor=" + safeDescriptor(service));
+                Log2.connection(TAG, "高德服务已绑定");
                 worker.execute(() -> register(Attempt.this, service));
             }
 
@@ -663,10 +590,6 @@ public class AmapLinkClient {
         }
     }
 
-    private static String safeDescriptor(IBinder b) {
-        try { return b == null ? "null" : b.getInterfaceDescriptor(); }
-        catch (Exception e) { return "?"; }
-    }
 
     // ---------------- 注册流程 ----------------
 
@@ -688,7 +611,7 @@ public class AmapLinkClient {
                 authReply.recycle();
             }
 
-            Log2.i(TAG, "授权 ← " + abbreviate(authJson, 120));
+            Log2.connection(TAG, "已收到高德授权响应");
             Log2.raw("←auth", authJson);
 
             JSONObject authObj = null;
@@ -700,11 +623,11 @@ public class AmapLinkClient {
             if (current != a || a.retired) return;
 
             if (!ok) {
-                Log2.w(TAG, "授权未通过，全部字段：" + (authObj == null ? "解析失败" : authObj.toString()));
+                Log2.w(TAG, "高德授权未通过");
                 main.post(() -> retry(a, "授权被拒"));
                 return;
             }
-            Log2.i(TAG, "✓ 授权成功");
+            Log2.connection(TAG, "高德授权成功");
 
             // --- transact 3：注册回调 ---
             Parcel regReply = call(service, 3, p -> p.writeStrongBinder(a.callback));
@@ -717,11 +640,13 @@ public class AmapLinkClient {
 
             a.regged = accepted;
             if (current != a || a.retired) return;
-            Log2.i(TAG, (accepted ? "✓ 回调注册成功" : "✗ 回调注册被拒"));
+            if (!accepted) Log2.w(TAG, "高德回调注册被拒");
 
             if (accepted) {
                 main.post(() -> {
-                    if (!a.retired) {
+                    if (current == a && !a.retired) {
+                        window.reset();
+                        Log2.i(TAG, "高德导航服务已连接");
                         main.removeCallbacks(a.watchdog);
                         attempts = 0;
                     }
@@ -740,7 +665,7 @@ public class AmapLinkClient {
                             Parcel r = call(service, 2, p -> p.writeString(req.toString()));
                             String resp;
                             try { resp = r.readString(); } finally { r.recycle(); }
-                            Log2.i(TAG, "cmd" + cmd + " ← " + abbreviate(resp, 120));
+                            Log2.connection(TAG, "高德查询完成 cmd=" + cmd);
                             Log2.raw("←cmd" + cmd, resp);
                         } catch (Exception e) {
                             Log2.w(TAG, "查询 cmd=" + cmd + " 失败: " + e.getMessage());
@@ -793,13 +718,13 @@ public class AmapLinkClient {
         // ★ 注意这**不影响连接** —— 连接由 retry()/bind() 独立维持。
         if (!shouldDecode()) {
             if (shouldLogHeartbeat()) {
-                Log2.i(TAG, "回调 #" + callbackCount + " " + raw.length() + "B（无人看，跳过解码）");
+                Log2.connection(TAG, "回调 #" + callbackCount + " " + raw.length() + "B（无人看，跳过解码）");
             }
             return;
         }
 
         if (shouldLogHeartbeat()) {
-            Log2.i(TAG, "回调 #" + callbackCount + " " + raw.length() + "B");
+            Log2.connection(TAG, "回调 #" + callbackCount + " " + raw.length() + "B");
         }
 
         String plain = LinkEnvelope.decode(raw);
@@ -830,7 +755,7 @@ public class AmapLinkClient {
 
                 if (!shouldDecode()) {
                     if (shouldLogHeartbeat()) {
-                        Log2.i(TAG, "收到回调 #" + callbackCount
+                        Log2.connection(TAG, "收到回调 #" + callbackCount
                                 + "（大包 " + raw.length() + " 字符，未连车机跳过解码）");
                     }
                     return;

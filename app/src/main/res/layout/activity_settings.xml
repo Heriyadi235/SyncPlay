@@ -199,6 +199,21 @@
             android:text="通信日志与问题反馈" />
 
         <Switch
+            android:id="@+id/swConnectionLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="详细连接日志"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="记录高德地图的绑定、授权和重试过程。排查导航连接问题时开启，不影响原始 JSON 记录。"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Switch
             android:id="@+id/swRawJson"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
