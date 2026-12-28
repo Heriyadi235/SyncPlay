@@ -238,9 +238,6 @@ public class MainActivity extends AppCompatActivity {
         refreshPermissions();
         com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
         preview.render(frame);
-        boolean second = frame != null && (!android.text.TextUtils.isEmpty(frame.f3)
-                || !android.text.TextUtils.isEmpty(frame.f4));
-        findViewById(R.id.canvas2).setVisibility(second ? View.VISIBLE : View.GONE);
         com.xigaigai.syncglance.sdl.SessionTrace.Snapshot s =
                 com.xigaigai.syncglance.service.SdlService.rpcPerformance();
         String summary = "等待车机连接";

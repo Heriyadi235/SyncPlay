@@ -4,6 +4,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.widget.TextView;
+import com.xigaigai.syncglance.activity.MfdPreviewView;
 
 import com.xigaigai.syncglance.R;
 
@@ -38,10 +39,7 @@ public class ScreenPreviewView {
     private static final long CLOCK_TICK_MS = 400;
 
     private final TextView tvMode;
-    private final TextView tvTitle1, tvClock1, tvS1L1, tvS1L2, tvS1L3, tvS1Timer;
-    private final TextView tvTitle2, tvClock2, tvS2L1, tvS2L2, tvS2L3, tvS2Timer;
-    private final TextView tvS1A, tvS1B, tvS1C, tvS1D;
-    private final TextView tvS2A, tvS2B, tvS2C, tvS2D;
+    private final MfdPreviewView upper, lower;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -64,28 +62,8 @@ public class ScreenPreviewView {
     public ScreenPreviewView(View root) {
         tvMode = root.findViewById(R.id.tvPreviewMode);
 
-        tvTitle1 = root.findViewById(R.id.tvTitle1);
-        tvClock1 = root.findViewById(R.id.tvClock1);
-        tvS1L1 = root.findViewById(R.id.tvS1L1);
-        tvS1L2 = root.findViewById(R.id.tvS1L2);
-        tvS1L3 = root.findViewById(R.id.tvS1L3);
-        tvS1Timer = root.findViewById(R.id.tvS1Timer);
-        tvS1A = root.findViewById(R.id.tvS1A);
-        tvS1B = root.findViewById(R.id.tvS1B);
-        tvS1C = root.findViewById(R.id.tvS1C);
-        tvS1D = root.findViewById(R.id.tvS1D);
-
-        tvTitle2 = root.findViewById(R.id.tvTitle2);
-        tvClock2 = root.findViewById(R.id.tvClock2);
-        tvS2L1 = root.findViewById(R.id.tvS2L1);
-        tvS2L2 = root.findViewById(R.id.tvS2L2);
-        tvS2L3 = root.findViewById(R.id.tvS2L3);
-        tvS2Timer = root.findViewById(R.id.tvS2Timer);
-        tvS2A = root.findViewById(R.id.tvS2A);
-        tvS2B = root.findViewById(R.id.tvS2B);
-        tvS2C = root.findViewById(R.id.tvS2C);
-        tvS2D = root.findViewById(R.id.tvS2D);
-
+        upper = root.findViewById(R.id.canvas1);
+        lower = root.findViewById(R.id.canvas2);
         main.postDelayed(clockTicker, CLOCK_TICK_MS);
     }
 
@@ -148,84 +126,18 @@ public class ScreenPreviewView {
         ScreenFrame f = frame;
         String nowTime = nowTime();
 
-        tvTitle1.setText(f.title);
-        tvTitle2.setText(f.title);
-        tvClock1.setText(nowTime);
-        tvClock2.setText(nowTime);
         tvMode.setText(f.stateLabel.isEmpty() ? "模式：—" : "模式：" + f.stateLabel);
-
-        String clockText = f.clock == null ? "" : f.clock.displayText();
-
-        // 第 1 屏
-        tvS1L1.setText(truncateUnits(f.f1, LINE_UNITS));
-        tvS1L2.setText(truncateUnits(f.f2, LINE_UNITS));
-        String track = f.trackUnits > 0 ? truncateUnits(f.mediaTrack, f.trackUnits) : f.mediaTrack;
-        tvS1L3.setText(track);
-        tvS1Timer.setText(clockText);
-
-        // 第 2 屏
-        tvS2L1.setText(truncateUnits(f.f3, LINE_UNITS));
-        tvS2L2.setText(truncateUnits(f.f4, LINE_UNITS));
-        tvS2L3.setText(track);
-        tvS2Timer.setText(clockText);
-
-        renderSoftKeys(f.softKeys);
-
-        ClockInstruction c = f.clock;
-        lastClockSecond = c == null ? -1 : c.valueSeconds();
+        String clock = f.clock == null ? "" : f.clock.displayText();
+        String track = f.trackUnits > 0 ? truncateUnits(f.mediaTrack, f.trackUnits) : nz(f.mediaTrack);
+        upper.live(f.title, nowTime, new String[]{truncateUnits(f.f1, LINE_UNITS),
+                truncateUnits(f.f2, LINE_UNITS)}, track, clock, f.softKeys, f.softKeyHighlighted, false);
+        boolean showSecond = !nz(f.f3).isEmpty() || !nz(f.f4).isEmpty();
+        lower.setVisibility(showSecond ? View.VISIBLE : View.GONE);
+        if (showSecond) lower.live(f.title, nowTime, new String[]{truncateUnits(f.f3, LINE_UNITS),
+                truncateUnits(f.f4, LINE_UNITS)}, track, clock, f.softKeys, f.softKeyHighlighted, true);
+        lastClockSecond = f.clock == null ? -1 : f.clock.valueSeconds();
     }
 
-    /**
-     * 画底栏软键。
-     *
-     * 真实布局：底栏 4 格。
-     *   · 我们发的软键（Show.softButtons）从左往右占位
-     *   · 第 4 格固定是车机自带的「更多…」
-     *   · 我们的软键占满 4 格时，「更多…」会被挤掉（按实车见到的样子画）
-     *   · {@link ScreenFrame#softKeyHighlighted} 为 true 的格子画成高亮（车机选中态），
-     *     可以同时有多格亮（格2 导航优先 + 格3 计时）
-     */
-    private void renderSoftKeys(String[] keys) {
-        final int used = 0xFFFFFFFF;      // 有内容的软键：白色
-        final int empty = 0xFF5A7A9A;     // 空格子：暗蓝
-        final int moreColor = 0xFFFFFFFF; // 「更多…」：车机自带
-        final int highlight = 0xFFFFD24A; // 高亮（选中）态：仪表盘那种琥珀色
-
-        final TextView[] s1 = {tvS1A, tvS1B, tvS1C, tvS1D};
-        final TextView[] s2 = {tvS2A, tvS2B, tvS2C, tvS2D};
-
-        int n = keys == null ? 0 : keys.length;
-        boolean[] hl = frame == null ? null : frame.softKeyHighlighted;
-
-        for (int i = 0; i < 4; i++) {
-            String text;
-            int color;
-            if (i < n) {
-                text = keys[i];
-                boolean lit = hl != null && i < hl.length && hl[i];
-                color = lit ? highlight : used;
-            } else if (i == 3 && n < 4) {
-                text = "更多…";
-                color = moreColor;
-            } else {
-                text = EMPTY_KEY;
-                color = empty;
-            }
-            s1[i].setText(text);
-            s1[i].setTextColor(color);
-            s2[i].setText(text);
-            s2[i].setTextColor(color);
-        }
-    }
-
-    // ---------------- 工具 ----------------
-
-    /**
-     * 按宽度截断，超出加 "..."。
-     * 宽度口径与实车一致：汉字 2、ASCII 1。
-     *
-     * @param units 这一行能放多少个半角单位
-     */
     private static String truncateUnits(String s, int units) {
         if (s == null || s.isEmpty()) return "";
         int width = 0;
