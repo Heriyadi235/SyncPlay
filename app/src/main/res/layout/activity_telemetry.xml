@@ -7,6 +7,7 @@
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="24dp">
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/liveState" android:paddingVertical="12dp" />
+        <TextView android:id="@+id/editDashboards" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp" android:layout_marginBottom="12dp" android:background="@drawable/home_chip" android:textColor="@color/text_primary" android:gravity="center" android:textSize="16sp" android:text="车机仪表   ›" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:id="@+id/telemetryGrid" android:clipChildren="false" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="15sp" android:id="@+id/recordState" android:gravity="center" android:minHeight="54dp" />
         <Button android:id="@+id/toggleRecording" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="开始记录"/>

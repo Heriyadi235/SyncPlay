@@ -99,6 +99,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".activity.DashboardActivity" android:theme="@style/Theme.SyncGlance.Glass" android:exported="false" />
         <activity android:name=".activity.TelemetryActivity" android:theme="@style/Theme.SyncGlance.Glass" android:exported="false" />
         <activity android:name=".activity.CapabilityScanActivity" android:exported="false" />
         <activity

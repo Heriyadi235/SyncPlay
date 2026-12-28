@@ -40,6 +40,8 @@ public final class TelemetryActivity extends AppCompatActivity {
         setContentView(R.layout.activity_telemetry);
         dir = new File(getNoBackupFilesDir(), "telemetry");
         findViewById(R.id.telemetryBack).setOnClickListener(v -> finish());
+        findViewById(R.id.editDashboards).setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, DashboardActivity.class)));
         filterFields();
         findViewById(R.id.addFields).setOnClickListener(v -> chooseFields());
         toggle = findViewById(R.id.toggleRecording);
