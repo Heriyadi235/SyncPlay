@@ -9,7 +9,7 @@
 | :---: | :---: | :---: |
 | ![浅色首页，显示连接状态、天气和回家、去公司快捷键](docs/images/nxt-home.png) | ![连接详情，在手机上预览车机两屏歌词和曲目信息](docs/images/nxt-preview.png) | ![深色首页，横滑查看计时器和网易云音乐播放卡片](docs/images/nxt-media.png) |
 
-在首页左右滑动切换卡片。点「查看详情」，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
+在首页左右滑动切换卡片。点首页右上角的「连接详情」图标，即使车机还没连接，也能在手机上预览小屏排版。中图由实机截图拼接，省略了通讯日志区。
 
 [使用与验收](docs/SyncPlay-NXT.md) · [下载测试版](https://github.com/Heriyadi235/SyncPlay/releases)。手机应用和车机均显示为 SyncPlay，截图来自 NXT 测试阶段。
 
@@ -21,7 +21,7 @@
 
 ## 向开发者反馈问题
 
-停车后打开「查看详情 → 设置 → 通信日志与问题反馈 → 上传日志」，选择邮件应用，补充车型、问题发生时间、操作步骤和实际现象，核对收件人和附件后发送。
+停车后打开「连接详情 → 设置 → 通信日志与问题反馈 → 上传日志」，选择邮件应用，补充车型、问题发生时间、操作步骤和实际现象，核对收件人和附件后发送。
 
 附件包含版本、Android API 级别、部分权限与开关、连接事件、RPC 统计和异常类型。「记录原始 RPC JSON」默认开启，邮件会附带近期车机报文，可能包含位置、媒体信息及设备标识。关闭开关后再生成邮件即可排除原始报文。开发者可通过 Gradle 属性 `syncplayFeedback` 设置收件人，未配置时由测试者填写。
 
@@ -42,7 +42,19 @@
 | **高德地图** | 转向指令、路名、剩余距离和预计到达时间 | 在手机高德地图中开始导航，SyncPlay 通过 AmapLink 接收引导信息。仅选好目的地时还没有导航指令。 |
 | **网易云音乐** | 歌名、歌手、播放进度和同步歌词 | 在系统设置中为正在使用的 SyncPlay 版本开启「通知使用权」，再播放歌曲。播放信息来自 Android MediaSession，歌词按曲目单独匹配。 |
 
-两者可以同时使用。没有匹配到歌词时仍可显示曲目信息。其他播放器若提供兼容的媒体会话，也可能显示歌名和进度，歌词和控制能力以实际表现为准。
+高德导航和音乐可以同时使用。没有匹配到歌词时仍可显示曲目信息。其他播放器若提供兼容的媒体会话，也可能显示歌名和进度，只有网易云音乐的媒体会话会触发网易云歌词查询。
+
+### 在手机上查看车辆数据
+
+车机通过 AppLink 提供车辆数据。可读字段取决于车机授权、车型和车辆当前状态。缺少车辆数据权限时，音乐、导航和计时仍可使用。
+
+| 想看什么 | 从哪里进入 |
+|---|---|
+| 里程、油量和四轮胎压 | 首页点「查看车辆详情」。各项分别更新，下车后可查看本车最近一次有效读数和日期。 |
+| 车速、转速等实时变化 | 打开「遥测数据」卡片，点「＋」选择当前配置支持的参数。手动开启记录后可离开页面，断开连接时结束记录。 |
+| 车机授予了哪些权限 | 首页右上角打开「连接详情」。授权后仍需实际读取，才能确认某个字段有值。 |
+
+如果车机没有返回车型，可在「设置 → 车型选择与车辆能力探测」手动选择。探测是可选步骤。请在通风处停稳车辆、保持发动机运转并在车机前台打开 SyncPlay，按模块测试后再决定是否应用结果。福克斯、蒙迪欧、翼虎各有候选地址，覆盖范围以实车验证为准。
 
 ## 能做什么
 
@@ -75,7 +87,7 @@
 
 ### 手机如何生成画面
 
-`SyncPlayCore` 在主进程中维护播放、歌词、导航和计时状态。手机「查看详情」直接预览当前排版。车机断开时，`SdlService` 通过 `detachSender()` 摘掉发送通道，手机仍能预览和更新歌词。新连接通过 `attachSender()` 接回通道。
+`SyncPlayCore` 在主进程中维护播放、歌词、导航和计时状态。手机「连接详情」直接预览当前排版。车机断开时，`SdlService` 通过 `detachSender()` 摘掉发送通道，手机仍能预览和更新歌词。新连接通过 `attachSender()` 接回通道。
 
 ```mermaid
 flowchart TB
@@ -166,7 +178,7 @@ $pkg = "com.xigaigai.syncglance"
 1. 打开 App →「权限检查」授予蓝牙权限
 2. 系统设置 → 通知使用权 → 打开「SyncGlance 通知读取」
 3. 车机蓝牙连上 `SYNC`，App 会自动启动（也可手动开一次）
-4. 在高德地图开始导航，或用网易云音乐播放歌曲。可先在「查看详情」核对手机预览。
+4. 在高德地图开始导航，或用网易云音乐播放歌曲。可先在「连接详情」核对手机预览。
 
 ## 改代码前必须知道的硬约束
 
@@ -190,7 +202,8 @@ $pkg = "com.xigaigai.syncglance"
 ```
 app/src/main/java/com/xigaigai/syncglance/
 ├── SyncGlanceApp 应用入口（进程名过滤、崩溃日志兜底、启动补连接探测）
-├── activity/   MainActivity（首页与车辆详情）、SettingsActivity、LogActivity、RpcPerformanceActivity
+├── vehicle/    车辆数据接口、车型配置解析与按需采集调度
+├── activity/   MainActivity（首页）、SettingsActivity、LogActivity、RpcPerformanceActivity
 ├── core/       SyncPlayCore（应用级单例：数据采集/渲染与连接层解耦）
 ├── service/    SdlService（会话与收发）、NotificationCatcher、CommandRouter、KeyMap
 ├── sdl/        RegistrationSession、HeadUnitProfile、PermissionProfile、SessionTrace
@@ -213,7 +226,10 @@ app/src/main/java/com/xigaigai/syncglance/
 |---|---|
 | [docs/design.md](docs/design.md) | **设计规格**：屏幕布局、四状态、歌词规则、数据来源、生命周期决策 |
 | [docs/development.md](docs/development.md) | **实现与踩坑**：连接坑、按键去重、ETA 时刻、缓存策略、20+ 条实测教训 |
-| [docs/todo.md](docs/todo.md) | 待办：锁屏界面（Ford 必测项）、VR Help、PRESET 绑定、权限缓存等 |
+| [车辆数据需求](docs/车辆数据接口需求报告.md) | 功能范围、验收场景与后续计划 |
+| [车辆数据接口](docs/车辆数据接口.md) | 车型配置、能力探测与实车验证 |
+| [调度器接入指南](docs/车辆数据调度器.md) | 单次读取、连续采样和记录示例 |
+| [待办清单](docs/todo.md) | 后续改进计划 |
 | [docs/语音交互设计.md](docs/语音交互设计.md) | **语音**：官方依据、`vrSynonyms`、命令表与说法、倒计时 ChoiceSet、反馈开关 |
 | [docs/device-connection.md](docs/device-connection.md) | 设备型号、adb 路径、安装/调试命令、启动失败对照表 |
 | [docs/连接可靠性排查.md](docs/连接可靠性排查.md) | **连接问题必读**：秒退根因、受控重试、唤醒链路卡口、复测数据 |

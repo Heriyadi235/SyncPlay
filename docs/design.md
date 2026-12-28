@@ -1,11 +1,11 @@
 # SyncPlay —— 设计文档
 
 > SYNC 1.1 / AppLink 车载信息面板
-> 歌曲 · 歌词 · 导航 · 计时器
+> 歌曲 · 歌词 · 导航 · 计时器 · 车辆详情 · 驾驶遥测
 > 本文说明 SyncPlay 的显示规则、会话管理与请求调度。构建与排查见[开发文档](development.md)。
 >
 > 架构图索引：[连接生命周期](#连接生命周期) · [初始化请求调度](#初始化请求调度) · [功能依赖](#功能依赖) · [时钟管理流程](#时钟管理流程)
-> 具体实现、踩坑记录、日志分析见 `SyncPlay-开发文档.md`。
+> 车辆功能见[车辆数据流](#车辆数据流)和[需求与验收](车辆数据接口需求报告.md)。
 
 ---
 
@@ -655,6 +655,34 @@ Intent("com.autonavi.minimap.service.NAVIGATION_SERVICE")
 
 ---
 
+### 车辆数据流
+
+首页右上角的「连接详情」显示当前会话权限。车图下方的「查看车辆详情」读取本车状态。两者分开，避免把车机授权当成传感器读数。
+
+```mermaid
+flowchart TD
+    D[车辆详情] -->|单次请求| V[VehicleData]
+    T[遥测页面] -->|持续需求| V
+    R[手动记录器] -->|独立需求| V
+    V --> S[合并字段需求并检查车型、FULL 和权限]
+    S -->|有原生连续路径| N[订阅并接收通知]
+    S -->|单次读取或订阅静默| G[GetVehicleData]
+    S -->|已配置 DID 且转速满足条件| B[ReadDID]
+    N --> C[按字段校验并分发]
+    G --> C
+    B --> C
+    C -->|最近有效值和日期| H[本车详情缓存]
+    C -->|实时值| T
+    C -->|原始样本| R
+```
+
+- **请求生命周期**。读取快照不会发 RPC。持续需求共享底层订阅，等待首值 3 秒，已有值时需静默至少 5 秒且超过目标周期才补查。关闭页面只释放该页面的需求，记录器可继续接收新样本。
+- **车型与授权**。正式配置限定日常路径，候选库只供主动探测。选择车型不能授予权限。探测期间普通轮询让出通道，原有通知仍可能到达。发动机运行判断要求最近 3 秒的原生 RPM 大于 200，手选状态只用于报告。
+- **合并与回退**。同一会话内，同一 ECU 的组合通过全部对照轮次后，成员全部有需求、已启用、获准且到期才合并。以 didLocation 匹配回包，顺序可变。缺项、重复或失败只影响对应字段。保留其余有效值，撤销该组合，后续按单项读取。断开后重新验证。
+- **历史与实时值**。会话切换时隔离实时样本。详情按车辆保留最近有效值，缺少 VIN 时按会话隔离。历史值不能写成新遥测样本。
+
+具体调用见[调度器接入指南](车辆数据调度器.md)。驾驶时锁屏由用户在设置中开启，默认关闭。
+
 ## 四、交互
 
 ### 4.1 菜单结构（More… 里）
@@ -1222,7 +1250,7 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 | **计时器**（正/倒/暂停/清零） | `SyncPlayCore.doTimer()` | ✅ 本地状态生效、预览正确；没连接时不发，回 FULL 由 `pushClockForce()` 重投 |
 | **导航模式**开关 | `SyncPlayCore` | ✅ 正常 |
 | 歌词加载与缓存 | `SyncPlayCore` | ✅ 正常 |
-| 发 RPC / 重置连接 / 软键测试 | `SdlService` | ❌ 报「服务未启动」是正确的 |
+| 读取车机权限与车辆数据 | `SdlService` | ❌ 报「服务未启动」是正确的 |
 
 #### 5.10.1 本地计时与车机显示
 
@@ -1297,7 +1325,7 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 | `FOREGROUND_SERVICE` | 前台服务（`SdlService` 与 RouterService 都要） | 自动 |
 | `FOREGROUND_SERVICE_CONNECTED_DEVICE` | 前台服务类型（同上） | 自动 |
 | `RECEIVE_BOOT_COMPLETED` | 开机自启 | 自动 |
-| `INTERNET` | 查歌词 | 自动 |
+| `INTERNET` | 查询歌词和天气 | 自动 |
 | `com.autonavi.minimap.permission.NAVIGATION_SERVICE` | AmapLink | 声明即可（prot=normal） |
 | `BIND_NOTIFICATION_LISTENER_SERVICE` | 系统绑定媒体监听服务 | 用户为对应版本开启通知使用权 |
 
@@ -1348,13 +1376,10 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 
 | 功能 | 原因 |
 |---|---|
-| 读取车辆数据（转速/车速/油量） | 策略表封锁，`DISALLOWED`；Ford 授权入口已关（2022） |
-| 诊断接口（ReadDID / GetDTCs） | 同上 |
 | 过滤歌词元信息行（作词/作曲等） | 按需求保留显示 |
 | AVRCP 歌词读取 | 普通 app 拿不到 `BluetoothAvrcpController`，且只有单句无时间轴 |
 | 高德广播协议 | 手机版高德不发 |
 | 自动拉起高德/网易云 | 手动控制更可控 |
-| 锁屏界面 | 未实现（Ford 验证项会失败，见待办清单） |
 
 ---
 
@@ -1362,9 +1387,9 @@ $ adb shell cmd package query-receivers -a sdl.router.startservice
 
 | 限制 | 原因 | 能否绕过 |
 |---|---|---|
-| 无法读车辆数据 | 策略表封锁 | ❌ |
+| 部分车辆字段无值 | 授权、车型或运行条件不满足 | 查看连接权限，按车型分别验证各条路径 |
 | `mediaTrack` 两屏共用 | SYNC 协议限制 | ❌ |
-| 软键能画几个未验证 | `softButtonCapabilities` 只声明 1 项 | 软键测试按钮可探测 |
+| 软键能画几个未验证 | `softButtonCapabilities` 只声明 1 项 | 以实车实际显示为准 |
 | 高德必须先运行 | AmapLink 依赖高德进程 | ❌ |
 | 日语假名显示为方块 | 车机无日文字库 | ✅ 已转罗马音 |
 | 标题栏截断 | 宽度有限 | ✅ 用短名 SyncPlay |
