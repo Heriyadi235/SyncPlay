@@ -37,7 +37,7 @@ public class VehicleProfileTest {
         assertTrue(focus.requireRunning);
         for (String model : Arrays.asList("focus","mondeo","kuga")) {
             VehicleProfile probe = read("probes/"+model,base);
-            long expected = model.equals("focus") ? 53 : model.equals("mondeo") ? 51 : 55;
+            long expected = model.equals("focus") ? 56 : model.equals("mondeo") ? 54 : 58;
             assertEquals(expected,probe.routes.values().stream().filter(route -> route.did != null).count());
             assertEquals(model.equals("kuga"),probe.routes.containsKey("boosterPressure"));
             assertEquals(!model.equals("focus"),probe.routes.containsKey("hybridSoc"));
@@ -60,6 +60,46 @@ public class VehicleProfileTest {
         assertNull(fr.decode(did(0x2814,"ffff")));
         assertNull(fr.decode(did(0x2814,"0291").setResultCode(VehicleDataResultCode.INVALID_ID)));
         assertFalse(VehicleSignals.valid("tirePressure.fr",fr.decode(did(0x2814,"2814"))));
+    }
+    private static void sample(VehicleProfile p, String id, int ecu, int code, String raw, double expected) {
+        DidProfile route = p.routes.get(id).did;
+        assertEquals(id,ecu,route.ecu);
+        Double value = route.decode(did(code,raw));
+        assertNotNull(id,value);
+        assertEquals(id,expected,value,0.001);
+        assertTrue(id,VehicleSignals.valid(id,value));
+    }
+    @Test public void probeSourcesAndUnits() throws Exception {
+        VehicleProfile base = read("default",null);
+        for (String model : Arrays.asList("focus","mondeo","kuga")) {
+            VehicleProfile p = read("probes/"+model,base);
+            assertEquals(Collections.singletonList(VehicleProfile.Path.GET),p.routes.get("odometer").sources);
+            Set<Integer> removed = new HashSet<>(Arrays.asList(0x404C,0x4027,0xF400,0xF420,0xF440));
+            Set<String> addresses = new HashSet<>();
+            for (VehicleProfile.Route r : p.routes.values()) if (r.did != null) {
+                assertFalse(removed.contains(r.did.did));
+                assertTrue(addresses.add(r.did.ecu+"/"+r.did.did));
+            }
+            sample(p,"cabinTemp",0x726,0xDD04,"A8",21);
+            assertNull(p.routes.get("cabinTemp").did.decode(did(0xDD04,"FF")));
+            sample(p,"bcmVoltage",0x726,0x402A,"80",12.4);
+            sample(p,"batteryCurrent",0x726,0x4090,"1F40",-11.7);
+            sample(p,"pedal032b",0x7E0,0x032B,"64",50);
+            sample(p,"accPedalPosition",0x7E0,0x09D4,"32",25);
+            sample(p,"fanTarget",0x7E0,0x03B9,"3333",40);
+            sample(p,"fanRpm",0x7E0,0x099F,"1770",1500);
+            sample(p,"grillePosition",0x7E0,0x0580,"FF",100);
+            sample(p,"baro0353",0x7E0,0x0353,"0190",99.989);
+            assertFalse(VehicleSignals.valid("fanTarget",150d));
+            assertFalse(VehicleSignals.valid("pedal032b",101d));
+            assertFalse(VehicleSignals.valid("baro0353",0d));
+            VehicleProfile applied = base.apply(p,new HashSet<>(Arrays.asList(
+                    "clusterDistance","batteryAge","accPedalPosition","pedal032b")));
+            assertFalse(applied.routes.containsKey("clusterDistance"));
+            assertFalse(applied.routes.containsKey("batteryAge"));
+            assertEquals(0x032B,applied.routes.get("pedal032b").did.did);
+            assertEquals(0x09D4,applied.routes.get("accPedalPosition").did.did);
+        }
     }
     @Test public void readNative() {
         assertEquals(0d,VehicleSignals.read(new GetVehicleDataResponse().setRpm(0),"rpm"));

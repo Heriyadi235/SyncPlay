@@ -65,7 +65,14 @@ final class VehicleSignals {
             case "engineLoad": case "fuelLevel": case "accPedalPosition": return n >= 0 && n <= 100;
             case "exhaustTemp": return n >= 0 && n <= 1275;
             case "fuelTemp": return n >= -50 && n <= 180;
-            case "batteryAge": return n >= 0 && n <= 10000;
+            case "cabinTemp": return n >= 0 && n < 31.875;
+            case "bcmVoltage": return n >= 6 && n <= 18.75;
+            case "batteryCurrent": return n >= -511.7 && n <= 3584.2375;
+            case "pedal032b": case "grillePosition": return n >= 0 && n <= 100;
+            // 半量程的整数编码 0x8000 约为 100.0015%。
+            case "fanTarget": return n >= 0 && n <= 32768d * 40 / 13107;
+            case "fanRpm": return n >= 0 && n <= 16383.75;
+            case "baro0353": return n >= 8 * 6.894757293 && n <= 20 * 6.894757293;
             case "oilDistance": return n >= 0 && n <= 65535;
             case "hybridSoc": return n >= 0 && n <= 100;
             case "boosterPressure": return Math.abs(n) <= 327;
@@ -78,8 +85,7 @@ final class VehicleSignals {
             case "shortTrim": case "longTrim": case "catalyst": case "absoluteLoad":
             case "lambdaB1": case "pedalD": case "pedalE": case "maf": case "throttlePct":
             case "runTime": case "milDistance": case "warmups": case "clearDistance":
-            case "relativeThrottle": case "referenceTorque": case "steerTorque": case "clusterDistance":
-            case "pid00": case "pid20": case "pid40": return true;
+            case "relativeThrottle": case "referenceTorque": case "steerTorque": return true;
             default: return id.startsWith("tirePressure.") && n >= 0 && n < 1034.22;
         }
     }

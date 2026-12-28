@@ -56,15 +56,18 @@
     "steerTorque": {"sources":["did"],"ecu":"730","did":"330C","bytes":1,"div":10,"add":-12.7},
     "steerAngle": {"sources":["did"],"ecu":"760","did":"3201","bytes":1,"mul":6.25,"signed":true},
     "steerActual": {"sources":["did"],"ecu":"760","did":"3302","bytes":2,"div":10,"add":-780},
-    "clusterDistance": {"sources":["did"],"ecu":"720","did":"404C","bytes":3,"div":10},
+    "cabinTemp": {"sources":["did"],"ecu":"726","did":"DD04","bytes":1,"div":8},
+    "bcmVoltage": {"sources":["did"],"ecu":"726","did":"402A","bytes":1,"div":20,"add":6,"allowAllOnes":true},
+    "batteryCurrent": {"sources":["did"],"ecu":"726","did":"4090","bytes":2,"div":16,"add":-511.7},
     "exhaustTemp": {"sources":["did"],"ecu":"7E0","did":"03F4","bytes":1,"mul":5},
     "fuelTemp": {"sources":["did"],"ecu":"7E0","did":"0429","bytes":2,"signed":true,"div":64},
     "oilDistance": {"sources":["did"],"ecu":"7E0","did":"0542","bytes":2},
-    "batteryAge": {"sources":["did"],"ecu":"726","did":"4027","bytes":2},
+    "pedal032b": {"sources":["did"],"ecu":"7E0","did":"032B","bytes":1,"div":2},
+    "fanTarget": {"sources":["did"],"ecu":"7E0","did":"03B9","bytes":2,"mul":40,"div":13107},
+    "fanRpm": {"sources":["did"],"ecu":"7E0","did":"099F","bytes":2,"div":4},
+    "grillePosition": {"sources":["did"],"ecu":"7E0","did":"0580","bytes":1,"mul":100,"div":255,"allowAllOnes":true},
     "hybridSoc": {"sources":["did"],"ecu":"7E4","did":"4801","bytes":2,"div":500},
     "boosterPressure": {"sources":["did"],"ecu":"7E0","did":"2028","bytes":2,"signed":true,"div":100},
-    "pid00": {"sources":["did"],"ecu":"7E0","did":"F400","bytes":4,"allowAllOnes":true},
-    "pid20": {"sources":["did"],"ecu":"7E0","did":"F420","bytes":4,"allowAllOnes":true},
-    "pid40": {"sources":["did"],"ecu":"7E0","did":"F440","bytes":4,"allowAllOnes":true}
+    "baro0353": {"sources":["did"],"ecu":"7E0","did":"0353","bytes":2,"mul":4240.275735195,"div":16963}
   }
 }
