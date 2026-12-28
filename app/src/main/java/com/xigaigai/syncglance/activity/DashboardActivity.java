@@ -162,7 +162,7 @@ public final class DashboardActivity extends AppCompatActivity {
     private final Row[] hidden=new Row[2];
     private LinearLayout settings;
     private TextView primary,secondary,hint;
-    private View screen;
+    private MfdPreviewView screen;
 
     private String snapshot() { return new com.google.gson.Gson().toJson(draft); }
     private void begin(boolean added) {
@@ -192,11 +192,7 @@ public final class DashboardActivity extends AppCompatActivity {
             tabs.addView(tab,new LinearLayout.LayoutParams(0,dp(46),1));
         }
         content.addView(tabs);
-        View template=getLayoutInflater().inflate(R.layout.view_screen_preview,content,false);
-        screen=template.findViewById(R.id.canvas1);
-        ((ViewGroup)screen.getParent()).removeView(screen);
-        screen.setBackground(rounded(0xff122f50,14));
-        screen.setPadding(dp(14),dp(10),dp(14),dp(8));
+        screen=new MfdPreviewView(this);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.topMargin=dp(12);
         content.addView(screen,lp);
@@ -294,17 +290,6 @@ public final class DashboardActivity extends AppCompatActivity {
     private void track(Face f) { input("辅助信息",f.track,s->{f.track=s;refresh();}); }
     private void button(Face f) { input("切换键文字（最多两个汉字）",f.button,s->{f.button=s;refresh();}); }
     private void clock(Face f) { pick("时钟来源",Arrays.asList(Clock.values()),c->{f.clock=c;refresh();}); }
-    private TextView cell(int id,String value,int size,Runnable click) {
-        TextView t=screen.findViewById(id);
-        t.setText(value.isEmpty()?"—":value);
-        t.setTextSize(size);
-        t.setSingleLine();
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setMinHeight(dp(click==null?28:40));
-        t.setGravity(Gravity.CENTER_VERTICAL|(id==R.id.tvS1B?Gravity.CENTER_HORIZONTAL:Gravity.START));
-        if(click!=null) t.setOnClickListener(v->click.run());
-        return t;
-    }
     private void preview(Face f) {
         DashboardRenderer d=new DashboardRenderer();
         d.title="歌曲名称"; d.artist="歌手"; d.lyrics=new String[]{"第一行歌词","第二行歌词"};
@@ -316,17 +301,10 @@ public final class DashboardActivity extends AppCompatActivity {
         String issue="";
         try { draft.validate(); } catch(IllegalArgumentException e) { issue="\n"+e.getMessage(); }
         String clock=f.clock==Clock.NONE?"":f.clock==Clock.ETA?"13:20":"03:21";
-        cell(R.id.tvTitle1,"SyncPlay",14,null);
-        cell(R.id.tvClock1,"12:40",14,null);
-        cell(R.id.tvS1L1,lines[0],18,()->choose(f,true));
-        cell(R.id.tvS1L2,lines[1],18,()->choose(f,f.top.kind.rows==2));
-        cell(R.id.tvS1L3,d.track(f),16,()->track(f));
-        cell(R.id.tvS1Timer,clock,16,()->clock(f)).setMinWidth(dp(60));
-        cell(R.id.tvS1A,"暂停",15,null).setGravity(Gravity.CENTER);
-        cell(R.id.tvS1B,f.button,15,()->button(f)).setTextColor(f.highlight?0xffffd24a:0xff70dfff);
-        cell(R.id.tvS1C,"计时",15,null).setGravity(Gravity.CENTER);
-        cell(R.id.tvS1D,"更多",15,null).setGravity(Gravity.CENTER);
-        hint.setText("示例值 · 点按正文、Track、时钟或第二软键编辑"+issue);
+        screen.bind(lines,d.track(f),clock,f.button,f.highlight,
+                ()->choose(f,true),()->choose(f,f.top.kind.rows==2),
+                ()->track(f),()->clock(f),()->button(f));
+        hint.setText("MFD4 示例 · 点按正文、Track、时钟或第二软键编辑"+issue);
         hint.setTextColor(issue.isEmpty()?getColor(R.color.text_secondary):0xffe95757);
     }
     private String describe(Row r) {
