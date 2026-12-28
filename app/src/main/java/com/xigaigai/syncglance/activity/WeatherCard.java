@@ -172,6 +172,27 @@ final class WeatherCard implements DefaultLifecycleObserver {
         else main.postDelayed(() -> fail("未定位，请在设置中填城市"), 25000);
     }
 
+    // 与天气查询共用工作线程及粗略坐标，地名解析失败不丢弃温度。
+    @SuppressWarnings("deprecation")
+    private String locality(double latitude, double longitude) {
+        try {
+            if (!android.location.Geocoder.isPresent()) return "";
+            android.location.Geocoder geo = new android.location.Geocoder(
+                    host.getApplicationContext(), java.util.Locale.CHINA);
+            java.util.List<android.location.Address> list = geo.getFromLocation(
+                    Double.parseDouble(Weather.coordinate(latitude)),
+                    Double.parseDouble(Weather.coordinate(longitude)), 1);
+            if (list == null || list.isEmpty()) return "";
+            android.location.Address address = list.get(0);
+            String city = address.getLocality(), district = address.getSubLocality();
+            if (city == null) city = address.getAdminArea();
+            if (city == null) city = "";
+            return district == null || city.endsWith(district) ? city : city + district;
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
     private void fetch(int id, String city, double latitude, double longitude) {
         new Thread(() -> {
             try {
@@ -190,12 +211,13 @@ final class WeatherCard implements DefaultLifecycleObserver {
                         + "&current=temperature_2m,weather_code,is_day").getJSONObject("current");
                 String[] sky = Weather.condition(now.getInt("weather_code"), now.getInt("is_day") == 1).split(" ");
                 String temp = Math.round(now.getDouble("temperature_2m")) + "°";
-                String summary = sky[1] + " · " + name;
+                String place = city.isEmpty() ? locality(lat, lon) : name;
+                String summary = sky[1] + " · " + (place.isEmpty() ? name : place);
                 main.post(() -> {
                     if (generation != id) return;
                     refreshing = false;
                     prefs.edit().putLong("time", System.currentTimeMillis()).putString("temp", temp)
-                            .putString("icon", sky[0]).putString("note", summary).apply();
+                            .putString("place", place).putString("icon", sky[0]).putString("note", summary).apply();
                     render();
                 });
             } catch (Exception error) {
