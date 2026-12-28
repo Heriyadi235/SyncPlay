@@ -18,6 +18,9 @@ public final class CommandRouter {
     private static final String TAG = "Router";
 
     // ---- 父菜单 ----
+    public static final int MENU_DASH = 905;
+    public static final int CMD_HOME_SCREEN = 5000, CMD_GO_HOME = 5001, CMD_GO_WORK = 5002;
+    public static final int CMD_GROUP = 5100;
     public static final int MENU_MUSIC = 901;
     public static final int MENU_NAV = 902;
     public static final int MENU_TIMER = 903;
@@ -88,7 +91,18 @@ public final class CommandRouter {
     public static void handle(SdlService svc, int cmdId, com.smartdevicelink.proxy.rpc.enums.TriggerSource source) {
         // 只有语音触发才给反馈（复述 + 屏幕提示）
         boolean voice = source == com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_VR;
+        if (cmdId >= CMD_GROUP && cmdId < CMD_GROUP + 10) {
+            if (!svc.getRenderer().selectDashboard(cmdId - CMD_GROUP, false)) svc.doAlert("仪表已移除");
+            return;
+        }
         switch (cmdId) {
+            case CMD_HOME_SCREEN:
+                svc.getRenderer().selectDashboard(-1, false);
+                return;
+            case CMD_GO_HOME:
+            case CMD_GO_WORK:
+                com.xigaigai.syncglance.activity.SavedPlaces.navigate(svc, cmdId == CMD_GO_HOME);
+                return;
             case CMD_PREV:
                 Log2.i(TAG, "音乐：上一首");
                 com.xigaigai.syncglance.media.NeteaseControl.previous(svc);
@@ -282,20 +296,7 @@ public final class CommandRouter {
                         com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_MENU);
                 break;
             case SOFT_BTN_NAV:
-                /*
-                 * 第 2 格「导航优先」开关。
-                 *
-                 * ★ 非混合模式下这格是占位 `-`（getSoftKeyTexts 里按状态切换），
-                 *   点了应该没反应 —— 那会儿没有"谁优先"的问题，
-                 *   悄悄改一个看不见的开关只会让人下次莫名其妙。
-                 */
-                com.xigaigai.syncglance.display.StateRenderer r = svc.getRenderer();
-                if (r == null) return;
-                if (!r.isMixedState()) {
-                    Log2.i(TAG, "软键 导航：当前非混合模式，忽略");
-                    return;
-                }
-                r.setNavPriority(!r.isNavPriority());
+                svc.getRenderer().swapPage();
                 break;
             case SOFT_BTN_TIMER:
                 handleTimerKey(svc);
@@ -385,6 +386,8 @@ public final class CommandRouter {
     public static void handleButton(SdlService svc, ButtonName btn, ButtonPressMode mode) {
         if (mode != ButtonPressMode.SHORT) return;   // 只响应短按
 
+        if (btn.name().matches("PRESET_[0-9]") &&
+                svc.getRenderer().selectDashboard(btn.name().charAt(7) - '0', true)) return;
         KeyMap km = KeyMap.get(svc);
         int cmd = km.commandFor(btn);
         if (cmd == 0) {

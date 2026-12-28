@@ -11,7 +11,7 @@ import com.xigaigai.syncglance.sdl.PermissionProfile;
 @FunctionalInterface
 public interface Feature {
     enum Resource {
-        CHOICES("倒计时选择集"), BUTTONS("按键"), MUSIC("音乐"), NAV("导航"),
+        CHOICES("倒计时选择集"), BUTTONS("按键"), MUSIC("显示设置"), NAV("快捷导航"), DASHBOARDS("仪表组"),
         TIMER("计时"), TIMER_COMMANDS("计时命令"), COUNTDOWN_ENTRY("倒计时入口"),
         VOICE("纯语音"), ABOUT("关于");
         public final String label;

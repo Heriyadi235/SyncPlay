@@ -229,6 +229,7 @@ public class SdlService extends Service {
         core.init(this);
         core.setOnDataChanged(this::updateNotification);
         renderer = core.renderer();
+        renderer.attachDashboards(this);
         lifecycle = core.lifecycle();
 
         createChannel();
@@ -1060,7 +1061,10 @@ public class SdlService extends Service {
             Log2.w(TAG, "语音说法重复 " + duplicate);
         }
         doSetGlobalProperties();
-        MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this));
+        String layouts = getSharedPreferences("dashboards", 0).getString("layouts", null);
+        MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this),
+                layouts == null ? new com.xigaigai.syncglance.dashboard.Dashboards()
+                        : com.xigaigai.syncglance.dashboard.Dashboards.decode(layouts));
         initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
                 (request, ticket) -> main.post(() -> sendInitialization(owner, request, ticket)),
                 (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
@@ -1334,8 +1338,8 @@ public class SdlService extends Service {
      */
     private void onLostFocus() {
         com.xigaigai.syncglance.core.SyncPlayCore.get().endClockSession();
-        // 清掉显示缓存，回到 FULL 时强制重绘
-        renderer.onDisconnected();
+        // 失焦只暂停采集，保留仪表组和当前面。
+        renderer.resetDisplay(false);
         // 计时器状态在本地保留 —— 车机侧的表会被 HMI 掉级终止，
         // 回到 FULL 时由 pushClockForce() 按本地状态重投（不需要额外标记）
     }
@@ -1422,9 +1426,14 @@ public class SdlService extends Service {
         });
         long gen = session.generation;
         events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
-        events.on(FunctionID.ON_COMMAND, n -> onCommand((OnCommand) n));
+        // 编辑器、按键切面和仪表采样在主线程串行处理，排队后再次检查会话。
+        events.on(FunctionID.ON_COMMAND, n -> main.post(() -> {
+            if (session == registration && session.live()) onCommand((OnCommand) n);
+        }));
         events.on(FunctionID.ON_VEHICLE_DATA, n -> vehicles.notification(session,(OnVehicleData)n));
-        events.on(FunctionID.ON_BUTTON_PRESS, n -> onButtonPress((OnButtonPress) n));
+        events.on(FunctionID.ON_BUTTON_PRESS, n -> main.post(() -> {
+            if (session == registration && session.live()) onButtonPress((OnButtonPress) n);
+        }));
         events.on(FunctionID.ON_BUTTON_EVENT, n -> onButtonEvent((OnButtonEvent) n));
         events.on(FunctionID.ON_DRIVER_DISTRACTION, n -> onDriverDistraction((OnDriverDistraction) n));
         events.on(FunctionID.ON_PERMISSIONS_CHANGE, n -> onPermissionsChange(session, (OnPermissionsChange) n));
@@ -1433,6 +1442,7 @@ public class SdlService extends Service {
             synchronized (this) {
                 if (session != registration) return;
                 vehicles.end(session);
+                renderer.onDisconnected();
                 session.unregistered(String.valueOf(((OnAppInterfaceUnregistered) n).getReason()));
                 if (initialization != null) initialization.close();
             }

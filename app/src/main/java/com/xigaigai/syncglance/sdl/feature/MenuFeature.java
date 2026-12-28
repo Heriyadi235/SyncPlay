@@ -14,6 +14,7 @@ public final class MenuFeature implements Feature {
     @Override public boolean acceptUnknownPermissions() { return true; }
 
     @Override public void register(Plan plan) {
+        parent(plan, Resource.DASHBOARDS, CommandRouter.MENU_DASH);
         parent(plan, Resource.MUSIC, CommandRouter.MENU_MUSIC);
         parent(plan, Resource.NAV, CommandRouter.MENU_NAV);
         List<RPCRequest> timer = group(CommandRouter.MENU_TIMER, Resource.TIMER.label);
@@ -45,6 +46,16 @@ public final class MenuFeature implements Feature {
 
     private final List<RPCRequest> about = new ArrayList<>();
 
+    private final List<RPCRequest> groups = new ArrayList<>();
+
+    public MenuFeature(String ver, int code, com.xigaigai.syncglance.dashboard.Dashboards config) {
+        this(ver, code);
+        for (com.xigaigai.syncglance.dashboard.Dashboards.Group g : config.groups)
+            groups.add(buildCommand(CommandRouter.CMD_GROUP + g.key,
+                    com.xigaigai.syncglance.dashboard.DashboardRenderer.clip(g.key + " " + g.name),
+                    CommandRouter.MENU_DASH, java.util.Collections.emptyList()));
+    }
+
     public MenuFeature(String ver, int code) {
         aboutBlankSeq = 0;      // 占位序号每次重建都从头数
         int nextId = CommandRouter.CMD_ABOUT_BASE + 1;
@@ -71,6 +82,7 @@ public final class MenuFeature implements Feature {
                 items.add(buildCommand(cmd.cmdId, cmd.menuName, parent, cmd.vr));
             }
         }
+        if (Integer.valueOf(CommandRouter.MENU_DASH).equals(parent)) items.addAll(groups);
         if (Integer.valueOf(CommandRouter.MENU_ABOUT).equals(parent)) items.addAll(about);
         return items;
     }

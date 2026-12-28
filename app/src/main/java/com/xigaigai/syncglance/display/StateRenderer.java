@@ -28,6 +28,42 @@ import java.util.List;
  *      非 FULL 时只记 dirty，不真发，避免刷 `no valid connection` 错误
  */
 public class StateRenderer {
+    private com.xigaigai.syncglance.activity.DashboardController dashboards;
+    private boolean homeSwap;
+    private long nextDashShow;
+
+    public void attachDashboards(android.content.Context app) {
+        if (dashboards == null) dashboards = new com.xigaigai.syncglance.activity.DashboardController(
+                app.getApplicationContext(), this::changedPage, () -> {
+                    if (trackScrolling && face() != null && face().scroll) trackStep++;
+                    markDirty("仪表采样");
+                });
+    }
+
+    private void changedPage() {
+        homeSwap = false;
+        nextDashShow = 0;
+        trackStep = 0;
+        markDirty("切换显示面");
+        refreshClock();
+    }
+
+    private com.xigaigai.syncglance.dashboard.Dashboards.Face face() {
+        return dashboards == null ? null : dashboards.face();
+    }
+
+    public boolean selectDashboard(int key, boolean toggle) {
+        return dashboards != null && dashboards.selectKey(key, toggle);
+    }
+
+    public void swapPage() {
+        if (face() != null) dashboards.swap();
+        else if (isMixedState()) setNavPriority(!navPriority);
+        else {
+            homeSwap = !homeSwap;
+            markDirty("首页换面");
+        }
+    }
 
     private static final String TAG = "Render";
     /** 非 FULL 状态下的重试间隔 */
@@ -169,7 +205,7 @@ public class StateRenderer {
      * </ul>
      */
     public java.util.List<String> getSoftKeyTexts() {
-        return java.util.Arrays.asList(getSoftKey1(), isMixedState() ? "导航" : "-", "计时");
+        return java.util.Arrays.asList(getSoftKey1(), face() != null ? face().button : isMixedState() ? (navPriority ? "音乐" : "导航") : "换面", "计时");
     }
 
     /** 软键 ID：第 1 格固定 9001，依次 +1（计时键 = 9003，导航键 = 9002） */
@@ -196,7 +232,7 @@ public class StateRenderer {
      * <p>三格有可能同时亮（暂停 + 导航优先 + 计时器），规格上允许，实车会怎样待验证。</p>
      */
     public boolean[] softKeyHighlights() {
-        return new boolean[]{isSongPaused(), isMixedState() && navPriority, isTimerOccupyingClock()};
+        return new boolean[]{isSongPaused(), face() != null ? face().highlight : isMixedState() ? navPriority : homeSwap, isTimerOccupyingClock()};
     }
 
     // ---- 节流 ----
@@ -376,6 +412,7 @@ public class StateRenderer {
          * 暂停超过 60 秒退回欢迎页的老规则（tickPosition）不受影响。
          */
         boolean nowFull = lifecycle != null && lifecycle.canSendRpc();
+        if (dashboards != null && nowFull != wasFull) dashboards.focus(nowFull, false);
         if (nowFull && !wasFull) {
             trackStep = 0;
             suppressPausedSong = song != null && song.hasData() && !song.playing;
@@ -705,7 +742,7 @@ public class StateRenderer {
             try {
                 tickPosition();
             } catch (Exception ignored) { }
-            if (song != null && song.playing && trackScrolling && currentState() == State.C_MUSIC_ONLY) {
+            if (song != null && song.playing && face() == null && trackScrolling && currentState() == State.C_MUSIC_ONLY) {
                 trackStep++;
                 markDirty("trackScroll");
             }
@@ -779,6 +816,13 @@ public class StateRenderer {
 
     /** 断开连接时清掉上次的显示缓存，重连后强制重绘 */
     public synchronized void onDisconnected() {
+        resetDisplay(true);
+    }
+
+    public synchronized void resetDisplay(boolean disconnected) {
+        if (dashboards != null) dashboards.focus(false, disconnected);
+        if (disconnected) homeSwap = false;
+        nextDashShow = 0;
         confirmedFrame = null;
         pendingFrame = null;
         retriedShow = false;
@@ -878,6 +922,16 @@ public class StateRenderer {
         dirty = false;
         Show show = ShowBuilder.changes(confirmedFrame, frame);
         if (show == null) return;
+        if (face() != null) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now < nextDashShow) {
+                dirty = true;
+                main.removeCallbacks(flush);
+                main.postDelayed(flush, nextDashShow - now);
+                return;
+            }
+            nextDashShow = now + 500;
+        }
         pendingFrame = frame;
         main.postDelayed(showTimeout, 2500);
         sender.sendShow(show, ok -> main.post(() -> finishShow(frame, ok)));
@@ -1017,6 +1071,28 @@ public class StateRenderer {
         // ETA 时刻每帧重算（不走 60 秒缓存），供时钟指令与预览使用
 
         // ★ 所有要发出去的字符串统一做日文转写（规则见 Romaji / docs/design.md）
+        if (face() != null) {
+            com.xigaigai.syncglance.dashboard.DashboardRenderer d = dashboards.data;
+            d.title = song == null ? "" : nz(song.title);
+            d.artist = song == null ? "" : nz(song.artist);
+            d.lyrics = song != null && lyrics != null && !lyrics.isEmpty()
+                    ? lyricLines(song.positionMs) : new String[]{"--", ""};
+            boolean navigating = nav != null && nav.hasData();
+            d.turn = navigating ? nav.instruction : "";
+            d.road = navigating ? nav.road : "";
+            d.distance = navigating ? nav.remainDistance : "";
+            d.remaining = navigating ? nav.remainSeconds : -1;
+            d.eta = navigating ? nav.etaText() : "";
+            String[] primary = d.lines(face()), secondary = d.lines(dashboards.other());
+            f.f1 = primary[0]; f.f2 = primary[1];
+            f.f3 = secondary[0]; f.f4 = secondary[1];
+            f.mediaTrack = d.track(face());
+            f.stateLabel = dashboards.name();
+        } else if (homeSwap && st != State.D_BOTH) {
+            String first = f.f1, second = f.f2;
+            f.f1 = f.f3; f.f2 = f.f4;
+            f.f3 = first; f.f4 = second;
+        }
         f.f1 = Romaji.convert(f.f1);
         f.f2 = Romaji.convert(f.f2);
         f.f3 = Romaji.convert(f.f3);
@@ -1063,7 +1139,7 @@ public class StateRenderer {
         f.f4 = com.xigaigai.syncglance.util.CarText.normalize(f.f4);
         f.mediaTrack = com.xigaigai.syncglance.util.CarText.normalize(f.mediaTrack);
         f.trackUnits = trackUnits;
-        trackScrolling = st == State.C_MUSIC_ONLY && f.trackUnits > 0
+        trackScrolling = (face() != null || st == State.C_MUSIC_ONLY) && f.trackUnits > 0
                 && Lrc.widthOf(f.mediaTrack) > f.trackUnits;
         if (trackScrolling) {
             f.mediaTrack = trackWindow(f.mediaTrack, f.trackUnits, trackStep);
@@ -1160,6 +1236,17 @@ public class StateRenderer {
             in.songSeekEpoch = seekEpoch;
         }
         in.songEndTimeEnabled = songEndTimeEnabled;
+        com.xigaigai.syncglance.dashboard.Dashboards.Face selected = face();
+        if (selected != null) {
+            com.xigaigai.syncglance.dashboard.Dashboards.Clock policy = selected.clock;
+            switch (policy) {
+                case NONE: in.timerActive = false; in.songPresent = false; in.etaText = null; break;
+                case TIMER: in.songPresent = false; in.etaText = null; break;
+                case ETA: in.timerActive = false; in.songPresent = false; break;
+                case SONG: in.timerActive = false; in.etaText = null; break;
+                default: break;
+            }
+        }
         return ClockPlanner.plan(in);
     }
 

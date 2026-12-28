@@ -72,23 +72,25 @@ public final class VoiceCommandTable {
         List<Cmd> l = new ArrayList<>();
 
         // ---------- 音乐（最常用，排最前） ----------
-        l.add(new Cmd(CommandRouter.CMD_NEXT, "下一首", CommandRouter.MENU_MUSIC,
+        l.add(new Cmd(CommandRouter.CMD_NEXT, null, null,
                 "下一首", "下一曲", "切歌", "跳过",
                 "next song", "next track", "skip"));
-        l.add(new Cmd(CommandRouter.CMD_PLAY_PAUSE, "播放暂停", CommandRouter.MENU_MUSIC));
+        l.add(new Cmd(CommandRouter.CMD_HOME_SCREEN, "智能首页", CommandRouter.MENU_DASH, "返回首页"));
+        l.add(new Cmd(CommandRouter.CMD_GO_HOME, "导航回家", CommandRouter.MENU_NAV, "导航回家"));
+        l.add(new Cmd(CommandRouter.CMD_GO_WORK, "导航去公司", CommandRouter.MENU_NAV, "导航去公司"));
         l.add(new Cmd(CommandRouter.CMD_PLAY, null, null, "播放", "继续", "继续播放", "play", "resume"));
         l.add(new Cmd(CommandRouter.CMD_PAUSE, null, null, "暂停", "暂停播放", "pause"));
-        l.add(new Cmd(CommandRouter.CMD_VOICE_HELP, null, null,
+        l.add(new Cmd(CommandRouter.CMD_VOICE_HELP, "语音帮助", null,
                 "语音帮助", "使用帮助", "怎么使用", "有哪些指令"));
-        l.add(new Cmd(CommandRouter.CMD_PREV, "上一首", CommandRouter.MENU_MUSIC,
+        l.add(new Cmd(CommandRouter.CMD_PREV, null, null,
                 "上一首", "上一曲", "前一首",
                 "previous song", "last song"));
         l.add(new Cmd(CommandRouter.CMD_SHOW_LYRIC, "显示歌词", CommandRouter.MENU_MUSIC));
         l.add(new Cmd(CommandRouter.CMD_HIDE_LYRIC, "隐藏歌词", CommandRouter.MENU_MUSIC));
 
         // ---------- 导航 ----------
-        l.add(new Cmd(CommandRouter.CMD_NAV_ON, "优先显示导航", CommandRouter.MENU_NAV));
-        l.add(new Cmd(CommandRouter.CMD_NAV_OFF, "优先显示歌曲", CommandRouter.MENU_NAV));
+        l.add(new Cmd(CommandRouter.CMD_NAV_ON, "优先显示导航", CommandRouter.MENU_MUSIC));
+        l.add(new Cmd(CommandRouter.CMD_NAV_OFF, "优先显示歌曲", CommandRouter.MENU_MUSIC));
 
         // ---------- 计时 ----------
         /*

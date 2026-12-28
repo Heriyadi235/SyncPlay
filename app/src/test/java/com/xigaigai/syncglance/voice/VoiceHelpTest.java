@@ -26,10 +26,10 @@ public class VoiceHelpTest {
             assertTrue(ids.add(c.cmdId));
             com.smartdevicelink.proxy.rpc.AddCommand rpc =
                     com.xigaigai.syncglance.service.SdlService.buildCommand(c.cmdId, c.menuName, c.parentMenuId, c.vr);
-            boolean menuOnly = c.cmdId == 1003 || c.cmdId == 1004 || c.cmdId == 1005
+            boolean menuOnly = c.cmdId == 1004 || c.cmdId == 1005
                     || c.cmdId == 2001 || c.cmdId == 2002;
             assertEquals(menuOnly, rpc.getVrCommands() == null);
-            assertEquals(c.cmdId >= 1006 && c.cmdId <= 1008, rpc.getMenuParams() == null);
+            assertEquals(c.cmdId == 1001 || c.cmdId == 1002 || c.cmdId == 1006 || c.cmdId == 1007, rpc.getMenuParams() == null);
         }
         assertTrue(VoiceCommandTable.byId(1006).vr.contains("播放"));
         assertTrue(VoiceCommandTable.byId(1007).vr.contains("暂停"));

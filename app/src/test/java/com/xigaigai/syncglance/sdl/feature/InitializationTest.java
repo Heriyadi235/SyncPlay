@@ -24,7 +24,7 @@ public class InitializationTest {
         List<RPCRequest> sent = new ArrayList<>();
         Map<String, RpcDispatcher.Result> groups = new HashMap<>();
         List<String> failed = new ArrayList<>();
-        CountDownLatch done = new CountDownLatch(9);
+        CountDownLatch done = new CountDownLatch(10);
         ButtonName[] keys = {ButtonName.OK, ButtonName.OK, ButtonName.TUNEUP};
         List<String> mismatches = new ArrayList<>();
         Sdl58Transport transport = new Sdl58Transport(rpc -> {
@@ -65,7 +65,7 @@ public class InitializationTest {
             plan.resume();
             assertTrue(done.await(5, TimeUnit.SECONDS));
             assertEquals(!reject, plan.choicesReady());
-            assertEquals(9, groups.size());
+            assertEquals(10, groups.size());
             assertEquals(reject ? RpcDispatcher.Result.BLOCKED : RpcDispatcher.Result.SUCCESS,
                     groups.get(Feature.Resource.COUNTDOWN_ENTRY.label));
             assertEquals(RpcDispatcher.Result.SUCCESS, groups.get(Feature.Resource.TIMER_COMMANDS.label));
@@ -86,13 +86,17 @@ public class InitializationTest {
                     assertTrue(ids.add(cmd.getCmdID()));
                     if (cmd.getMenuParams() == null) continue;
                     Integer parent = cmd.getMenuParams().getParentID();
+                    if (parent == null) {
+                        assertEquals(CommandRouter.CMD_VOICE_HELP, cmd.getCmdID().intValue());
+                        continue;
+                    }
                     assertTrue(parents.contains(parent));
                     if (parent == CommandRouter.MENU_ABOUT) {
                         assertEquals(CommandRouter.CMD_ABOUT_BASE + ++about, cmd.getCmdID().intValue());
                     }
                 }
             }
-            assertEquals(4, parents.size());
+            assertEquals(5, parents.size());
             assertEquals(1, buttons);
             assertTrue(about >= 20);
             assertEquals(0, about % 4);
