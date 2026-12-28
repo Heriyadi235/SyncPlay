@@ -43,6 +43,9 @@ public final class DashboardActivity extends AppCompatActivity {
         if (state!=null && state.containsKey("edit")) {
             draft=new com.google.gson.Gson().fromJson(state.getString("edit"),Dashboards.class);
             group=draft.find(state.getInt("key"));
+            fresh=state.getBoolean("fresh");
+            original=state.getString("original");
+            for(int i=0;i<2;i++) hidden[i]=new com.google.gson.Gson().fromJson(state.getString("hidden"+i),Row.class);
             side=state.getBoolean("side");
             edit();
         } else list();
@@ -51,12 +54,16 @@ public final class DashboardActivity extends AppCompatActivity {
         if (group!=null) {
             out.putString("edit",new com.google.gson.Gson().toJson(draft));
             out.putInt("key",group.key);
+            out.putBoolean("fresh",fresh);
+            out.putString("original",original);
+            for(int i=0;i<2;i++) out.putString("hidden"+i,new com.google.gson.Gson().toJson(hidden[i]));
             out.putBoolean("side",side);
         }
         super.onSaveInstanceState(out);
     }
     private void back() {
         if (group==null) finish();
+        else if (original.equals(snapshot())) list();
         else confirm("放弃本次编辑？",this::list);
     }
     private int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
@@ -111,12 +118,21 @@ public final class DashboardActivity extends AppCompatActivity {
         content.addView(label("智能首页  ·  系统内置\n按数字键进入对应仪表，再按一次返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
         for (int i=1;i<=10;i++) {
             Group item=draft.find(i%10);
-            if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;edit();});
+            if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;begin(false);});
         }
         if (draft.groups.size()<10) action("＋  新建仪表组",this::add);
         content.addView(label("数字键立即生效。车机「更多」中的仪表列表在下次注册时更新。",14));
-        action("导入布局…",()->open.launch(new String[]{"application/json","text/plain","application/octet-stream"}));
-        action("导出布局…",()->create.launch("SyncPlay-layouts.json"));
+        LinearLayout tools=new LinearLayout(this);
+        content.addView(tools);
+        fileAction(tools,"导入布局",()->open.launch(new String[]{"application/json","text/plain","application/octet-stream"}));
+        fileAction(tools,"导出布局",()->create.launch("SyncPlay-layouts.json"));
+    }
+    private void fileAction(LinearLayout tools,String name,Runnable click) {
+        TextView t=label(name,15);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(getColor(R.color.accent));
+        t.setOnClickListener(v->click.run());
+        tools.addView(t,new LinearLayout.LayoutParams(0,dp(48),1));
     }
     private void add() {
         for (int i=1;i<=10;i++) if (draft.find(i%10)==null) {
@@ -130,7 +146,7 @@ public final class DashboardActivity extends AppCompatActivity {
             group.a.track="行驶数据"; group.a.button="天气";
             group.b.track="天气"; group.b.button="仪表";
             draft.groups.add(group);
-            edit();
+            begin(true);
             return;
         }
         toast("最多十组");
@@ -141,40 +157,153 @@ public final class DashboardActivity extends AppCompatActivity {
             list();
         } catch (IllegalArgumentException e) { toast(e.getMessage()); }
     }
+    private boolean fresh;
+    private String original;
+    private final Row[] hidden=new Row[2];
+    private LinearLayout settings;
+    private TextView primary,secondary,hint;
+    private View screen;
+
+    private String snapshot() { return new com.google.gson.Gson().toJson(draft); }
+    private void begin(boolean added) {
+        fresh=added;
+        original=snapshot();
+        hidden[0]=hidden[1]=null;
+        edit();
+    }
+    private android.graphics.drawable.GradientDrawable rounded(int color,int radius) {
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
     private void edit() {
-        int offset = content==null ? 0 : ((ScrollView)content.getParent()).getScrollY();
         page("编辑仪表");
-        ScrollView scroll=(ScrollView)content.getParent();
-        scroll.post(()->scroll.scrollTo(0,offset));
+        LinearLayout tabs=new LinearLayout(this);
+        tabs.setBackground(rounded(getColor(R.color.tile_action),12));
+        tabs.setPadding(dp(4),dp(4),dp(4),dp(4));
+        primary=label("主显示",16);
+        secondary=label("辅助显示",16);
+        for(TextView tab:new TextView[]{primary,secondary}) {
+            tab.setGravity(Gravity.CENTER);
+            tab.setOnClickListener(v->{
+                if (side!=(v==secondary)) { side=v==secondary; refresh(); }
+            });
+            tabs.addView(tab,new LinearLayout.LayoutParams(0,dp(46),1));
+        }
+        content.addView(tabs);
+        View template=getLayoutInflater().inflate(R.layout.view_screen_preview,content,false);
+        screen=template.findViewById(R.id.canvas1);
+        ((ViewGroup)screen.getParent()).removeView(screen);
+        screen.setBackground(rounded(0xff122f50,14));
+        screen.setPadding(dp(14),dp(10),dp(14),dp(8));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=dp(12);
+        content.addView(screen,lp);
+        hint=label("",13);
+        content.addView(hint);
+        settings=new LinearLayout(this);
+        settings.setOrientation(LinearLayout.VERTICAL);
+        content.addView(settings);
+        refresh();
+    }
+    private LinearLayout section(String title) {
+        TextView head=label(title,14);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextColor(getColor(R.color.text_secondary));
+        settings.addView(head);
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(rounded(getColor(R.color.tile_surface),14));
+        settings.addView(card);
+        return card;
+    }
+    private void option(LinearLayout card,String name,String value,Runnable click) {
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.addView(label(name,16));
+        TextView detail=label(value+"   ›",15);
+        detail.setTextColor(getColor(R.color.text_secondary));
+        detail.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        row.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
+        row.setOnClickListener(v->click.run());
+        card.addView(row);
+    }
+    private void toggle(LinearLayout card,String title,boolean enabled,java.util.function.Consumer<Boolean> apply) {
+        androidx.appcompat.widget.SwitchCompat sw=new androidx.appcompat.widget.SwitchCompat(this);
+        sw.setText(title);
+        sw.setTextSize(15);
+        sw.setTextColor(getColor(R.color.text_primary));
+        sw.setMinHeight(dp(48));
+        sw.setPadding(dp(12),0,dp(12),0);
+        sw.setChecked(enabled);
+        sw.setOnCheckedChangeListener((v,on)->{apply.accept(on);preview(side?group.b:group.a);});
+        card.addView(sw,-1,-2);
+    }
+    private void refresh() {
+        for(TextView tab:new TextView[]{primary,secondary}) {
+            boolean selected=side==(tab==secondary);
+            tab.setSelected(selected);
+            tab.setBackground(rounded(selected?0xff164d88:0,10));
+            tab.setTextColor(selected?0xffffffff:getColor(R.color.text_secondary));
+        }
         Face f=side?group.b:group.a;
-        action("数字 "+group.key+"    "+group.name+"    ›",()->input("仪表名称",group.name,s->group.name=s));
-        action("更换数字键   ›",()->{
+        preview(f);
+        settings.removeAllViews();
+        LinearLayout basic=section("仪表组");
+        option(basic,"名称",group.name,()->input("仪表名称",group.name,s->{group.name=s;refresh();}));
+        option(basic,"数字快捷键",String.valueOf(group.key),()->{
             List<Integer> keys=new ArrayList<>();
             for(int i=1;i<=10;i++) keys.add(i%10);
             pick("选择数字键",keys,k->{
                 Group other=draft.find(k);
-                if (other==null) group.key=k;
+                if (other==null) {group.key=k;refresh();}
                 else if (other!=group) confirm("与「"+other.name+"」交换数字键？",()->{
-                    other.key=group.key;
-                    group.key=k;
-                    edit();
+                    other.key=group.key; group.key=k; refresh();
                 });
             });
         });
-        action(side?"主显示       /       ● 辅助显示":"● 主显示       /       辅助显示",()->{side=!side;edit();})
-                .setGravity(Gravity.CENTER);
-        preview(f);
-        action("第一行    "+describe(f.top),()->choose(f,true));
-        if (f.top.kind.rows==1) action("第二行    "+describe(f.bottom),()->choose(f,false));
-        action("Track    "+f.track,()->input("辅助信息",f.track,s->f.track=s));
-        check("允许导航剩余距离覆盖（优先）",f.nav,v->f.nav=v);
-        check("允许歌曲名覆盖",f.music,v->f.music=v);
-        check("长 Track 文字滚动",f.scroll,v->f.scroll=v);
-        action("时钟    "+f.clock,()->pick("时钟来源",Arrays.asList(Clock.values()),c->f.clock=c));
-        action("第二软键    "+f.button,()->input("切换键文字（最多两个汉字）",f.button,s->f.button=s));
-        check("高亮第二软键",f.highlight,v->f.highlight=v);
-        content.addView(label("上下键临时查看另一面。第二软键稳定交换两面，同时切换 Track 和时钟。天气地点和温度来自最近一次手机天气更新。",14));
-        action("移除仪表组",()->confirm("移除该组并返回列表？",()->{draft.groups.remove(group);save();}));
+        LinearLayout rows=section("显示内容");
+        option(rows,f.top.kind.rows==2?"两行":"第一行",describe(f.top),()->choose(f,true));
+        if(f.top.kind.rows==1) option(rows,"第二行",describe(f.bottom),()->choose(f,false));
+        LinearLayout extra=section("辅助信息");
+        option(extra,"Track",f.track.isEmpty()?"留空":f.track,()->track(f));
+        toggle(extra,"导航距离优先覆盖",f.nav,v->f.nav=v);
+        toggle(extra,"允许歌曲名覆盖",f.music,v->f.music=v);
+        toggle(extra,"长文字滚动",f.scroll,v->f.scroll=v);
+        option(extra,"时钟",f.clock.toString(),()->clock(f));
+        LinearLayout keys=section("切换软键");
+        option(keys,"软键文字",f.button,()->button(f));
+        toggle(keys,"高亮第二软键",f.highlight,v->f.highlight=v);
+        settings.addView(label("上下键临时查看另一面，第二软键交换两面并切换辅助信息。天气来自手机最近一次更新。",13));
+        if (!fresh) {
+            TextView remove=label("移除仪表组",16);
+            remove.setTextColor(0xffe95757);
+            remove.setGravity(Gravity.CENTER);
+            remove.setMinHeight(dp(50));
+            remove.setOnClickListener(v->confirm("移除该组并放弃本次编辑？",()->{
+                Dashboards stored=Dashboards.decode(original);
+                stored.groups.remove(draft.groups.indexOf(group));
+                prefs.edit().putString(Dashboards.KEY,stored.encode()).apply();
+                list();
+            }));
+            settings.addView(remove);
+        }
+    }
+    private void track(Face f) { input("辅助信息",f.track,s->{f.track=s;refresh();}); }
+    private void button(Face f) { input("切换键文字（最多两个汉字）",f.button,s->{f.button=s;refresh();}); }
+    private void clock(Face f) { pick("时钟来源",Arrays.asList(Clock.values()),c->{f.clock=c;refresh();}); }
+    private TextView cell(int id,String value,int size,Runnable click) {
+        TextView t=screen.findViewById(id);
+        t.setText(value.isEmpty()?"—":value);
+        t.setTextSize(size);
+        t.setSingleLine();
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setMinHeight(dp(click==null?28:40));
+        t.setGravity(Gravity.CENTER_VERTICAL|(id==R.id.tvS1B?Gravity.CENTER_HORIZONTAL:Gravity.START));
+        if(click!=null) t.setOnClickListener(v->click.run());
+        return t;
     }
     private void preview(Face f) {
         DashboardRenderer d=new DashboardRenderer();
@@ -187,15 +316,18 @@ public final class DashboardActivity extends AppCompatActivity {
         String issue="";
         try { draft.validate(); } catch(IllegalArgumentException e) { issue="\n"+e.getMessage(); }
         String clock=f.clock==Clock.NONE?"":f.clock==Clock.ETA?"13:20":"03:21";
-        TextView screen=label("SyncPlay        12:40\n\n"+lines[0]+"\n"+lines[1]+"\n"+d.track(f)+"    "+clock+
-                "\n\n暂停   "+(f.highlight?"【"+f.button+"】":f.button)+"   计时   更多",16);
-        screen.setTypeface(Typeface.MONOSPACE);
-        screen.setBackgroundColor(0xff10253c);
-        screen.setTextColor(0xffa3e4ff);
-        screen.setGravity(Gravity.CENTER);
-        screen.setOnClickListener(v->{side=!side;edit();});
-        content.addView(screen,-1,-2);
-        content.addView(label("示例值 · 点按预览换面"+issue,13));
+        cell(R.id.tvTitle1,"SyncPlay",14,null);
+        cell(R.id.tvClock1,"12:40",14,null);
+        cell(R.id.tvS1L1,lines[0],18,()->choose(f,true));
+        cell(R.id.tvS1L2,lines[1],18,()->choose(f,f.top.kind.rows==2));
+        cell(R.id.tvS1L3,d.track(f),16,()->track(f));
+        cell(R.id.tvS1Timer,clock,16,()->clock(f)).setMinWidth(dp(60));
+        cell(R.id.tvS1A,"暂停",15,null).setGravity(Gravity.CENTER);
+        cell(R.id.tvS1B,f.button,15,()->button(f)).setTextColor(f.highlight?0xffffd24a:0xff70dfff);
+        cell(R.id.tvS1C,"计时",15,null).setGravity(Gravity.CENTER);
+        cell(R.id.tvS1D,"更多",15,null).setGravity(Gravity.CENTER);
+        hint.setText("示例值 · 点按正文、Track、时钟或第二软键编辑"+issue);
+        hint.setTextColor(issue.isEmpty()?getColor(R.color.text_secondary):0xffe95757);
     }
     private String describe(Row r) {
         if (r.kind==Kind.TEXT) return r.text;
@@ -203,21 +335,50 @@ public final class DashboardActivity extends AppCompatActivity {
         return r.kind.label+" · "+Dashboards.label(r.first)+(r.kind==Kind.PAIR?" / "+Dashboards.label(r.second):"");
     }
     private void choose(Face f,boolean first) {
-        List<Kind> kinds=new ArrayList<>();
-        for (Kind k:Kind.values()) if (first || k.rows==1) kinds.add(k);
-        pick("选择组件",kinds,k->{
-            Row row=new Row(k,"","");
-            Runnable accept=()->{
-                if (first) {
+        Kind[][] sections={
+            {Kind.DETAIL,Kind.SINGLE,Kind.PAIR},
+            {Kind.SONG,Kind.LYRICS,Kind.TITLE,Kind.ARTIST},
+            {Kind.TBT,Kind.TURN,Kind.ROAD,Kind.DISTANCE,Kind.ETA,Kind.REMAIN},
+            {Kind.PLACE,Kind.TEMP},
+            {Kind.DATE,Kind.TIME,Kind.TEXT,Kind.EMPTY}
+        };
+        String[] titles={"车辆参数","音乐","导航","天气","时间、文字与留空"};
+        new AlertDialog.Builder(this).setTitle(first?"第一行组件":"第二行组件")
+            .setItems(titles,(dialog,index)->{
+                List<Kind> kinds=new ArrayList<>();
+                List<String> labels=new ArrayList<>();
+                for(Kind k:sections[index]) if(first || k.rows==1) {
+                    kinds.add(k);
+                    labels.add(k.label+(k.rows==2?"  ·  占两行":""));
+                }
+                pick(titles[index],labels,label->configure(f,first,kinds.get(labels.indexOf(label))));
+            }).show();
+    }
+    private void configure(Face f,boolean first,Kind k) {
+        Row row=new Row(k,"","");
+        Runnable accept=()->{
+            int i=side?1:0;
+            if (!first) f.bottom=row;
+            else if (k.rows==2 && f.bottom.kind!=Kind.EMPTY) {
+                confirm("该组件占用两行。保存前换回单行可恢复第二行「"+describe(f.bottom)+"」。继续？",()->{
+                    hidden[i]=f.bottom;
+                    f.bottom=new Row();
                     f.top=row;
-                    if (k.rows==2) f.bottom=new Row();
-                } else f.bottom=row;
-                edit();
-            };
-            if (k==Kind.TEXT) input("一行文字","",s->{row.text=s;accept.run();});
-            else if (k.vehicle()) field(row,false,accept);
-            else accept.run();
-        });
+                    refresh();
+                });
+                return;
+            } else {
+                if(k.rows==1 && hidden[i]!=null) {
+                    f.bottom=hidden[i];
+                    hidden[i]=null;
+                }
+                f.top=row;
+            }
+            refresh();
+        };
+        if(k==Kind.TEXT) input("一行文字",(first?f.top:f.bottom).text,s->{row.text=s;accept.run();});
+        else if(k.vehicle()) field(row,false,accept);
+        else accept.run();
     }
     private void field(Row row,boolean second,Runnable accept) {
         List<String> ids=new ArrayList<>(), labels=new ArrayList<>();
@@ -237,20 +398,13 @@ public final class DashboardActivity extends AppCompatActivity {
         for(int i=0;i<labels.length;i++) labels[i]=items.get(i).toString();
         new AlertDialog.Builder(this).setTitle(title).setItems(labels,(d,i)->{
             accept.accept(items.get(i));
-            edit();
         }).show();
-    }
-    private void check(String title,boolean selected,java.util.function.Consumer<Boolean> accept) {
-        CheckBox box=new CheckBox(this);
-        box.setText(title); box.setChecked(selected);
-        box.setOnCheckedChangeListener((b,value)->{accept.accept(value);edit();});
-        content.addView(box);
     }
     private void input(String title,String value,java.util.function.Consumer<String> accept) {
         EditText field=new EditText(this);
         field.setSingleLine(); field.setText(value);
         new AlertDialog.Builder(this).setTitle(title).setView(field).setNegativeButton("取消",null)
-            .setPositiveButton("确定",(d,i)->{accept.accept(field.getText().toString().trim());edit();}).show();
+            .setPositiveButton("确定",(d,i)->{accept.accept(field.getText().toString().trim());}).show();
     }
     private void confirm(String title,Runnable accept) {
         new AlertDialog.Builder(this).setMessage(title).setNegativeButton("取消",null)
