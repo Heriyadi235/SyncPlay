@@ -43,7 +43,7 @@ public final class Dashboards {
     }
     public static final class Face {
         public Row top=new Row(), bottom=new Row();
-        public String track="", button="换面";
+        public String track="", button="切换";
         public boolean nav, music, highlight, scroll;
         public Clock clock=Clock.AUTO;
     }
@@ -81,6 +81,16 @@ public final class Dashboards {
         }
         Dashboards d=JSON.fromJson(root,Dashboards.class);
         check(d!=null,"空布局");
+        // 旧布局可能占用了首页。没有空键时保留一套未分配布局，仍可交换、导出。
+        check(d.groups!=null && !d.groups.contains(null),"仪表组无效");
+        Group old=d.find(1);
+        if (old!=null) {
+            check(d.find(-1)==null,"未分配布局重复");
+            old.key=-1;
+            for (int i=2;i<=10;i++) if (d.find(i%10)==null) { old.key=i%10; break; }
+        }
+        for (Group g:d.groups) for (Face f:Arrays.asList(g.a,g.b))
+            if (f!=null && "换面".equals(f.button)) f.button="切换";
         d.validate();
         return d;
     }
@@ -94,7 +104,7 @@ public final class Dashboards {
         check(version==1 && groups!=null && groups.size()<=10,"版本不支持或超过十组");
         Set<Integer> keys=new HashSet<>();
         for (Group g:groups) {
-            check(g!=null && g.key>=0 && g.key<=9 && keys.add(g.key),"数字键无效或重复");
+            check(g!=null && g.key!=1 && g.key>=-1 && g.key<=9 && keys.add(g.key),"数字键无效或重复");
             text(g.name,14);
             check(!g.name.trim().isEmpty(),"请填写仪表组名称");
             for (Face f:Arrays.asList(g.a,g.b)) {

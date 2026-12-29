@@ -14,8 +14,8 @@ public final class MfdPreviewView extends ViewGroup {
     private final Path path=new Path();
     private final TextView first, second, track, timer, key;
     private final Typeface face=Typeface.create("sans-serif-light",Typeface.NORMAL);
-    // 有效区 320 × 200 逻辑坐标，边框随同缩放。30:17 是预览比例。
-    private static final float Y = (320f / 200f) * (17f / 30f);
+    // 有效区 320 × 200 逻辑坐标，边框随同缩放。16:9 是预览比例。
+    private static final float Y = (320f / 200f) * (9f / 16f);
     private boolean lit, leftLit, rightLit, secondPage;
     private String title="SyncPlay", time="12:40", left="暂停", right="计时";
 
@@ -88,7 +88,7 @@ public final class MfdPreviewView extends ViewGroup {
     }
 
     @Override protected void onMeasure(int w,int h) {
-        int width=MeasureSpec.getSize(w);
+        int width=resolveSize(Math.round(260*getResources().getDisplayMetrics().density),w);
         scale=width/332f;
         setMeasuredDimension(width,Math.round(212*scale*Y));
         measureCell(first,208,38,26);

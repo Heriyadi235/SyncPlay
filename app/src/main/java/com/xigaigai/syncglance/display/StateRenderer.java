@@ -29,7 +29,6 @@ import java.util.List;
  */
 public class StateRenderer {
     private com.xigaigai.syncglance.activity.DashboardController dashboards;
-    private boolean homeSwap;
     private long nextDashShow;
 
     public void attachDashboards(android.content.Context app) {
@@ -41,7 +40,6 @@ public class StateRenderer {
     }
 
     private void changedPage() {
-        homeSwap = false;
         nextDashShow = 0;
         trackStep = 0;
         markDirty("切换显示面");
@@ -59,10 +57,7 @@ public class StateRenderer {
     public void swapPage() {
         if (face() != null) dashboards.swap();
         else if (isMixedState()) setNavPriority(!navPriority);
-        else {
-            homeSwap = !homeSwap;
-            markDirty("首页换面");
-        }
+
     }
 
     private static final String TAG = "Render";
@@ -205,7 +200,7 @@ public class StateRenderer {
      * </ul>
      */
     public java.util.List<String> getSoftKeyTexts() {
-        return java.util.Arrays.asList(getSoftKey1(), face() != null ? face().button : isMixedState() ? (navPriority ? "音乐" : "导航") : "换面", "计时");
+        return java.util.Arrays.asList(getSoftKey1(), face() != null ? face().button : isMixedState() ? "导航" : "-", "计时");
     }
 
     /** 软键 ID：第 1 格固定 9001，依次 +1（计时键 = 9003，导航键 = 9002） */
@@ -232,7 +227,7 @@ public class StateRenderer {
      * <p>三格有可能同时亮（暂停 + 导航优先 + 计时器），规格上允许，实车会怎样待验证。</p>
      */
     public boolean[] softKeyHighlights() {
-        return new boolean[]{isSongPaused(), face() != null ? face().highlight : isMixedState() ? navPriority : homeSwap, isTimerOccupyingClock()};
+        return new boolean[]{isSongPaused(), face() != null ? face().highlight : isMixedState() && navPriority, isTimerOccupyingClock()};
     }
 
     // ---- 节流 ----
@@ -821,7 +816,6 @@ public class StateRenderer {
 
     public synchronized void resetDisplay(boolean disconnected) {
         if (dashboards != null) dashboards.focus(false, disconnected);
-        if (disconnected) homeSwap = false;
         nextDashShow = 0;
         confirmedFrame = null;
         pendingFrame = null;
@@ -1088,10 +1082,6 @@ public class StateRenderer {
             f.f3 = secondary[0]; f.f4 = secondary[1];
             f.mediaTrack = d.track(face());
             f.stateLabel = dashboards.name();
-        } else if (homeSwap && st != State.D_BOTH) {
-            String first = f.f1, second = f.f2;
-            f.f1 = f.f3; f.f2 = f.f4;
-            f.f3 = first; f.f4 = second;
         }
         f.f1 = Romaji.convert(f.f1);
         f.f2 = Romaji.convert(f.f2);

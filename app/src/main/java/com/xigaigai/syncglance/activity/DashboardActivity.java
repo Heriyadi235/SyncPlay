@@ -115,12 +115,14 @@ public final class DashboardActivity extends AppCompatActivity {
         side=false;
         draft=Dashboards.decode(prefs.getString(Dashboards.KEY,new Dashboards().encode()));
         page("车机仪表");
-        content.addView(label("智能首页  ·  系统内置\n按数字键进入对应仪表，再按一次返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
-        for (int i=1;i<=10;i++) {
+        content.addView(label("1     智能首页  ·  固定，不可编辑\n按数字键进入对应仪表，再按一次返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
+        for (int i=2;i<=10;i++) {
             Group item=draft.find(i%10);
             if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;begin(false);});
         }
-        if (draft.groups.size()<10) action("＋  新建仪表组",this::add);
+        Group spare=draft.find(-1);
+        if (spare!=null) action("未分配     "+spare.name+"     ›",()->{group=spare;begin(false);});
+        if (draft.groups.size()-(spare==null?0:1)<9) action("＋  新建仪表组",this::add);
         content.addView(label("数字键立即生效。车机「更多」中的仪表列表在下次注册时更新。",14));
         LinearLayout tools=new LinearLayout(this);
         content.addView(tools);
@@ -135,7 +137,7 @@ public final class DashboardActivity extends AppCompatActivity {
         tools.addView(t,new LinearLayout.LayoutParams(0,dp(48),1));
     }
     private void add() {
-        for (int i=1;i<=10;i++) if (draft.find(i%10)==null) {
+        for (int i=2;i<=10;i++) if (draft.find(i%10)==null) {
             group=new Group();
             group.key=i%10;
             group.name="仪表 "+group.key;
@@ -149,7 +151,7 @@ public final class DashboardActivity extends AppCompatActivity {
             begin(true);
             return;
         }
-        toast("最多十组");
+        toast("数字键已全部占用");
     }
     private void save() {
         try {
@@ -194,6 +196,8 @@ public final class DashboardActivity extends AppCompatActivity {
         content.addView(tabs);
         screen=new MfdPreviewView(this);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.width=-2;
+        lp.gravity=Gravity.CENTER_HORIZONTAL;
         lp.topMargin=dp(12);
         content.addView(screen,lp);
         hint=label("",13);
@@ -249,9 +253,9 @@ public final class DashboardActivity extends AppCompatActivity {
         settings.removeAllViews();
         LinearLayout basic=section("仪表组");
         option(basic,"名称",group.name,()->input("仪表名称",group.name,s->{group.name=s;refresh();}));
-        option(basic,"数字快捷键",String.valueOf(group.key),()->{
+        option(basic,"数字快捷键",group.key<0?"未分配":String.valueOf(group.key),()->{
             List<Integer> keys=new ArrayList<>();
-            for(int i=1;i<=10;i++) keys.add(i%10);
+            for(int i=2;i<=10;i++) keys.add(i%10);
             pick("选择数字键",keys,k->{
                 Group other=draft.find(k);
                 if (other==null) {group.key=k;refresh();}

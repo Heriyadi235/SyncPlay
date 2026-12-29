@@ -50,8 +50,9 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
     public Face other() { return flipped?active.a:active.b; }
     public String name() { return active.name; }
     public boolean selectKey(int key,boolean toggle) {
+        if (key==1 || key==-1) { select(null); return true; }
         Dashboards.Group g=config.find(key);
-        if (g==null && key!=-1) return false;
+        if (g==null) return false;
         select(toggle && g==active?null:g);
         return true;
     }

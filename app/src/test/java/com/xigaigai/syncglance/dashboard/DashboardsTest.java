@@ -72,16 +72,29 @@ public class DashboardsTest {
         assertThrows(IllegalArgumentException.class,d::validate);
     }
     @Test public void numbersAndMenu() {
-        for (int i=1;i<=9;i++) {
+        for (int i=2;i<=9;i++) {
             Group item=new Group(); item.key=i; item.name="自定义仪表组";
             d.groups.add(item);
         }
         d.validate();
         MenuFeature menu=new MenuFeature("3",3,d);
-        assertEquals(12,menu.group(CommandRouter.MENU_DASH,"仪表组").size());
+        assertEquals(11,menu.group(CommandRouter.MENU_DASH,"仪表组").size());
         AddCommand entry=(AddCommand)menu.group(CommandRouter.MENU_DASH,"仪表组").get(2);
         assertEquals(Integer.valueOf(CommandRouter.CMD_GROUP),entry.getCmdID());
         assertEquals("0 轮胎和机油",entry.getMenuParams().getMenuName());
+    }
+    @Test public void homeReservedAndOldLayoutsPreserved() {
+        g.key=1;
+        assertThrows(IllegalArgumentException.class,d::validate);
+        com.google.gson.Gson gson=new com.google.gson.Gson();
+        assertEquals(g.name,Dashboards.decode(gson.toJson(d)).find(2).name);
+        for (int i=2;i<=10;i++) {
+            Group item=new Group(); item.key=i%10; item.name="仪表";
+            d.groups.add(item);
+        }
+        Dashboards migrated=Dashboards.decode(gson.toJson(d));
+        assertNull(migrated.find(1));
+        assertEquals(g.name,Dashboards.decode(migrated.encode()).find(-1).name);
     }
     @Test public void allNumericFieldsFitDetailedLayout() {
         for (String id:Catalog.FIELDS.keySet()) if (Dashboards.available(Catalog.FIELDS.get(id))) {

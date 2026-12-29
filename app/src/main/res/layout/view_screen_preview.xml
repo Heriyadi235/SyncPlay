@@ -6,8 +6,8 @@
         android:layout_height="wrap_content" android:textColor="@color/text_secondary"
         android:textSize="14sp" android:paddingBottom="8dp" />
     <com.xigaigai.syncglance.activity.MfdPreviewView android:id="@+id/canvas1"
-        android:layout_width="match_parent" android:layout_height="wrap_content" />
+        android:layout_width="wrap_content" android:layout_gravity="center_horizontal" android:layout_height="wrap_content" />
     <com.xigaigai.syncglance.activity.MfdPreviewView android:id="@+id/canvas2"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_width="wrap_content" android:layout_gravity="center_horizontal" android:layout_height="wrap_content"
         android:layout_marginTop="12dp" android:visibility="gone" />
 </LinearLayout>
