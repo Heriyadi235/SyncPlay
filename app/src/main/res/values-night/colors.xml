@@ -8,6 +8,7 @@
     <color name="tile_action">#343235</color>
     <color name="sky_start">#052844</color>
     <color name="sky_end">#07527F</color>
+    <color name="bubble_ring">#18365C</color>
     <color name="bubble_active">#32CE91</color>
     <color name="bubble_idle">#D1D2D4</color>
     <color name="stripe_main">#55575B</color>
