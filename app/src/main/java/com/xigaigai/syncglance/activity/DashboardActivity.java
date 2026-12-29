@@ -114,7 +114,8 @@ public final class DashboardActivity extends AppCompatActivity {
     private void list() {
         group=null;
         side=false;
-        try { draft=Dashboards.decode(prefs.getString(Dashboards.KEY,new Dashboards().encode())); }
+        String saved=prefs.getString(Dashboards.KEY,null);
+        try { draft=saved==null?Dashboards.defaults(this):Dashboards.decode(saved); }
         catch (RuntimeException invalid) {
             draft=new Dashboards();
             toast("旧布局不兼容，请先导出备份再重新设置");
@@ -131,6 +132,11 @@ public final class DashboardActivity extends AppCompatActivity {
         content.addView(tools);
         fileAction(tools,"导入布局",()->open.launch(new String[]{"application/json","text/plain","application/octet-stream"}));
         fileAction(tools,"导出布局",()->create.launch("SyncPlay-layouts.json"));
+        fileAction(tools,"恢复默认布局",()->confirm("用默认布局替换全部现有布局？",()->{
+            prefs.edit().putString(Dashboards.KEY,Dashboards.defaults(this).encode()).apply();
+            list();
+            toast("已恢复默认布局");
+        }));
     }
     private void fileAction(LinearLayout tools,String name,Runnable click) {
         TextView t=label(name,15);
@@ -398,7 +404,7 @@ public final class DashboardActivity extends AppCompatActivity {
 
     private void transfer(Uri uri,boolean reading) {
         if (uri==null) return;
-        String json=prefs.getString(Dashboards.KEY,new Dashboards().encode());
+        String json=draft!=null?draft.encode():Dashboards.defaults(this).encode();
         new Thread(()->{
             try {
                 if (reading) {

@@ -9,7 +9,11 @@ import java.util.Map;
 
 /** 编辑、台架模拟及车机显示共用一份字段定义。 */
 public final class DashboardFields {
-    String label, abbr;
+    String label, singleAbbr, abbr;
+
+    String singleName() {
+        return singleAbbr == null || singleAbbr.trim().isEmpty() ? abbr : singleAbbr;
+    }
     int detail, compact;
     public double sample;
     private static volatile Map<String,DashboardFields> fields;

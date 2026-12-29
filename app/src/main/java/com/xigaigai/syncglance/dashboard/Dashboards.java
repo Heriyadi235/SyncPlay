@@ -1,14 +1,18 @@
 package com.xigaigai.syncglance.dashboard;
 
+import android.content.Context;
 import com.google.gson.Gson;
 import com.xigaigai.syncglance.lyric.Lrc;
 import com.xigaigai.syncglance.vehicle.api.Catalog;
 import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.FieldSpec;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** 仅保存布局。地址、实时样本及天气缓存均不进入交换文件。 */
 public final class Dashboards {
     public static final String STORE = "dashboards", KEY = "layouts", SIMULATE = "simulateDashboard";
+    public static final String DEFAULT_ASSET = "dashboard_default.json";
     private static final Gson JSON = new Gson();
     public int version = 1;
     public List<Group> groups = new ArrayList<>();
@@ -64,6 +68,21 @@ public final class Dashboards {
         return null;
     }
     public String encode() { validate(); return JSON.toJson(this); }
+    /** 读取 assets 中的默认布局；资源不可用时回退为空布局。 */
+    public static Dashboards defaults(Context context) {
+        try (InputStream in=context.getAssets().open(DEFAULT_ASSET)) {
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            byte[] buffer=new byte[4096];
+            int n;
+            while ((n=in.read(buffer))!=-1) {
+                if (bytes.size()+n>65536) throw new IllegalStateException();
+                bytes.write(buffer,0,n);
+            }
+            return decode(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
+        } catch (Exception unavailable) {
+            return new Dashboards();
+        }
+    }
     // 存量布局可能因字段配置变化而超宽。保留原文件，允许用户导出修正。
     public static Dashboards stored(String json) {
         if (json==null) return new Dashboards();
@@ -162,11 +181,10 @@ public final class Dashboards {
     }
     public static String[] values(Row r,Map<String,Double> data) {
         String v=value(r.first,r.kind==Kind.DETAIL,data);
-        String header=r.kind==Kind.DETAIL?label(r.first):DashboardFields.get(r.first).abbr;
-        if (r.kind==Kind.DETAIL) return new String[]{header,v};
+        if (r.kind==Kind.DETAIL) return new String[]{label(r.first),v};
         if (r.kind==Kind.PAIR) {
-            String left=header, right=DashboardFields.get(r.second).abbr;
             String w=value(r.second,false,data);
+            String left=DashboardFields.get(r.first).abbr, right=DashboardFields.get(r.second).abbr;
             // 优先消除数字前的填充，再省略冒号。布局校验仍以预留宽度为准。
             if (!data.isEmpty() && left.length()+right.length()+v.length()+w.length()+1>14) {
                 v=v.trim();
@@ -175,6 +193,7 @@ public final class Dashboards {
             String sep=left.length()+right.length()+v.length()+w.length()+3<=14?":":"";
             return new String[]{left+sep+v+" "+right+sep+w};
         }
+        String header=DashboardFields.get(r.first).singleName();
         return new String[]{header+" "+pad(v,13-header.length())};
     }
 }

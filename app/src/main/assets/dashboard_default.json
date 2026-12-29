@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "groups": [
+    {
+      "key": 2,
+      "name": "一般状态",
+      "a": {
+        "top": { "kind": "PAIR", "first": "tirePressure.fl", "second": "tirePressure.fr", "text": "" },
+        "bottom": { "kind": "PAIR", "first": "tirePressure.rl", "second": "tirePressure.rr", "text": "" },
+        "track": "TIRE",
+        "button": "OIL",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "SINGLE", "first": "oilLife", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "oilDistance", "second": "", "text": "" },
+        "track": "OIL",
+        "button": "TPMS",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    },
+    {
+      "key": 3,
+      "name": "进气与喷油",
+      "a": {
+        "top": { "kind": "SINGLE", "first": "intakeTemperature", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "maf", "second": "", "text": "" },
+        "track": "AIR",
+        "button": "TPS",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "DETAIL", "first": "relativeThrottle", "second": "", "text": "" },
+        "bottom": { "kind": "EMPTY", "first": "", "second": "", "text": "" },
+        "track": "THR",
+        "button": "AIR",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    },
+    {
+      "key": 4,
+      "name": "燃烧监控",
+      "a": {
+        "top": { "kind": "DETAIL", "first": "lambdaB1", "second": "", "text": "" },
+        "bottom": { "kind": "EMPTY", "first": "", "second": "", "text": "" },
+        "track": "LAM",
+        "button": "FUEL",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "SINGLE", "first": "shortTrim", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "longTrim", "second": "", "text": "" },
+        "track": "TRIM",
+        "button": "LAM",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    },
+    {
+      "key": 5,
+      "name": "性能参数",
+      "a": {
+        "top": { "kind": "DETAIL", "first": "coolantTemperature", "second": "", "text": "" },
+        "bottom": { "kind": "EMPTY", "first": "", "second": "", "text": "" },
+        "track": "ECT",
+        "button": "EOT",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "SINGLE", "first": "engineOilTemperature", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "rpm", "second": "", "text": "" },
+        "track": "EOT",
+        "button": "ECT",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    },
+    {
+      "key": 6,
+      "name": "动力与排放",
+      "a": {
+        "top": { "kind": "SINGLE", "first": "catalyst", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "exhaustTemp", "second": "", "text": "" },
+        "track": "EXH",
+        "button": "PWR",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "SINGLE", "first": "engineTorquePercent", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "engineLoad", "second": "", "text": "" },
+        "track": "PWR",
+        "button": "EXH",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    },
+    {
+      "key": 7,
+      "name": "供电系统",
+      "a": {
+        "top": { "kind": "SINGLE", "first": "batteryVoltage", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "batteryCurrent", "second": "", "text": "" },
+        "track": "VOLT",
+        "button": "BATT",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      },
+      "b": {
+        "top": { "kind": "SINGLE", "first": "batterySoc", "second": "", "text": "" },
+        "bottom": { "kind": "SINGLE", "first": "batteryTemp", "second": "", "text": "" },
+        "track": "BATT",
+        "button": "VOLT",
+        "nav": false,
+        "music": false,
+        "highlight": false,
+        "scroll": false,
+        "clock": "AUTO"
+      }
+    }
+  ]
+}

@@ -135,13 +135,22 @@ public class DashboardsTest {
         g.b.top=new Row(Kind.DETAIL,"oilDistance","");
         assertEquals("Oil Dist. [km]",render.lines(g.b)[0]);
         g.b.top.kind=Kind.SINGLE;
-        assertTrue(render.lines(g.b)[0].startsWith("OD "));
+        assertTrue(render.lines(g.b)[0].startsWith("OilDist "));
         g.b.top=new Row(Kind.DETAIL,"shortTrim","");
         render.values.put("shortTrim",3.46);
         assertEquals("3.5",render.lines(g.b)[1].trim());
         g.b.top.kind=Kind.SINGLE;
         assertTrue(render.lines(g.b)[0].endsWith(" 3"));
         assertFalse(d.encode().contains("decimals"));
+    }
+    @Test public void columnCountSelectsName() {
+        g.b.top=new Row(Kind.SINGLE,"engineOilTemperature","");
+        assertTrue(render.lines(g.b)[0].startsWith("Oil Temp "));
+        g.b.top=new Row(Kind.PAIR,"engineOilTemperature","coolantTemperature");
+        assertEquals("EOT -- ECT --",render.lines(g.b)[0]);
+        DashboardFields legacy=new DashboardFields();
+        legacy.abbr="EOT";
+        assertEquals("EOT",legacy.singleName());
     }
     @Test public void allNumericFieldsFitDetailedLayout() {
         for (String id:Catalog.FIELDS.keySet()) if (Dashboards.available(Catalog.FIELDS.get(id))) {
@@ -153,6 +162,10 @@ public class DashboardsTest {
             assertFalse(id,render.lines(g.b)[1].contains("--"));
             d.validate();
             assertFalse(Dashboards.label(id).contains("℃"));
+            assertTrue(id,field.singleAbbr.matches("[A-Za-z0-9 ]+"));
+            g.b.top.kind=Kind.SINGLE;
+            d.validate();
+            assertEquals(id,14,Lrc.widthOf(render.lines(g.b)[0]));
         }
     }
 }

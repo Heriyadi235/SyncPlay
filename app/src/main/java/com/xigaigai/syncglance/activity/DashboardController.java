@@ -43,7 +43,7 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
     }
     private Dashboards load() {
         String raw=layouts.getString(Dashboards.KEY,null);
-        return Dashboards.stored(raw);
+        return raw==null?Dashboards.defaults(app):Dashboards.stored(raw);
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences prefs,String key) {
         if (SIMULATE.equals(key)) {
