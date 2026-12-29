@@ -42,7 +42,47 @@ public class SettingsActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        permissionUpdate.run();
         updateParking();
+    }
+
+    private final Runnable permissionUpdate = new Runnable() {
+        @Override public void run() {
+            refreshPermissions();
+            findViewById(R.id.permissionSummary).postDelayed(this, 1000);
+        }
+    };
+
+    @Override protected void onPause() {
+        findViewById(R.id.permissionSummary).removeCallbacks(permissionUpdate);
+        super.onPause();
+    }
+
+    private com.xigaigai.syncglance.sdl.PermissionProfile renderedPermissions;
+    private String permissionTitle;
+
+    private void refreshPermissions() {
+        com.xigaigai.syncglance.service.SdlService service =
+                com.xigaigai.syncglance.service.SdlService.getInstance();
+        TextView summary = findViewById(R.id.permissionSummary);
+        TextView rules = findViewById(R.id.permissionRules);
+        com.xigaigai.syncglance.sdl.PermissionProfile profile =
+                service == null ? null : service.currentPermissions();
+        String level = service == null ? "DISCONNECTED" : service.currentLevel();
+        String title = "车机 RPC 权限    " + (rules.getVisibility() == View.VISIBLE ? "收起 ▴" : "展开 ▾")
+                + "\n" + ("DISCONNECTED".equals(level) ? "未连接" : profile.summary(level));
+        if (!title.equals(permissionTitle)) {
+            permissionTitle = title;
+            summary.setText(title);
+            summary.setOnClickListener(v -> {
+                rules.setVisibility(rules.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                refreshPermissions();
+            });
+        }
+        if (renderedPermissions != profile) {
+            renderedPermissions = profile;
+            rules.setText(profile == null ? "" : profile.describeRules());
+        }
     }
 
     private void updateParking() {
@@ -269,7 +309,7 @@ public class SettingsActivity extends AppCompatActivity {
         sb.append("电池优化白名单：建议开启\n");
 
         new AlertDialog.Builder(this)
-                .setTitle("权限检查")
+                .setTitle("手机权限检查")
                 .setMessage(sb.toString())
                 .setPositiveButton("申请权限", (d, w) -> requestRuntimePermissions())
                 .setNeutralButton("开通知读取", (d, w) -> openNotifSettings(this))

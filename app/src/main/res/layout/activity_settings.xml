@@ -104,7 +104,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:text="权限检查" />
+            android:text="手机权限检查" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginBottom="10dp" android:background="@drawable/home_tile" android:elevation="3dp" android:padding="16dp">
+            <TextView android:id="@+id/permissionSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:textColor="@color/text_primary" android:textSize="15sp" android:lineSpacingExtra="4dp" android:background="?android:attr/selectableItemBackground"/>
+            <TextView android:id="@+id/permissionRules" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" android:textColor="@color/text_secondary" android:textSize="14sp" android:textIsSelectable="true" android:lineSpacingExtra="3dp"/>
+        </LinearLayout>
 
 
         <Button

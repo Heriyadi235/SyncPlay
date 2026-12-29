@@ -33,7 +33,7 @@ import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
-/** 车辆首页和连接详情共用可见时刷新机制。 */
+/** 车辆首页和车机与仪表共用可见时刷新机制。 */
 public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "UI";
@@ -181,6 +181,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindViews() {
+        findViewById(R.id.editDashboards).setOnClickListener(v ->
+                startActivity(new android.content.Intent(this, DashboardActivity.class)));
         preview = new com.xigaigai.syncglance.display.ScreenPreviewView(findViewById(R.id.previewInclude));
         findViewById(R.id.backHome).setOnClickListener(v -> finishAfterTransition());
         findViewById(R.id.performance).setOnClickListener(v -> startActivity(new Intent(this, RpcPerformanceActivity.class)));
@@ -206,36 +208,9 @@ public class MainActivity extends AppCompatActivity {
         }
     };
 
-    private com.xigaigai.syncglance.sdl.PermissionProfile renderedPermissions;
-    private String permissionTitle;
-
-    private void refreshPermissions() {
-        com.xigaigai.syncglance.service.SdlService service =
-                com.xigaigai.syncglance.service.SdlService.getInstance();
-        TextView summary = findViewById(R.id.permissionSummary);
-        TextView rules = findViewById(R.id.permissionRules);
-        com.xigaigai.syncglance.sdl.PermissionProfile profile =
-                service == null ? null : service.currentPermissions();
-        String level = service == null ? "DISCONNECTED" : service.currentLevel();
-        String title = "车机 RPC 权限    " + (rules.getVisibility() == View.VISIBLE ? "收起 ▴" : "展开 ▾")
-                + "\n" + ("DISCONNECTED".equals(level) ? "未连接" : profile.summary(level));
-        if (!title.equals(permissionTitle)) {
-            permissionTitle = title;
-            summary.setText(title);
-            summary.setOnClickListener(v -> {
-                rules.setVisibility(rules.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-                refreshPermissions();
-            });
-        }
-        if (renderedPermissions != profile) {
-            renderedPermissions = profile;
-            rules.setText(profile == null ? "" : profile.describeRules());
-        }
-    }
     private void refreshState() {
         if (!details) { refreshHome(); return; }
         if (panel != null) { panel.tick(); return; }
-        refreshPermissions();
         com.xigaigai.syncglance.display.ScreenFrame frame = SyncPlayCore.get().renderer().getLastFrame();
         preview.render(frame);
         com.xigaigai.syncglance.sdl.SessionTrace.Snapshot s =
@@ -490,7 +465,7 @@ public class MainActivity extends AppCompatActivity {
         main.postDelayed(stateTicker, STATE_TICK_MS);
     }
 
-    // 未连车时，连接详情是导航解析和歌词位置轮询的消费者。
+    // 未连车时，车机与仪表是导航解析和歌词位置轮询的消费者。
     private void updatePreviewVisibility(boolean visible) {
         AmapLinkClient.setPreviewVisible(visible);
         SyncPlayCore.get().renderer().ensureTickers();

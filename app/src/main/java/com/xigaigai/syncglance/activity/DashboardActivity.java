@@ -16,6 +16,7 @@ import com.xigaigai.syncglance.R;
 import com.xigaigai.syncglance.dashboard.Dashboards;
 import com.xigaigai.syncglance.dashboard.Dashboards.*;
 import com.xigaigai.syncglance.dashboard.DashboardRenderer;
+import com.xigaigai.syncglance.vehicle.VehicleData;
 import com.xigaigai.syncglance.vehicle.api.Catalog;
 import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.FieldSpec;
 import java.io.*;
@@ -87,6 +88,30 @@ public final class DashboardActivity extends AppCompatActivity {
         content.addView(t,lp);
         return t;
     }
+    private TextView accessNotice;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable checkAccess = new Runnable() {
+        @Override public void run() {
+            refreshAccess();
+            ui.postDelayed(this, 1000);
+        }
+    };
+    @Override protected void onStart() {
+        super.onStart();
+        checkAccess.run();
+    }
+    @Override protected void onStop() {
+        ui.removeCallbacks(checkAccess);
+        super.onStop();
+    }
+    private void refreshAccess() {
+        if (accessNotice == null) return;
+        Set<String> ids = new LinkedHashSet<>();
+        if (group != null) ids.addAll(group.demand());
+        else for (FieldSpec field : Catalog.FIELDS.values())
+            if (Dashboards.available(field)) ids.add(field.id);
+        VehiclePanel.updateAccessNotice(accessNotice, VehicleData.get().snapshot(), ids);
+    }
     private void page(String title) {
         LinearLayout root=new LinearLayout(this);
         root.setFitsSystemWindows(true);
@@ -107,6 +132,10 @@ public final class DashboardActivity extends AppCompatActivity {
         content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),0,dp(16),dp(24));
+        accessNotice=label("",14);
+        accessNotice.setBackgroundResource(R.drawable.home_chip);
+        content.addView(accessNotice);
+        refreshAccess();
         scroll.addView(content);
         root.addView(scroll,-1,-1);
         setContentView(root);
@@ -251,6 +280,7 @@ public final class DashboardActivity extends AppCompatActivity {
         card.addView(sw,-1,-2);
     }
     private void refresh() {
+        refreshAccess();
         for(TextView tab:new TextView[]{primary,secondary}) {
             boolean selected=side==(tab==secondary);
             tab.setSelected(selected);

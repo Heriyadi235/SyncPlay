@@ -39,6 +39,7 @@ final class VehiclePanel {
     private void render(boolean manual) {
         Snapshot s = VehicleData.get().snapshot();
         boolean simulated = VehicleData.instance().simulated();
+        updateAccessNotice(host.findViewById(R.id.vehicleAccessNotice), s, IDS);
         boolean ready = !simulated && s.session.connection == Connection.READY;
         VehicleData data = VehicleData.instance();
         boolean offline = s.session.connection == Connection.DISCONNECTED;
@@ -90,6 +91,28 @@ final class VehiclePanel {
             status.setText((offline ? "已断开 · 上次读数 " : ready ? "浅色为历史读数 " : "采集暂停 · 历史读数 ")
                     + date + (ready ? CACHE.loading() ? " · 更新中" : " · 点击刷新" : ""));
         }
+    }
+
+    // 只看当前会话的明确拒绝。历史读数、车型无此字段、超时均不能推断权限。
+    static void updateAccessNotice(TextView notice, Snapshot snapshot, Collection<String> ids) {
+        int denied = 0;
+        String first = "";
+        if (snapshot.session.connection == Connection.READY && !VehicleData.instance().simulated()) {
+            for (String id : ids) {
+                FieldState state = snapshot.fields.get(id);
+                if (state == null || (state.reason != Reason.PERMISSION && state.capability != Capability.DENIED)) continue;
+                FieldSpec field = snapshot.catalog.get(id);
+                if (denied++ == 0) first = field == null ? id : field.name;
+            }
+        }
+        if (denied == 0) {
+            notice.setVisibility(View.GONE);
+            return;
+        }
+        String message = "车机未授权读取" + first + (denied > 1 ? "等 " + denied + " 项数据" : "")
+                + "。请在「设置 → 车机 RPC 权限」查看。";
+        if (!message.contentEquals(notice.getText())) notice.setText(message);
+        notice.setVisibility(View.VISIBLE);
     }
 
     static Number value(FieldState f) {
