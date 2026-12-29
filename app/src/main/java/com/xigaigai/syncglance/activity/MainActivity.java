@@ -479,7 +479,10 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         mediaAccess = com.xigaigai.syncglance.service.NotificationCatcher.isEnabled(this);
 
-        if (connection) SettingsActivity.bindSwitches(this);
+        if (connection) {
+            SettingsActivity.bindSwitches(this);
+            updatePreviewVisibility(true);
+        }
 
         refreshState();
         // 只在页面可见时刷新状态；onPause 会停掉
@@ -487,8 +490,15 @@ public class MainActivity extends AppCompatActivity {
         main.postDelayed(stateTicker, STATE_TICK_MS);
     }
 
+    // 未连车时，连接详情是导航解析和歌词位置轮询的消费者。
+    private void updatePreviewVisibility(boolean visible) {
+        AmapLinkClient.setPreviewVisible(visible);
+        SyncPlayCore.get().renderer().ensureTickers();
+    }
+
     @Override
     protected void onPause() {
+        if (connection) updatePreviewVisibility(false);
         main.removeCallbacks(stateTicker);
         super.onPause();
         if (panel != null) panel.leave();
