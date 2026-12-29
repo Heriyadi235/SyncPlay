@@ -51,8 +51,8 @@ public class StateRenderer {
         return dashboards == null ? null : dashboards.face();
     }
 
-    public boolean selectDashboard(int key, boolean toggle) {
-        return dashboards != null && dashboards.selectKey(key, toggle);
+    public boolean selectDashboard(int key) {
+        return dashboards != null && dashboards.selectKey(key);
     }
 
     public void swapPage() {
@@ -202,7 +202,7 @@ public class StateRenderer {
      */
     public java.util.List<String> getSoftKeyTexts() {
         com.xigaigai.syncglance.dashboard.Dashboards.Face current = face();
-        return java.util.Arrays.asList(getSoftKey1(), current != null ? current.button : isMixedState() ? "导航" : "-", "计时");
+        return java.util.Arrays.asList(getSoftKey1(), current != null ? (dashboards.canSwap() ? current.button : "-") : isMixedState() ? "导航" : "-", "计时");
     }
 
     /** 软键 ID：第 1 格固定 9001，依次 +1（计时键 = 9003，导航键 = 9002） */
@@ -230,7 +230,7 @@ public class StateRenderer {
      */
     public boolean[] softKeyHighlights() {
         com.xigaigai.syncglance.dashboard.Dashboards.Face current = face();
-        return new boolean[]{isSongPaused(), current != null ? current.highlight : isMixedState() && navPriority, isTimerOccupyingClock()};
+        return new boolean[]{isSongPaused(), current != null ? dashboards.canSwap() && current.highlight : isMixedState() && navPriority, isTimerOccupyingClock()};
     }
 
     // ---- 节流 ----
@@ -1086,7 +1086,9 @@ public class StateRenderer {
             d.eta = navigating ? nav.etaText() : "";
             String[] primary = d.lines(face()), secondary = d.lines(dashboards.other());
             f.f1 = primary[0]; f.f2 = primary[1];
-            f.f3 = secondary[0]; f.f4 = secondary[1];
+            f.omitSecondary = !dashboards.canSwap();
+            f.f3 = f.omitSecondary ? "" : secondary[0];
+            f.f4 = f.omitSecondary ? "" : secondary[1];
             f.mediaTrack = d.track(face());
             f.stateLabel = dashboards.name();
         }

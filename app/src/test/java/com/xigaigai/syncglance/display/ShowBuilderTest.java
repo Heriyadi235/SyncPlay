@@ -40,6 +40,21 @@ public class ShowBuilderTest {
         return f;
     }
 
+    @Test public void singleFaceOmitsSecondaryUnlessClearingPreviousContent() {
+        ScreenFrame single = frame();
+        single.omitSecondary = true;
+        Show first = ShowBuilder.changes(null, single);
+        assertNull(first.getMainField3());
+        assertNull(first.getMainField4());
+        ScreenFrame previous = frame();
+        previous.f3 = "FL";
+        previous.f4 = "RL";
+        Show clear = ShowBuilder.changes(previous, single);
+        assertEquals("", clear.getMainField3());
+        assertEquals("", clear.getMainField4());
+        assertNull(ShowBuilder.changes(single, single));
+    }
+
     @Test public void fullFrameIncludesEmptyFieldsAndKeys() {
         Show show = ShowBuilder.changes(null, frame());
         assertEquals("", show.getMainField4());

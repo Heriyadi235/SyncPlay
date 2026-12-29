@@ -102,8 +102,8 @@ public class DashboardsTest {
         }
         d.validate();
         MenuFeature menu=new MenuFeature("3",3,d);
-        assertEquals(11,menu.group(CommandRouter.MENU_DASH,"仪表组").size());
-        AddCommand entry=(AddCommand)menu.group(CommandRouter.MENU_DASH,"仪表组").get(2);
+        assertEquals(10,menu.group(CommandRouter.MENU_DASH,"仪表组").size());
+        AddCommand entry=(AddCommand)menu.group(CommandRouter.MENU_DASH,"仪表组").get(1);
         assertEquals(Integer.valueOf(CommandRouter.CMD_GROUP),entry.getCmdID());
         assertEquals("0 轮胎和机油",entry.getMenuParams().getMenuName());
     }

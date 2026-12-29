@@ -18,8 +18,9 @@ final class ShowBuilder {
         boolean first = previous == null;
         boolean line1 = first || !text(frame.f1).equals(text(previous.f1));
         boolean line2 = first || !text(frame.f2).equals(text(previous.f2));
-        boolean line3 = first || !text(frame.f3).equals(text(previous.f3));
-        boolean line4 = first || !text(frame.f4).equals(text(previous.f4));
+        // 单面仪表首次显示省略辅助区。从双面切入时仍按差异发送空串清除旧内容。
+        boolean line3 = first ? !frame.omitSecondary : !text(frame.f3).equals(text(previous.f3));
+        boolean line4 = first ? !frame.omitSecondary : !text(frame.f4).equals(text(previous.f4));
         boolean track = first || !text(frame.mediaTrack).equals(text(previous.mediaTrack));
         boolean buttons = first || !Arrays.equals(frame.softKeys, previous.softKeys)
                 || !Arrays.equals(frame.softKeyHighlighted, previous.softKeyHighlighted);

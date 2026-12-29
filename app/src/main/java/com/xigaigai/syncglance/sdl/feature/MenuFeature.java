@@ -14,7 +14,7 @@ public final class MenuFeature implements Feature {
     @Override public boolean acceptUnknownPermissions() { return true; }
 
     @Override public void register(Plan plan) {
-        parent(plan, Resource.DASHBOARDS, CommandRouter.MENU_DASH);
+        if (!groups.isEmpty()) parent(plan, Resource.DASHBOARDS, CommandRouter.MENU_DASH);
         parent(plan, Resource.MUSIC, CommandRouter.MENU_MUSIC);
         parent(plan, Resource.NAV, CommandRouter.MENU_NAV);
         List<RPCRequest> timer = group(CommandRouter.MENU_TIMER, Resource.TIMER.label);

@@ -75,7 +75,6 @@ public final class VoiceCommandTable {
         l.add(new Cmd(CommandRouter.CMD_NEXT, null, null,
                 "下一首", "下一曲", "切歌", "跳过",
                 "next song", "next track", "skip"));
-        l.add(new Cmd(CommandRouter.CMD_HOME_SCREEN, "智能首页", CommandRouter.MENU_DASH, "返回首页"));
         l.add(new Cmd(CommandRouter.CMD_GO_HOME, "导航回家", CommandRouter.MENU_NAV, "导航回家"));
         l.add(new Cmd(CommandRouter.CMD_GO_WORK, "导航去公司", CommandRouter.MENU_NAV, "导航去公司"));
         l.add(new Cmd(CommandRouter.CMD_PLAY, null, null, "播放", "继续", "继续播放", "play", "resume"));

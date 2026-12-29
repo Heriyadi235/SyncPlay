@@ -28,6 +28,7 @@ public final class ScreenFrame {
     public String f2 = "";
 
     /** 第 2 屏第 1、2 行 */
+    public boolean omitSecondary;
     public String f3 = "";
     public String f4 = "";
 

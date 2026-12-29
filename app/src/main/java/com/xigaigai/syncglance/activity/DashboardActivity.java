@@ -121,7 +121,7 @@ public final class DashboardActivity extends AppCompatActivity {
             toast("旧布局不兼容，请先导出备份再重新设置");
         }
         page("车机仪表");
-        content.addView(label("1     智能首页  ·  固定，不可编辑\n按数字键进入对应仪表，再按一次返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
+        content.addView(label("1     智能首页  ·  固定，不可编辑\n按数字键进入对应仪表，按 1 返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
         for (int i=2;i<=10;i++) {
             Group item=draft.find(i%10);
             if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;begin(false);});
@@ -276,16 +276,16 @@ public final class DashboardActivity extends AppCompatActivity {
         LinearLayout rows=section("显示内容");
         option(rows,f.top.kind.rows==2?"两行":"第一行",describe(f.top),()->choose(f,true));
         if(f.top.kind.rows==1) option(rows,"第二行",describe(f.bottom),()->choose(f,false));
-        LinearLayout extra=section("辅助信息");
-        option(extra,"Track",f.track.isEmpty()?"留空":f.track,()->track(f));
-        toggle(extra,"导航距离优先覆盖",f.nav,v->f.nav=v);
-        toggle(extra,"允许歌曲名覆盖",f.music,v->f.music=v);
-        toggle(extra,"长文字滚动",f.scroll,v->f.scroll=v);
-        option(extra,"时钟",f.clock.toString(),()->clock(f));
-        LinearLayout keys=section("切换软键");
-        option(keys,"软键文字",f.button,()->button(f));
-        toggle(keys,"高亮第二软键",f.highlight,v->f.highlight=v);
-        settings.addView(label("上下键临时查看另一面，第二软键交换两面并切换辅助信息。天气来自手机最近一次更新。",13));
+        if (!side || group.hasSecondary()) addTrackSettings(f);
+        if (group.hasSecondary()) {
+            LinearLayout keys=section("切换软键");
+            option(keys,"软键文字",f.button,()->button(f));
+            toggle(keys,"高亮第二软键",f.highlight,v->f.highlight=v);
+            settings.addView(label("上下键临时查看另一面，第二软键交换两面并切换辅助信息。",13));
+        } else {
+            settings.addView(label("辅助显示两行均留空，车机只显示主面。添加辅助内容后可切换。",13));
+        }
+        settings.addView(label("天气来自手机最近一次更新。",13));
         if (!fresh) {
             TextView remove=label("移除仪表组",16);
             remove.setTextColor(0xffe95757);
@@ -300,6 +300,14 @@ public final class DashboardActivity extends AppCompatActivity {
             settings.addView(remove);
         }
     }
+    private void addTrackSettings(Face f) {
+        LinearLayout extra=section("辅助信息");
+        option(extra,"Track",f.track.isEmpty()?"留空":f.track,()->track(f));
+        toggle(extra,"导航距离优先覆盖",f.nav,v->f.nav=v);
+        toggle(extra,"允许歌曲名覆盖",f.music,v->f.music=v);
+        toggle(extra,"长文字滚动",f.scroll,v->f.scroll=v);
+        option(extra,"时钟",f.clock.toString(),()->clock(f));
+    }
     private void track(Face f) { input("辅助信息",f.track,s->{f.track=s;refresh();}); }
     private void button(Face f) { input("切换键文字（最多两个汉字）",f.button,s->{f.button=s;refresh();}); }
     private void clock(Face f) { pick("时钟来源",Arrays.asList(Clock.values()),c->{f.clock=c;refresh();}); }
@@ -313,10 +321,12 @@ public final class DashboardActivity extends AppCompatActivity {
         String issue="";
         try { draft.validate(); } catch(IllegalArgumentException e) { issue="\n"+e.getMessage(); }
         String clock=f.clock==Clock.NONE?"":f.clock==Clock.ETA?"13:20":"03:21";
-        screen.bind(lines,d.track(f),clock,f.button,f.highlight,
+        boolean swap=group.hasSecondary();
+        boolean inactive=side && !swap;
+        screen.bind(lines,inactive?"":d.track(f),inactive?"":clock,swap?f.button:"-",swap && f.highlight,
                 ()->choose(f,true),()->choose(f,f.top.kind.rows==2),
-                ()->track(f),()->clock(f),()->button(f));
-        hint.setText("MFD4 示例 · 点按正文、Track、时钟或第二软键编辑"+issue);
+                ()->{if (!inactive) track(f);},()->{if (!inactive) clock(f);},()->{if (swap) button(f);});
+        hint.setText("MFD4 示例 · 点按正文编辑"+(swap?"，也可点按 Track、时钟或第二软键":"")+issue);
         hint.setTextColor(issue.isEmpty()?getColor(R.color.text_secondary):0xffe95757);
     }
     private String describe(Row r) {

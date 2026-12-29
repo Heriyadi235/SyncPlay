@@ -54,6 +54,10 @@ public final class Dashboards {
         public int key;
         public String name="";
         public Face a=new Face(), b=new Face();
+        public boolean hasSecondary() {
+            return b!=null && b.top!=null && b.bottom!=null &&
+                    (b.top.kind!=Kind.EMPTY || b.bottom.kind!=Kind.EMPTY);
+        }
         public Set<String> demand() {
             Set<String> ids=new LinkedHashSet<>();
             for (Row r : Arrays.asList(a.top,a.bottom,b.top,b.bottom)) {
@@ -133,7 +137,7 @@ public final class Dashboards {
             for (Face f:Arrays.asList(g.a,g.b)) {
                 check(f!=null && f.top!=null && f.bottom!=null && f.clock!=null,"页面配置不完整");
                 text(f.track,14); text(f.button,4);
-                check(!f.button.trim().isEmpty(),"请填写切换键文字");
+                if (g.hasSecondary()) check(!f.button.trim().isEmpty(),"请填写切换键文字");
                 for (Row r:Arrays.asList(f.top,f.bottom)) {
                     check(r.kind!=null,"组件无效");
                     text(r.text,14);

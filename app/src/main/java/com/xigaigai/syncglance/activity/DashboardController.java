@@ -58,11 +58,11 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
     public Face face() { return selected; }
     public Face other() { return flipped?active.a:active.b; }
     public String name() { return (data.simulated?"模拟 · ":"")+active.name; }
-    public boolean selectKey(int key,boolean toggle) {
-        if (key==1 || key==-1) { select(null); return true; }
+    public boolean selectKey(int key) {
+        if (key==1) { select(null); return true; }
         Dashboards.Group g=config.find(key);
         if (g==null) return false;
-        select(toggle && g==active?null:g);
+        if (g!=active) select(g);
         return true;
     }
     private void select(Dashboards.Group g) {
@@ -72,8 +72,9 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         sync();
         changed.run();
     }
+    public boolean canSwap() { return active!=null && active.hasSecondary(); }
     public void swap() {
-        if (active==null) return;
+        if (!canSwap()) return;
         flipped=!flipped;
         selected=flipped?active.b:active.a;
         changed.run();

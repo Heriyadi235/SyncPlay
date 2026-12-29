@@ -19,7 +19,7 @@ public final class CommandRouter {
 
     // ---- 父菜单 ----
     public static final int MENU_DASH = 905;
-    public static final int CMD_HOME_SCREEN = 5000, CMD_GO_HOME = 5001, CMD_GO_WORK = 5002;
+    public static final int CMD_GO_HOME = 5001, CMD_GO_WORK = 5002;
     public static final int CMD_GROUP = 5100;
     public static final int MENU_MUSIC = 901;
     public static final int MENU_NAV = 902;
@@ -92,13 +92,10 @@ public final class CommandRouter {
         // 只有语音触发才给反馈（复述 + 屏幕提示）
         boolean voice = source == com.smartdevicelink.proxy.rpc.enums.TriggerSource.TS_VR;
         if (cmdId >= CMD_GROUP && cmdId < CMD_GROUP + 10) {
-            if (!svc.getRenderer().selectDashboard(cmdId - CMD_GROUP, false)) svc.doAlert("仪表已移除");
+            if (!svc.getRenderer().selectDashboard(cmdId - CMD_GROUP)) svc.doAlert("仪表已移除");
             return;
         }
         switch (cmdId) {
-            case CMD_HOME_SCREEN:
-                svc.getRenderer().selectDashboard(-1, false);
-                return;
             case CMD_GO_HOME:
             case CMD_GO_WORK:
                 com.xigaigai.syncglance.activity.SavedPlaces.navigate(svc, cmdId == CMD_GO_HOME);
@@ -387,7 +384,7 @@ public final class CommandRouter {
         if (mode != ButtonPressMode.SHORT) return;   // 只响应短按
 
         if (btn.name().matches("PRESET_[0-9]") &&
-                svc.getRenderer().selectDashboard(btn.name().charAt(7) - '0', true)) return;
+                svc.getRenderer().selectDashboard(btn.name().charAt(7) - '0')) return;
         KeyMap km = KeyMap.get(svc);
         int cmd = km.commandFor(btn);
         if (cmd == 0) {
