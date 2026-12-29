@@ -33,6 +33,58 @@ public class VehicleSchedulerTest {
         reply.setResultCode(Result.SUCCESS);
         return reply;
     }
+    @Test public void waitForFullAndGrantsThenCheckOnlyOnce() {
+        engine.configure(focus,PermissionProfile.UNKNOWN,true,0);
+        assertNull(engine.startPreflight());
+        stream.connect(new Session("A",null,"BACKGROUND",Connection.SUSPENDED,Reason.FOCUS,0,0),MS);
+        engine.configure(focus,new PermissionProfile(grants),false,MS);
+        assertNull(engine.startPreflight());
+        stream.connect(ready("A"),2*MS);
+        engine.configure(focus,new PermissionProfile(grants),false,2*MS);
+        GetVehicleData req = engine.startPreflight();
+        assertEquals(Boolean.TRUE,req.getRpm());
+        assertNull(engine.startPreflight());
+        assertTrue(engine.finishPreflight(req,ok(new GetVehicleDataResponse()),3*MS));
+        assertFalse(engine.readyForData());
+        engine.configure(focus,new PermissionProfile(grants),false,10000*MS);
+        assertNull(engine.startPreflight());
+        view.update(demand("speed"));
+        engine.resolveBlocked(10001*MS);
+        assertEquals(Reason.MISSING,stream.field("speed").reason);
+        engine.configure(focus,new PermissionProfile(grants),true,11000*MS);
+        GetVehicleData fresh = engine.startPreflight();
+        assertNotNull(fresh);
+        assertFalse(engine.finishPreflight(req,ok(new GetVehicleDataResponse().setRpm(850)),11001*MS));
+        assertFalse(engine.readyForData());
+        assertTrue(engine.finishPreflight(fresh,ok(new GetVehicleDataResponse().setRpm(850)),11002*MS));
+        assertTrue(engine.engineReady(11003*MS));
+        assertTrue(engine.readyForData());
+        assertNull(engine.startPreflight());
+    }
+
+    @Test public void zeroIsValidAndCanBecomeRunning() {
+        view.update(demand("rpm"));
+        engine.finishPreflight(engine.startPreflight(),ok(new GetVehicleDataResponse().setRpm(0)),MS);
+        assertTrue(engine.readyForData());
+        assertFalse(engine.engineReady(MS));
+        assertEquals(0d,stream.field("rpm").last.value);
+        assertTrue(engine.next(2*MS).request instanceof SubscribeVehicleData);
+        engine.notification(new OnVehicleData().setRpm(900),3*MS);
+        assertTrue(engine.engineReady(3*MS));
+        assertFalse(engine.engineReady(3004*MS));
+    }
+
+    @Test public void invalidFailedAndTimedOutPreflightStayClosed() {
+        for (RPCResponse response : Arrays.asList(null,new GetVehicleDataResponse().setSuccess(false),
+                ok(new GetVehicleDataResponse().setRpm(-1)))) {
+            engine.configure(focus,new PermissionProfile(grants),true,0);
+            GetVehicleData req = engine.startPreflight();
+            assertTrue(engine.finishPreflight(req,response,5000*MS));
+            assertFalse(engine.finishPreflight(req,ok(new GetVehicleDataResponse().setRpm(800)),5001*MS));
+            assertFalse(engine.readyForData());
+            assertNull(engine.startPreflight());
+        }
+    }
     @Test public void nativeFirstSubscribeOnceAndRelease() {
         assertNull(engine.next(0));
         view.update(demand("rpm"));

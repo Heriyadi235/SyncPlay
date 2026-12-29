@@ -152,7 +152,7 @@ public final class VehicleData {
     public void prepareScan() { worker.execute(() -> identify(true)); }
 
     private void identify(boolean explicit) {
-        if (owner == null || stream.session().connection != Connection.READY
+        if (owner == null || !scheduler.readyForData() || stream.session().connection != Connection.READY
                 || (!explicit && stream.wanted().isEmpty() && !prefs.getBoolean("hasProfiles",false))
                 || !permissions.permits("GetVehicleData",false,"vin")
                 || Objects.equals(identityAttempt,stream.session().sessionId)) return;
@@ -195,6 +195,10 @@ public final class VehicleData {
             if (owner == null || owner.state() != RegistrationSession.State.FULL ||
                     stream.session().connection != Connection.READY || permissions == PermissionProfile.UNKNOWN) {
                 scanText = "等待车机进入 FULL 并下发权限";
+                return;
+            }
+            if (!scheduler.readyForData()) {
+                scanText = scheduler.preflightStatus();
                 return;
             }
             boolean diagnostic = mode == ScanMode.DID || mode == ScanMode.BATCH;
@@ -326,6 +330,7 @@ public final class VehicleData {
             registrationLabel = "";
             make = model = year = null;
             owner = session;
+            scanText = "请停车后选择车辆状态和探测方式。";
             link = next;
             tested.clear();
             profile = baseProfile();
@@ -399,7 +404,8 @@ public final class VehicleData {
     public void notification(RegistrationSession session, OnVehicleData message) {
         long now = SystemClock.elapsedRealtimeNanos();
         worker.execute(() -> {
-            if (session != owner || !session.live() || session.permissions() != permissions) return;
+            if (session != owner || !session.live() || session.permissions() != permissions
+                    || !scheduler.readyForData()) return;
             Log2.rawMsg("←",message);
             if (scanning) scan.notification(message);
             scheduler.notification(message,now);
@@ -456,6 +462,30 @@ public final class VehicleData {
         });
     }
 
+    private void preflight(RegistrationSession current, long now) {
+        GetVehicleData request = scheduler.startPreflight();
+        if (request == null) {
+            scheduler.resolveBlocked(now);
+            return;
+        }
+        Log2.i("Vehicle","本次连接首次转速预检");
+        Consumer<RPCResponse> finish = reply -> {
+            if (owner != current || !current.live() ||
+                    !scheduler.finishPreflight(request,reply,SystemClock.elapsedRealtimeNanos())) return;
+            scanText = scheduler.preflightStatus();
+            Log2.i("Vehicle",scanText);
+            if (scheduler.readyForData()) identify(false);
+            else debug = Collections.singletonMap("rpm",scanText);
+            tick();
+        };
+        // 独立于 FULL 轮询计时器，失焦期间也要收敛，迟到的回包由请求身份过滤。
+        ScheduledFuture<?> timeout = worker.schedule(() -> finish.accept(null),5,TimeUnit.SECONDS);
+        link.send(current,permissions,request,reply -> worker.execute(() -> {
+            timeout.cancel(false);
+            finish.accept(reply);
+        }));
+    }
+
     private void tick() {
         if (timer != null) timer.cancel(false);
         RegistrationSession current = owner;
@@ -463,6 +493,10 @@ public final class VehicleData {
         try {
             if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
             long now = SystemClock.elapsedRealtimeNanos();
+            if (!scheduler.readyForData()) {
+                preflight(current,now);
+                return;
+            }
             if (scanTick(now)) return;
             if (stream.session().vehicleKey != null && !profileKey().equals(appliedSession)) {
                 selectProfile();
@@ -476,7 +510,7 @@ public final class VehicleData {
         } catch (RuntimeException error) {
             Log2.e("Vehicle","采集失败",error);
         } finally {
-            if ((scanning || scheduler.active()) && current.state() == RegistrationSession.State.FULL)
+            if (scheduler.readyForData() && (scanning || scheduler.active()) && current.state() == RegistrationSession.State.FULL)
                 timer = worker.schedule(this::tick,100,TimeUnit.MILLISECONDS);
         }
     }

@@ -51,6 +51,57 @@ final class VehicleScheduler {
     private Op pending;
     private long nextDid;
     private long rpmUntil, retryRpm;
+    // 预检结果属于注册会话，不随焦点、车型或订阅需求重置。
+    private GetVehicleData initialRequest;
+    private Reason initialResult = Reason.WAITING;
+
+    boolean readyForData() { return initialResult == Reason.OK; }
+
+    GetVehicleData startPreflight() {
+        if (initialResult != Reason.WAITING || initialRequest != null ||
+                stream.session().connection != Connection.READY ||
+                !permitted("GetVehicleData","rpm") || userDenied("rpm")) return null;
+        return initialRequest = new GetVehicleData().setRpm(true);
+    }
+
+    boolean finishPreflight(GetVehicleData request, RPCResponse reply, long now) {
+        if (initialRequest == null || initialRequest != request) return false;
+        initialRequest = null;
+        initialResult = Reason.INVALID_VALUE;
+        Object value;
+        try {
+            if (reply == null) { initialResult = Reason.TIMEOUT; return true; }
+            if (!Boolean.TRUE.equals(reply.getSuccess())) { initialResult = Reason.REJECTED; return true; }
+            value = VehicleSignals.read(reply,"rpm");
+        } catch (RuntimeException malformed) { return true; }
+        if (value == null) { initialResult = Reason.MISSING; return true; }
+        if (!VehicleSignals.valid("rpm",value)) return true;
+        initialResult = Reason.OK;
+        if (stream.session().connection == Connection.READY && permitted("GetVehicleData","rpm")
+                && !userDenied("rpm")) {
+            Channel rpm = channels.get("rpm");
+            rpm.probed = true;
+            rpm.lastAttempt = now;
+            if (rpm.route != null && choose("rpm",rpm) == GET) rpm.due = now + period("rpm",rpm) * MS;
+            accept("rpm",value,now,Source.QUERY);
+        }
+        return true;
+    }
+
+    String preflightStatus() {
+        if (readyForData()) return "转速预检通过";
+        if (initialRequest != null) return "正在预检转速";
+        if (initialResult == Reason.WAITING) return "等待车机授权转速查询";
+        return "转速预检失败（" + initialResult + "），本次连接暂停车辆取数，请重新连接";
+    }
+
+    void resolveBlocked(long now) {
+        if (initialResult == Reason.WAITING || readyForData()) return;
+        for (String id : stream.wanted()) {
+            stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,initialResult,now);
+            stream.resolve(id,stream.field(id));
+        }
+    }
     private boolean running;
     private final Set<List<String>> groups = new LinkedHashSet<>();
     private final Set<List<String>> rejected = new HashSet<>();
@@ -124,6 +175,8 @@ final class VehicleScheduler {
     void configure(VehicleProfile next, PermissionProfile grants, boolean newSession, long now) {
         if (newSession || stream.session().connection != Connection.READY) power = PowerState.UNKNOWN;
         if (newSession) {
+            initialRequest = null;
+            initialResult = Reason.WAITING;
             pending = null;
             nextDid = 0;
             subscribed.clear();
