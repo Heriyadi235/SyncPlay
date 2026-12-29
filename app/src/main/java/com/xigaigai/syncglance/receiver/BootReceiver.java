@@ -47,6 +47,7 @@ public class BootReceiver extends BroadcastReceiver {
                 }
 
                 Log2.i(TAG, src() + "蓝牙 ACL_CONNECTED ← " + name + " / " + addr);
+                ParkingStore.cancel();
                 RouterPreheater.onHeadUnitConnected(context, d);
                 dumpKnownDevices(context);
                 break;
@@ -70,12 +71,15 @@ public class BootReceiver extends BroadcastReceiver {
                 String addr = d == null ? null : d.getAddress();
                 if (isSyncHeadUnit(context, name, addr)) {
                     Log2.i(TAG, "SYNC 车机已断开（" + name + "）");
-                    ParkingStore.record(context);
+                    if (ParkingStore.enabled(context)) {
+                        PendingResult pending = goAsync();
+                        ParkingStore.record(context, pending::finish);
+                    }
                 } else {
                     Log2.i(TAG, "蓝牙断开 " + (name.isEmpty() ? "未知" : name));
                 }
                 /*
-                 * 断开时什么都不做。
+                 * 断开时不干预 SDL 服务的收尾。
                  *
                  * SdlService 自己会在 SdlManager.onDestroy 回调里收尾并 stopSelf
                  * （官方语义），不需要这里操心；也不要在断开时去「保活」，

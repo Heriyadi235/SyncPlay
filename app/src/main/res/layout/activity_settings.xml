@@ -56,6 +56,16 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:text="首页天气" />
 
+        <Switch android:id="@+id/swAutoParking"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="自动记录停车位置" android:textSize="14sp" />
+        <TextView android:id="@+id/parkingPermission"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="@color/text_secondary" android:textSize="13sp" />
+        <Button android:id="@+id/parkingGrant" style="@style/PillButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="设置停车定位权限" android:visibility="gone" />
+
         <TextView style="@style/SettingsSection" android:text="常用地点 · 高德导航"
             android:layout_width="match_parent" android:layout_height="wrap_content" />
         <Button android:id="@+id/placeHome" style="@style/PillButton"

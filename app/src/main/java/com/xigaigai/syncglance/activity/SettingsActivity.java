@@ -22,6 +22,9 @@ import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.service.KeyMap;
 import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
+import com.xigaigai.syncglance.util.ParkingStore;
+import android.Manifest;
+import android.os.Build;
 
 /** 设置、权限与调试工具。 */
 public class SettingsActivity extends AppCompatActivity {
@@ -29,6 +32,48 @@ public class SettingsActivity extends AppCompatActivity {
     private static final String TAG = "Settings";
 
     private SavedPlaces places;
+    private final ActivityResultLauncher<String[]> parkingFine = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(), granted -> {
+                updateParking();
+                if (ParkingStore.enabled(this) && ParkingStore.precise(this)) offerBackground();
+            });
+    private final ActivityResultLauncher<String> parkingBackground = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> updateParking());
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateParking();
+    }
+
+    private void updateParking() {
+        boolean enabled = ParkingStore.enabled(this);
+        boolean precise = ParkingStore.precise(this);
+        boolean background = ParkingStore.background(this);
+        String status = !enabled ? "关闭时保留上次停车点。" : !precise ? "需要开启精确位置。"
+                : !background ? "仅使用可访问的缓存，后台可能漏记。建议允许始终访问位置。"
+                : "已允许后台精确定位。";
+        ((TextView)findViewById(R.id.parkingPermission)).setText(
+                "车机蓝牙断开时尝试定位一次，即使应用在后台。仅在本机保存最近停车点，不记录行驶轨迹。\n" + status);
+        findViewById(R.id.parkingGrant).setVisibility(enabled && (!precise || !background) ? View.VISIBLE : View.GONE);
+    }
+
+    private void parkingPermissions() {
+        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", getPackageName(), null)));
+    }
+
+    private void offerBackground() {
+        if (Build.VERSION.SDK_INT < 29 || ParkingStore.background(this)) return;
+        new AlertDialog.Builder(this).setTitle("允许后台记录停车位置？")
+                .setMessage("车机蓝牙断开时，SyncPlay 会尝试获取一次精确位置，方便找车。"
+                        + "位置仅保存在本机。请在位置权限中选择「始终允许」。暂不开启时仅尝试读取缓存。")
+                .setNegativeButton("暂不开启", null)
+                .setPositiveButton("去设置", (dialog, which) -> {
+                    if (Build.VERSION.SDK_INT == 29)
+                        parkingBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
+                    else parkingPermissions();
+                }).show();
+    }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
@@ -76,6 +121,17 @@ public class SettingsActivity extends AppCompatActivity {
 
         new VehiclePhoto(this);
         new WeatherSettings(this);
+        android.widget.Switch parking = findViewById(R.id.swAutoParking);
+        parking.setChecked(ParkingStore.enabled(this));
+        parking.setOnCheckedChangeListener((button, on) -> {
+            ParkingStore.setEnabled(this, on);
+            updateParking();
+            if (!on) return;
+            if (ParkingStore.precise(this)) offerBackground();
+            else parkingFine.launch(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION});
+        });
+        findViewById(R.id.parkingGrant).setOnClickListener(v -> parkingPermissions());
         android.widget.Switch details = findViewById(R.id.swConnectionLog);
         details.setChecked(Log2.isDetailedConnection());
         details.setOnCheckedChangeListener((button, enabled) -> Log2.setDetailedConnection(enabled));

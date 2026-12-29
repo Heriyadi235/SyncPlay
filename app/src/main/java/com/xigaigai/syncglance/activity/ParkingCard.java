@@ -19,10 +19,12 @@ final class ParkingCard {
     private final MainActivity host;
     private final TextView coords;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private String shown = "";
+    private final TextView longitude;
+    private ParkingStore.Spot shown;
 
     ParkingCard(MainActivity activity) {
         host = activity;
+        longitude = activity.findViewById(R.id.tvParkingLon);
         coords = activity.findViewById(R.id.tvParkingCoords);
         activity.findViewById(R.id.btnParkingView).setOnClickListener(v -> open());
         refresh();
@@ -31,12 +33,14 @@ final class ParkingCard {
     /** 由首页每秒刷新调用；文本没变就不动控件。 */
     void refresh() {
         ParkingStore.Spot spot = ParkingStore.load(host);
-        String text = spot == null ? "暂无停车位置"
-                : String.format(Locale.ROOT, "%.6f\n%.6f", spot.latitude, spot.longitude);
-        if (!text.equals(shown)) {
-            shown = text;
-            coords.setText(text);
-        }
+        if (shown == spot) return;
+        shown = spot;
+        coords.setText(spot == null ? "暂无停车位置" : coordinate(spot.latitude, "N", "S"));
+        longitude.setText(spot == null ? "" : coordinate(spot.longitude, "E", "W"));
+    }
+
+    private static String coordinate(double value, String positive, String negative) {
+        return String.format(Locale.ROOT, "%.6f° %s", Math.abs(value), value < 0 ? negative : positive);
     }
 
     private void open() {
