@@ -38,7 +38,8 @@ final class VehiclePanel {
 
     private void render(boolean manual) {
         Snapshot s = VehicleData.get().snapshot();
-        boolean ready = s.session.connection == Connection.READY;
+        boolean simulated = VehicleData.instance().simulated();
+        boolean ready = !simulated && s.session.connection == Connection.READY;
         VehicleData data = VehicleData.instance();
         boolean offline = s.session.connection == Connection.DISCONNECTED;
         String key = offline ? archive.getString("lastVehicle","") :
@@ -56,7 +57,7 @@ final class VehiclePanel {
             CACHE.read(VehicleData.get(), session, IDS, manual, android.os.SystemClock.elapsedRealtime(),
                     new Handler(Looper.getMainLooper())::post);
         }
-        status.setText(!ready ? (s.session.connection == Connection.DISCONNECTED ?
+        status.setText(simulated ? "虚拟模式，真实采集已暂停" : !ready ? (s.session.connection == Connection.DISCONNECTED ?
                 "等待连接车辆" : "请在车机上打开 SyncPlay") :
                 CACHE.loading() ? "正在读取车辆数据…" : "查询于 " + android.text.format.DateFormat.format("HH:mm:ss", CACHE.completed()) + "    ·    点击刷新");
         long oldest = Long.MAX_VALUE, latest = 0;

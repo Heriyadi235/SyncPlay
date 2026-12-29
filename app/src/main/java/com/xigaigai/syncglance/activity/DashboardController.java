@@ -14,7 +14,7 @@ import java.util.*;
 
 /** 与进程级渲染器同寿命。原生滚动不会更改当前面。 */
 public final class DashboardController implements SharedPreferences.OnSharedPreferenceChangeListener {
-    static final String SIMULATE="simulateDashboard";
+    static final String SIMULATE=Dashboards.SIMULATE;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final SharedPreferences layouts, weather;
     private final Context app;

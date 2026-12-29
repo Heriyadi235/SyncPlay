@@ -25,9 +25,14 @@ final class TelemetryRecorder {
         });
     }
 
+    static void stopForSimulation() {
+        IO.execute(() -> { if (active) stop("虚拟模式，已结束记录"); });
+    }
+
     static void toggle(File dir, Set<String> selected) {
         IO.execute(() -> {
             if (active) { stop("已停止"); return; }
+            if (VehicleData.instance().simulated()) { status = "虚拟模式下不记录"; return; }
             Session current = VehicleData.get().snapshot().session;
             if (current.connection != Connection.READY) {
                 status = "请先在车机上打开 SyncPlay";

@@ -115,7 +115,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="自定义仪表使用模拟车辆数值，辅助信息显示「模拟」。不影响驾驶记录。上车前请关闭。"
+            android:text="仪表显示模拟值。开启后停止真实车辆取数和探测，结束并保存当前驾驶记录。关闭后恢复按需取数，记录需手动重启。"
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 

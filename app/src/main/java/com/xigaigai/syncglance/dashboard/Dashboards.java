@@ -8,7 +8,7 @@ import java.util.*;
 
 /** 仅保存布局。地址、实时样本及天气缓存均不进入交换文件。 */
 public final class Dashboards {
-    public static final String STORE = "dashboards", KEY = "layouts";
+    public static final String STORE = "dashboards", KEY = "layouts", SIMULATE = "simulateDashboard";
     private static final Gson JSON = new Gson();
     public int version = 1;
     public List<Group> groups = new ArrayList<>();

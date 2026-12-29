@@ -33,6 +33,39 @@ public class VehicleSchedulerTest {
         reply.setResultCode(Result.SUCCESS);
         return reply;
     }
+    @Test public void simulationSkipsPreflightAndAllReadsUntilDisabled() {
+        engine.simulate(true,0);
+        engine.configure(focus,new PermissionProfile(grants),true,MS);
+        view.update(demand("rpm","vin","speed","coolantTemperature"));
+        assertNull(engine.startPreflight());
+        assertNull(engine.checkRpm(2*MS));
+        assertNull(engine.next(3*MS));
+        assertFalse(engine.active());
+        engine.simulate(false,4*MS);
+        assertNotNull(engine.startPreflight());
+    }
+
+    @Test public void simulationCleansUpLateSubscriptionWithoutRestoringRealSamples() {
+        view.update(demand("rpm"));
+        engine.finishPreflight(engine.startPreflight(),ok(new GetVehicleDataResponse().setRpm(800)),MS);
+        VehicleScheduler.Op pending = engine.next(2*MS);
+        assertTrue(pending.request instanceof SubscribeVehicleData);
+        engine.simulate(true,3*MS);
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(pending,ok(new SubscribeVehicleDataResponse().setRpm(accepted)),4*MS);
+        engine.notification(new OnVehicleData().setRpm(2000),5*MS);
+        assertNotEquals(Quality.VALID,stream.field("rpm").quality);
+        VehicleScheduler.Op cleanup = engine.next(6*MS);
+        assertTrue(cleanup.request instanceof UnsubscribeVehicleData);
+        engine.finish(cleanup,ok(new UnsubscribeVehicleDataResponse().setRpm(accepted)),7*MS);
+        assertNull(engine.next(8*MS));
+        assertFalse(engine.active());
+        engine.simulate(false,9*MS);
+        assertTrue(engine.readyForData());
+        assertNull(engine.startPreflight());
+        assertTrue(engine.next(10*MS).request instanceof GetVehicleData);
+    }
+
     @Test public void waitForFullAndGrantsThenCheckOnlyOnce() {
         engine.configure(focus,PermissionProfile.UNKNOWN,true,0);
         assertNull(engine.startPreflight());

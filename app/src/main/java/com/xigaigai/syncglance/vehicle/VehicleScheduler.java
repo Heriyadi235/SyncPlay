@@ -55,10 +55,19 @@ final class VehicleScheduler {
     private GetVehicleData initialRequest;
     private Reason initialResult = Reason.WAITING;
 
+    private boolean simulated;
+    boolean simulated() { return simulated; }
+    void simulate(boolean enabled, long now) {
+        if (simulated == enabled) return;
+        simulated = enabled;
+        if (profile != null) configure(profile,permissions,false,now);
+        if (enabled) power = PowerState.UNKNOWN;
+    }
+
     boolean readyForData() { return initialResult == Reason.OK; }
 
     GetVehicleData startPreflight() {
-        if (initialResult != Reason.WAITING || initialRequest != null ||
+        if (simulated || initialResult != Reason.WAITING || initialRequest != null ||
                 stream.session().connection != Connection.READY ||
                 !permitted("GetVehicleData","rpm") || userDenied("rpm")) return null;
         return initialRequest = new GetVehicleData().setRpm(true);
@@ -77,7 +86,7 @@ final class VehicleScheduler {
         if (value == null) { initialResult = Reason.MISSING; return true; }
         if (!VehicleSignals.valid("rpm",value)) return true;
         initialResult = Reason.OK;
-        if (stream.session().connection == Connection.READY && permitted("GetVehicleData","rpm")
+        if (!simulated && stream.session().connection == Connection.READY && permitted("GetVehicleData","rpm")
                 && !userDenied("rpm")) {
             Channel rpm = channels.get("rpm");
             rpm.probed = true;
@@ -125,7 +134,7 @@ final class VehicleScheduler {
 
     Op checkRpm(long now) {
         Channel rpm = channels.get("rpm");
-        if (pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
+        if (simulated || pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
                 || userDenied("rpm") || !permitted("GetVehicleData","rpm")) return null;
         rpm.lastAttempt = now;
         retryRpm = now + 3000 * MS;
@@ -265,7 +274,9 @@ final class VehicleScheduler {
 
     private void availability(String id, Channel c, long now) {
         if (stream.session().connection != Connection.READY) return;
-        if (permissions == PermissionProfile.UNKNOWN) {
+        if (simulated) {
+            stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.RELEASED,now);
+        } else if (permissions == PermissionProfile.UNKNOWN) {
             stream.state(id,Capability.UNKNOWN,Quality.UNAVAILABLE,Reason.WAITING,now);
         } else if (c.route == null || c.route.sources.isEmpty()) {
             stream.state(id,Capability.UNSUPPORTED,Quality.UNAVAILABLE,Reason.NO_ROUTE,now);
@@ -311,7 +322,8 @@ final class VehicleScheduler {
             finish(pending,null,now);
         }
         if (stream.session().connection != Connection.READY || profile == null) return null;
-        Set<String> wanted = stream.wanted();
+        // 模拟中仍处理在途订阅的响应，只允许发退订。
+        Set<String> wanted = simulated ? Collections.emptySet() : stream.wanted();
         for (String id : subscribed) {
             Channel c = channels.get(id);
             if (wanted.contains(id) && !c.probed && choose(id,c) == SUBSCRIBE
@@ -387,7 +399,7 @@ final class VehicleScheduler {
 
     boolean active() {
         return pending != null || (stream.session().connection == Connection.READY
-                && (!stream.wanted().isEmpty() || !subscribed.isEmpty()));
+                && ((!simulated && !stream.wanted().isEmpty()) || !subscribed.isEmpty()));
     }
 
     private boolean accept(String id, Object value, long now, Source source) {
@@ -410,6 +422,7 @@ final class VehicleScheduler {
     }
 
     void notification(OnVehicleData message, long now) {
+        if (simulated) return;
         if (stream.session().connection != Connection.READY) return;
         for (String id : stream.wanted()) {
             Channel c = channels.get(id);

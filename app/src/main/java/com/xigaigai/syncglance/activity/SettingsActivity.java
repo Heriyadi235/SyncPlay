@@ -68,8 +68,11 @@ public class SettingsActivity extends AppCompatActivity {
                 com.xigaigai.syncglance.dashboard.Dashboards.STORE,MODE_PRIVATE);
         android.widget.Switch simulate=findViewById(R.id.swDashboardSimulation);
         simulate.setChecked(dashboards.getBoolean(DashboardController.SIMULATE,false));
-        simulate.setOnCheckedChangeListener((button,on)->dashboards.edit()
-                .putBoolean(DashboardController.SIMULATE,on).apply());
+        simulate.setOnCheckedChangeListener((button,on)->{
+            com.xigaigai.syncglance.vehicle.VehicleData.instance().setSimulation(on);
+            if (on) TelemetryRecorder.stopForSimulation();
+            dashboards.edit().putBoolean(DashboardController.SIMULATE,on).apply();
+        });
 
         new VehiclePhoto(this);
         new WeatherSettings(this);

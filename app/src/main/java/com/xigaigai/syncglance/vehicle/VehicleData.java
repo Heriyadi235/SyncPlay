@@ -41,6 +41,22 @@ public final class VehicleData {
     private Link link;
     private ScheduledFuture<?> timer;
     private String salt;
+    private volatile boolean simulation;
+
+    public boolean simulated() { return simulation; }
+
+    public void setSimulation(boolean enabled) {
+        simulation = enabled;
+        worker.execute(() -> {
+            scheduler.simulate(enabled,SystemClock.elapsedRealtimeNanos());
+            if (enabled) {
+                if (scanning) scan.cancelled = true;
+                applicable = Collections.emptySet();
+                identityAttempt = null;
+            } else identify(false);
+            tick();
+        });
+    }
 
     // 仅在收到详情字段时保存。没有 VIN 时用会话隔离，避免串车。
     private void archive(VehicleScheduler.Op op, long received) {
@@ -152,7 +168,7 @@ public final class VehicleData {
     public void prepareScan() { worker.execute(() -> identify(true)); }
 
     private void identify(boolean explicit) {
-        if (owner == null || !scheduler.readyForData() || stream.session().connection != Connection.READY
+        if (simulation || owner == null || !scheduler.readyForData() || stream.session().connection != Connection.READY
                 || (!explicit && stream.wanted().isEmpty() && !prefs.getBoolean("hasProfiles",false))
                 || !permissions.permits("GetVehicleData",false,"vin")
                 || Objects.equals(identityAttempt,stream.session().sessionId)) return;
@@ -174,7 +190,7 @@ public final class VehicleData {
     private volatile String scanText = "请停车后选择车辆状态和探测方式。";
     private volatile boolean scanning;
     public boolean scanning() { return scanning; }
-    public String scanText() { return scanText; }
+    public String scanText() { return simulation ? "虚拟模式下暂停车辆探测，请先关闭虚拟数据模式" : scanText; }
     public Map<String,String> didOptions() {
         Map<String,String> options = new LinkedHashMap<>();
         VehicleProfile current = databases.get(database);
@@ -191,7 +207,7 @@ public final class VehicleData {
     public void startScan(ScanMode mode, PowerState manual, Collection<String> ids, int rounds) {
         List<String> selection = new ArrayList<>(ids);
         worker.execute(() -> {
-            if (scanning) return;
+            if (simulation || scanning) return;
             if (owner == null || owner.state() != RegistrationSession.State.FULL ||
                     stream.session().connection != Connection.READY || permissions == PermissionProfile.UNKNOWN) {
                 scanText = "等待车机进入 FULL 并下发权限";
@@ -295,7 +311,10 @@ public final class VehicleData {
     private VehicleData() { worker.setRemoveOnCancelPolicy(true); }
 
     public void init(Context app) {
+        simulation = app.getSharedPreferences(com.xigaigai.syncglance.dashboard.Dashboards.STORE,0)
+                .getBoolean(com.xigaigai.syncglance.dashboard.Dashboards.SIMULATE,false);
         worker.execute(() -> {
+            scheduler.simulate(simulation,SystemClock.elapsedRealtimeNanos());
             profiles = VehicleProfile.load(app.getAssets());
             prefs = app.getSharedPreferences("vehicle-local",0);
             Map<String,VehicleProfile> files = new LinkedHashMap<>();
@@ -404,7 +423,7 @@ public final class VehicleData {
     public void notification(RegistrationSession session, OnVehicleData message) {
         long now = SystemClock.elapsedRealtimeNanos();
         worker.execute(() -> {
-            if (session != owner || !session.live() || session.permissions() != permissions
+            if (simulation || session != owner || !session.live() || session.permissions() != permissions
                     || !scheduler.readyForData()) return;
             Log2.rawMsg("←",message);
             if (scanning) scan.notification(message);
@@ -493,6 +512,19 @@ public final class VehicleData {
         try {
             if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
             long now = SystemClock.elapsedRealtimeNanos();
+            // 模式变更已排队时等待工作线程完成切换，不能按旧模式发起请求。
+            if (simulation != scheduler.simulated()) return;
+            if (simulation) {
+                if (scanning) scan.cancelled = true;
+                for (String id : stream.wanted()) {
+                    stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.RELEASED,now);
+                    stream.resolve(id,stream.field(id));
+                }
+                if (scanTick(now)) return;
+                VehicleScheduler.Op cleanup = scheduler.next(now);
+                if (cleanup != null) dispatch(current,cleanup);
+                return;
+            }
             if (!scheduler.readyForData()) {
                 preflight(current,now);
                 return;

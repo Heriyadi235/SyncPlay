@@ -71,8 +71,9 @@ public final class TelemetryActivity extends AppCompatActivity {
     private void render() {
         filterFields();
         Snapshot s = VehicleData.get().snapshot();
-        boolean ready = s.session.connection == Connection.READY;
-        text(R.id.liveState, ready ? "实时查看" : s.session.connection == Connection.DISCONNECTED ?
+        boolean simulated = VehicleData.instance().simulated();
+        boolean ready = !simulated && s.session.connection == Connection.READY;
+        text(R.id.liveState, simulated ? "虚拟模式，真实采集已暂停" : ready ? "实时查看" : s.session.connection == Connection.DISCONNECTED ?
                 "车辆未连接" : "采集暂停，请在车机上打开 SyncPlay");
         readings.forEach((id, view) -> {
             FieldState f = s.fields.get(id);
