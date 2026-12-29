@@ -4,13 +4,11 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.smartdevicelink.proxy.RPCMessage;
-import com.smartdevicelink.proxy.RPCRequest;
 import com.xigaigai.syncglance.util.Log2;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 时钟指令的<b>唯一发送队列</b>。
@@ -69,13 +67,6 @@ public final class ClockDispatcher {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Transport transport;
 
-    /**
-     * 时钟指令自己的 correlationID 段。
-     *
-     * <p>和 {@code SdlService} / {@code SyncPlayCore} 的号段错开，看日志时能一眼认出
-     * 是「时钟队列」发出去的那条。</p>
-     */
-    private static final AtomicInteger corr = new AtomicInteger(5000);
     private volatile boolean closed;
     private String lastFingerprint;
 
@@ -99,16 +90,8 @@ public final class ClockDispatcher {
         lastFingerprint = plan.fingerprint;
         String reason = plan.fingerprint;
         List<? extends RPCMessage> msgs = ClockRpc.commands(plan);
-        final List<RPCMessage> copy = new ArrayList<>(msgs.size());
-        for (RPCMessage m : msgs) {
-            if (m instanceof RPCRequest) {
-                RPCRequest req = (RPCRequest) m;
-                if (req.getCorrelationID() == null) {
-                    req.setCorrelationID(corr.getAndIncrement());
-                }
-            }
-            copy.add(m);
-        }
+        // 请求编号由服务在实际发送时分配，排队时不读取会自动赋号的 SDK 属性。
+        final List<RPCMessage> copy = new ArrayList<>(msgs);
 
         main.post(() -> {
             if (closed) return;

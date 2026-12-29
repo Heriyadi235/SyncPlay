@@ -11,7 +11,7 @@ import java.util.function.BooleanSupplier;
 
 /** 每个注册会话一个调度器。初始暂停，所有发送适配器必须异步返回。 */
 public final class RpcDispatcher<T> implements AutoCloseable {
-    public enum Priority { INTERACTION, DISPLAY, INITIALIZATION, VEHICLE_INFO, LIVE_DATA, DIAGNOSTIC, BACKGROUND }
+    public enum Priority { INTERACTION, DISPLAY, BUTTONS, INITIALIZATION, VEHICLE_INFO, LIVE_DATA, DIAGNOSTIC, BACKGROUND }
     public enum Step { PENDING, IN_FLIGHT, CONFIRMED, FAILED, TIMEOUT, BLOCKED, CANCELLED }
 
     /** 请求顺序与提交列表一致。外部只能读取快照，不能修改调度游标。 */

@@ -21,7 +21,7 @@ public final class ButtonFeature implements Feature {
     @Override public boolean acceptUnknownPermissions() { return true; }
 
     @Override public void register(Plan plan) {
-        plan.add(Resource.BUTTONS, com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.INITIALIZATION,
+        plan.add(Resource.BUTTONS, com.xigaigai.syncglance.sdl.rpc.RpcDispatcher.Priority.BUTTONS,
                 subscriptions(profile, keys), false);
     }
 

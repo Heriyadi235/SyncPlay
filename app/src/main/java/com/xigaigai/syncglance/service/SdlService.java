@@ -91,7 +91,6 @@ public class SdlService extends Service {
     private volatile boolean disposing = false;
     /** 连接代际：每次 startProxy 自增，用来忽略旧连接对象迟到的回调 */
     private volatile long generation = 0;
-    private final java.util.concurrent.atomic.AtomicInteger corrId = new java.util.concurrent.atomic.AtomicInteger(1);
     private final VehicleData vehicles = VehicleData.instance();
     private volatile RegistrationSession registration;
     private static volatile SessionTrace latestTrace;
@@ -203,7 +202,8 @@ public class SdlService extends Service {
         if (np == null || !np.hasData()) return null;
         return np.toString();
     }
-    public int nextCorr() { return corrId.getAndIncrement(); }
+    /** 与 SDK 自动赋号共用同一序列，避免时钟和其他在途请求重号。 */
+    public int nextCorr() { return com.smartdevicelink.util.CorrelationIdGenerator.generateId(); }
 
     /** 兼容旧调用：是否 FULL */
     public boolean isHmiFull() { return lifecycle.canSendRpc(); }
@@ -751,6 +751,7 @@ public class SdlService extends Service {
      * "根本发不出去"的情况也要立刻回调，否则时钟队列会卡死，那一格再也不更新。</p>
      */
     public void sendRpcWithAck(RPCRequest req, Runnable onDone) {
+        req.setCorrelationID(nextCorr());
         sendRpcInternal(req, onDone);
     }
 
@@ -1066,7 +1067,15 @@ public class SdlService extends Service {
         com.xigaigai.syncglance.dashboard.Dashboards assigned =
                 com.xigaigai.syncglance.dashboard.Dashboards.stored(layouts);
         MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this), assigned);
-        initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
+        // 首页和已配置仪表先就绪，其他按键沿用原有顺序和能力过滤。
+        java.util.Set<ButtonName> keys = new java.util.LinkedHashSet<>();
+        keys.add(ButtonName.PRESET_1);
+        for (int i = 2; i <= 10; i++) {
+            int key = i % 10;
+            if (assigned.find(key) != null) keys.add(ButtonName.valueOf("PRESET_" + key));
+        }
+        java.util.Collections.addAll(keys, KeyMap.ALL_SUBSCRIBE);
+        initialization = new Initialization(menu, owner.headUnit(), keys.toArray(new ButtonName[0]),
                 (request, ticket) -> main.post(() -> sendInitialization(owner, request, ticket)),
                 (name, result) -> Log2.i(TAG, "初始化 " + name + " " + result + " 耗时 "
                         + (SystemClock.elapsedRealtime() - start) + "ms"));
