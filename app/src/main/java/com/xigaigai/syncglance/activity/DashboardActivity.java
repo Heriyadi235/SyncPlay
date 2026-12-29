@@ -301,7 +301,7 @@ public final class DashboardActivity extends AppCompatActivity {
         DashboardRenderer d=new DashboardRenderer();
         d.title="歌曲名称"; d.artist="歌手"; d.lyrics=new String[]{"第一行歌词","第二行歌词"};
         d.turn="300m右转"; d.road="目标道路"; d.distance="12 km"; d.eta="13:20"; d.remaining=2400;
-        d.place="示例城市"; d.temp="18 C";
+        d.place="示例城市"; d.temp="18°C";
         for (String id:group.demand()) d.values.put(id,com.xigaigai.syncglance.dashboard.DashboardFields.get(id).sample);
         String[] lines=d.lines(f);
         String issue="";

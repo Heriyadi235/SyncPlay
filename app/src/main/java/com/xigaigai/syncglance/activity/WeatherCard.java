@@ -26,6 +26,12 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** 仅首页可见时定位。持久化天气结果和手填城市，不存坐标。 */
 final class WeatherCard implements DefaultLifecycleObserver {
+    // 缓存保存带度数符号的数值，手机和车机显示时共用两个字符的摄氏单位。
+    static String celsius(String value) {
+        if (value == null || value.isEmpty() || value.endsWith("°C")) return value;
+        return value.endsWith("°") ? value + "C" : value;
+    }
+
     private static final String COARSE = Manifest.permission.ACCESS_COARSE_LOCATION;
     private final MainActivity host;
     private final SharedPreferences prefs;
@@ -72,14 +78,14 @@ final class WeatherCard implements DefaultLifecycleObserver {
     private boolean missingLocation() {
         if (!prefs.getString("city", "").isEmpty()
                 || host.checkSelfPermission(COARSE) == PackageManager.PERMISSION_GRANTED) return false;
-        temperature.setText("—°");
+        temperature.setText("—°C");
         note.setText("没有定位权限，请在权限检查中授权或手填城市");
         return true;
     }
 
     private void render() {
         icon.setText(prefs.getString("icon", "🌤"));
-        temperature.setText(prefs.getString("temp", "—°"));
+        temperature.setText(celsius(prefs.getString("temp", "—°")));
         note.setText(prefs.getString("note", "点按刷新天气"));
     }
 
@@ -110,7 +116,7 @@ final class WeatherCard implements DefaultLifecycleObserver {
             render();
             Toast.makeText(host, message + "，保留上次天气", Toast.LENGTH_SHORT).show();
         } else {
-            temperature.setText("—°");
+            temperature.setText("—°C");
             icon.setText("☁️");
             note.setText(message);
         }

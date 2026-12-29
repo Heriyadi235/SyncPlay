@@ -147,7 +147,7 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
                     ==android.content.pm.PackageManager.PERMISSION_GRANTED;
             boolean cached=allowed && weather.contains("time");
             data.place=cached ? weather.getString("place",city) : "";
-            data.temp=cached ? weather.getString("temp","").replace("°"," C") : "";
+            data.temp=cached ? WeatherCard.celsius(weather.getString("temp","")) : "";
             redraw.run();
             main.postDelayed(this,500);
         }
