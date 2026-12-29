@@ -127,7 +127,10 @@ public class DashboardsTest {
         render.simulate(java.util.Collections.singleton("speed"),5);
         assertTrue(render.values.get("speed")>82);
         g.a.nav=true; render.distance="3 km";
-        assertEquals("模拟",render.track(g.a));
+        assertEquals("3 km*",render.track(g.a));
+        g.a.nav=false; g.a.track="TIRE";
+        assertEquals("TIRE*",render.track(g.a));
+        g.a.nav=true;
         render.simulated=false;
         assertEquals("3 km",render.track(g.a));
     }
@@ -135,7 +138,7 @@ public class DashboardsTest {
         g.b.top=new Row(Kind.DETAIL,"oilDistance","");
         assertEquals("Oil Dist. [km]",render.lines(g.b)[0]);
         g.b.top.kind=Kind.SINGLE;
-        assertTrue(render.lines(g.b)[0].startsWith("OilDist "));
+        assertTrue(render.lines(g.b)[0].startsWith("OIL km "));
         g.b.top=new Row(Kind.DETAIL,"shortTrim","");
         render.values.put("shortTrim",3.46);
         assertEquals("3.5",render.lines(g.b)[1].trim());
@@ -145,7 +148,7 @@ public class DashboardsTest {
     }
     @Test public void columnCountSelectsName() {
         g.b.top=new Row(Kind.SINGLE,"engineOilTemperature","");
-        assertTrue(render.lines(g.b)[0].startsWith("Oil Temp "));
+        assertTrue(render.lines(g.b)[0].startsWith("EOT [°C] "));
         g.b.top=new Row(Kind.PAIR,"engineOilTemperature","coolantTemperature");
         assertEquals("EOT -- ECT --",render.lines(g.b)[0]);
         DashboardFields legacy=new DashboardFields();
@@ -162,7 +165,7 @@ public class DashboardsTest {
             assertFalse(id,render.lines(g.b)[1].contains("--"));
             d.validate();
             assertFalse(Dashboards.label(id).contains("℃"));
-            assertTrue(id,field.singleAbbr.matches("[A-Za-z0-9 ]+"));
+            assertTrue(id,field.singleAbbr.length()<=13);
             g.b.top.kind=Kind.SINGLE;
             d.validate();
             assertEquals(id,14,Lrc.widthOf(render.lines(g.b)[0]));

@@ -44,10 +44,10 @@ public final class DashboardRenderer {
     }
 
     public String track(Face f) {
-        if (simulated) return "模拟";
-        if (f.nav && distance!=null && !distance.isEmpty()) return distance;
-        if (f.music && title!=null && !title.isEmpty()) return title;
-        return f.track;
+        String text=f.track;
+        if (f.nav && distance!=null && !distance.isEmpty()) text=distance;
+        else if (f.music && title!=null && !title.isEmpty()) text=title;
+        return simulated?text+"*":text;
     }
     public String[] lines(Face f) {
         Row r=f.top;
