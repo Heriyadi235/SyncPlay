@@ -105,6 +105,21 @@
             android:text="重新连接高德" />
 
         <Switch
+            android:id="@+id/swDashboardSimulation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="虚拟数据模式（台架测试）"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="自定义仪表使用模拟车辆数值，辅助信息显示「模拟」。不影响驾驶记录。上车前请关闭。"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Switch
             android:id="@+id/swRouterPreheat"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

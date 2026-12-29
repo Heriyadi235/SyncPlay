@@ -23,7 +23,28 @@ public final class DashboardRenderer {
         }
         return s.substring(0,i);
     }
+    public boolean simulated;
+
+    /** 台架数据只写本次绘制的数值表，绝不回填车辆数据源。 */
+    public void simulate(Set<String> ids,long seconds) {
+        values.clear();
+        double wave=Math.sin(seconds*Math.PI/15);
+        for (String id:ids) {
+            double n=DashboardFields.get(id).sample;
+            switch (id) {
+                case "speed": n+=20*wave; break;
+                case "rpm": n+=600*wave; break;
+                case "runTime": n+=seconds%3600; break;
+                case "gear": case "odometer": case "oilDistance": case "milDistance":
+                case "clearDistance": case "warmups": break;
+                default: n+=Math.min(3,Math.abs(n)*0.03)*wave;
+            }
+            values.put(id,n);
+        }
+    }
+
     public String track(Face f) {
+        if (simulated) return "模拟";
         if (f.nav && distance!=null && !distance.isEmpty()) return distance;
         if (f.music && title!=null && !title.isEmpty()) return title;
         return f.track;

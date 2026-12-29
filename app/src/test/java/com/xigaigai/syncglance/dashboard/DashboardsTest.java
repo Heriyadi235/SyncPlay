@@ -99,6 +99,19 @@ public class DashboardsTest {
         }
         assertThrows(IllegalArgumentException.class,()->Dashboards.decode(gson.toJson(d)));
     }
+    @Test public void simulationStaysWithinRequestedFields() {
+        render.simulated=true;
+        render.values.put("rpm",123d);
+        render.simulate(java.util.Collections.singleton("speed"),0);
+        assertEquals(1,render.values.size());
+        assertEquals(82d,render.values.get("speed"),0);
+        render.simulate(java.util.Collections.singleton("speed"),5);
+        assertTrue(render.values.get("speed")>82);
+        g.a.nav=true; render.distance="3 km";
+        assertEquals("模拟",render.track(g.a));
+        render.simulated=false;
+        assertEquals("3 km",render.track(g.a));
+    }
     @Test public void fixedPrecisionAndLabels() {
         g.b.top=new Row(Kind.DETAIL,"oilDistance","");
         assertEquals("Oil Dist. [km]",render.lines(g.b)[0]);

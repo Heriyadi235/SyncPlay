@@ -14,6 +14,7 @@ import java.util.*;
 
 /** 与进程级渲染器同寿命。原生滚动不会更改当前面。 */
 public final class DashboardController implements SharedPreferences.OnSharedPreferenceChangeListener {
+    static final String SIMULATE="simulateDashboard";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final SharedPreferences layouts, weather;
     private final Context app;
@@ -33,6 +34,7 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         this.changed=changed;
         this.redraw=redraw;
         com.xigaigai.syncglance.dashboard.DashboardFields.init(app);
+        data.simulated=layouts.getBoolean(SIMULATE,false);
         config=load();
         layouts.registerOnSharedPreferenceChangeListener(this);
     }
@@ -41,6 +43,12 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         return Dashboards.stored(raw);
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences prefs,String key) {
+        if (SIMULATE.equals(key)) {
+            data.simulated=layouts.getBoolean(SIMULATE,false);
+            sync();
+            if (active!=null) changed.run();
+            return;
+        }
         config=load();
         if (active!=null) select(config.find(active.key));
     }
@@ -49,7 +57,7 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         return g==null?null:flipped?g.b:g.a;
     }
     public Face other() { return flipped?active.a:active.b; }
-    public String name() { return active.name; }
+    public String name() { return (data.simulated?"模拟 · ":"")+active.name; }
     public boolean selectKey(int key,boolean toggle) {
         if (key==1 || key==-1) { select(null); return true; }
         Dashboards.Group g=config.find(key);
@@ -89,23 +97,27 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         @Override public void run() {
             if (!full || active==null) return;
             Set<String> ids=active.demand();
-            ids.retainAll(VehicleData.instance().supported());
-            if (!ids.equals(subscribed)) {
-                if (stream==null) stream=new TelemetryFields(ids,Mode.LATEST,new VehicleDataProvider.Listener() {
-                    public void onSnapshot(Snapshot snapshot) {}
-                    public void onBatch(EventBatch batch) {}
-                });
-                else stream.update(ids);
-                subscribed=ids;
-            }
-            data.values.clear();
-            if (!ids.isEmpty()) {
-                Snapshot snapshot=VehicleData.get().snapshot();
-                for (String id:ids) {
-                    FieldState f=snapshot.fields.get(id);
-                    if (f!=null && f.quality==Quality.VALID && f.last!=null &&
-                            Objects.equals(f.last.sessionId,snapshot.session.sessionId) && f.last.value instanceof Number)
-                        data.values.put(id,((Number)f.last.value).doubleValue());
+            if (data.simulated) {
+                data.simulate(ids,android.os.SystemClock.elapsedRealtime()/1000);
+            } else {
+                ids.retainAll(VehicleData.instance().supported());
+                if (!ids.equals(subscribed)) {
+                    if (stream==null) stream=new TelemetryFields(ids,Mode.LATEST,new VehicleDataProvider.Listener() {
+                        public void onSnapshot(Snapshot snapshot) {}
+                        public void onBatch(EventBatch batch) {}
+                    });
+                    else stream.update(ids);
+                    subscribed=ids;
+                }
+                data.values.clear();
+                if (!ids.isEmpty()) {
+                    Snapshot snapshot=VehicleData.get().snapshot();
+                    for (String id:ids) {
+                        FieldState f=snapshot.fields.get(id);
+                        if (f!=null && f.quality==Quality.VALID && f.last!=null &&
+                                Objects.equals(f.last.sessionId,snapshot.session.sessionId) && f.last.value instanceof Number)
+                            data.values.put(id,((Number)f.last.value).doubleValue());
+                    }
                 }
             }
             String city=weather.getString("city","");
