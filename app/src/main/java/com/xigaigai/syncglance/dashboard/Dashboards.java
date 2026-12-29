@@ -35,7 +35,6 @@ public final class Dashboards {
     public static final class Row {
         public Kind kind = Kind.EMPTY;
         public String first="", second="", text="";
-        public int decimals;
         public Row() {}
         public Row(Kind kind,String first,String second) {
             this.kind=kind; this.first=first; this.second=second;
@@ -65,6 +64,12 @@ public final class Dashboards {
         return null;
     }
     public String encode() { validate(); return JSON.toJson(this); }
+    // 存量布局可能因字段配置变化而超宽。保留原文件，允许用户导出修正。
+    public static Dashboards stored(String json) {
+        if (json==null) return new Dashboards();
+        try { return decode(json); }
+        catch (RuntimeException invalid) { return new Dashboards(); }
+    }
     public static Dashboards decode(String json) {
         check(json!=null && json.length()<=65536,"布局文件过大");
         com.google.gson.JsonObject root=com.google.gson.JsonParser.parseString(json).getAsJsonObject();
@@ -81,12 +86,11 @@ public final class Dashboards {
         }
         Dashboards d=JSON.fromJson(root,Dashboards.class);
         check(d!=null,"空布局");
-        // 旧布局可能占用了首页。没有空键时保留一套未分配布局，仍可交换、导出。
+        // 旧布局的首页键迁移到第一个空位。
         check(d.groups!=null && !d.groups.contains(null),"仪表组无效");
         Group old=d.find(1);
         if (old!=null) {
-            check(d.find(-1)==null,"未分配布局重复");
-            old.key=-1;
+            check(d.groups.size()<=9,"最多九个自定义仪表组");
             for (int i=2;i<=10;i++) if (d.find(i%10)==null) { old.key=i%10; break; }
         }
         for (Group g:d.groups) for (Face f:Arrays.asList(g.a,g.b))
@@ -101,10 +105,10 @@ public final class Dashboards {
         check(s!=null && !s.matches("(?s).*\\p{Cc}.*") && Lrc.widthOf(s)<=width,"文字超宽或含控制字符（限 "+width+" 半角）");
     }
     public void validate() {
-        check(version==1 && groups!=null && groups.size()<=10,"版本不支持或超过十组");
+        check(version==1 && groups!=null && groups.size()<=9,"版本不支持或超过九组");
         Set<Integer> keys=new HashSet<>();
         for (Group g:groups) {
-            check(g!=null && g.key!=1 && g.key>=-1 && g.key<=9 && keys.add(g.key),"数字键无效或重复");
+            check(g!=null && g.key!=1 && g.key>=0 && g.key<=9 && keys.add(g.key),"数字键无效或重复");
             text(g.name,14);
             check(!g.name.trim().isEmpty(),"请填写仪表组名称");
             for (Face f:Arrays.asList(g.a,g.b)) {
@@ -112,13 +116,13 @@ public final class Dashboards {
                 text(f.track,14); text(f.button,4);
                 check(!f.button.trim().isEmpty(),"请填写切换键文字");
                 for (Row r:Arrays.asList(f.top,f.bottom)) {
-                    check(r.kind!=null && r.decimals>=0 && r.decimals<=2,"组件或精度无效");
+                    check(r.kind!=null,"组件无效");
                     text(r.text,14);
                     check(r.first!=null && r.second!=null && r.first.length()<80 && r.second.length()<80,"字段无效");
                     if (r.kind.vehicle()) {
                         String[] lines=values(r,Collections.emptyMap());
                         for (String line:lines) check(line.length()<=14,
-                            g.name+(f==g.a?" 主显示":" 辅助显示")+"需要 "+line.length()+" 格，最多 14 格，请调整精度或组合");
+                            g.name+(f==g.a?" 主显示":" 辅助显示")+"需要 "+line.length()+" 格，最多 14 格，请调整参数组合");
                     }
                 }
                 check(f.bottom.kind.rows==1 && (f.top.kind.rows==1 || f.bottom.kind==Kind.EMPTY),"两行组件不能与其他组件重叠");
@@ -127,33 +131,18 @@ public final class Dashboards {
     }
 
     // 宽度为整数部分（含符号）预留，精度固定。超量程只显示占位，绝不截断数值。
-    private static final Map<String,String> names=new HashMap<>();
-    static {
-        for (String item:("speed:VSS rpm:RPM shortTrim:SFT longTrim:LFT engineOilTemperature:EOT coolantTemperature:ECT "+
-            "tirePressure.fl:FL tirePressure.fr:FR tirePressure.rl:RL tirePressure.rr:RR externalTemperature:AAT "+
-            "engineLoad:LD intakeTemperature:IAT manifoldPressure:MAP batteryVoltage:BAT odometer:ODO fuelLevel:FUEL "+
-            "rangeRemaining:RNG averageFuelConsumption:AVG fuelRate:FRS engineTorquePercent:TQ gear:GEAR "+
-            "accPedalPosition:APP throttleAngle:TA catalyst:CAT absoluteLoad:ALD lambdaB1:LAM moduleVoltage:VB "+
-            "pedalD:APD oilTempObd:OIL coolantObd:WTR maf:MAF throttlePct:TPS runTime:RUN milDistance:MIL "+
-            "warmups:WUP clearDistance:CLR baro:BAR relativeThrottle:RTP pedalE:APE oilLife:LIFE referenceTorque:REF "+
-            "batterySoc:SOC batteryTemp:BT steerTorque:STQ steerAngle:SWA steerActual:ACT cabinTemp:CAB bcmVoltage:BCM "+
-            "batteryCurrent:AMP pedal032b:PED fanTarget:FAN fanRpm:FRPM grillePosition:GRL baro0353:BP exhaustTemp:EGT "+
-            "fuelTemp:FT oilDistance:OD hybridSoc:HV boosterPressure:BPS").split(" ")) {
-            String[] pair=item.split(":"); names.put(pair[0],pair[1]);
-        }
-    }
     public static boolean available(FieldSpec spec) {
-        return spec!=null && spec.type==Double.class && !spec.sensitive && names.containsKey(spec.id);
+        return spec!=null && spec.type==Double.class && !spec.sensitive && DashboardFields.get(spec.id)!=null;
     }
     public static String label(String id) {
         FieldSpec spec=Catalog.FIELDS.get(id);
         check(available(spec),"不支持的参数 "+id);
-        String unit=spec.unit.replace("°C","C").replace("°","deg").replace("N·m","Nm")
-                .replace("挡","").replace("次","").replace("λ","").replace("L/100 km","L/100km");
-        return names.get(id)+(unit.isEmpty()?"":" ["+unit+"]");
+        return DashboardFields.get(id).label;
     }
-    private static String value(String id,int decimals,Map<String,Double> data) {
+    private static String value(String id,boolean detail,Map<String,Double> data) {
         label(id);
+        DashboardFields field=DashboardFields.get(id);
+        int decimals=detail?field.detail:field.compact;
         int size;
         switch(id) {
             case "odometer": case "oilDistance": case "clearDistance": case "milDistance": size=6; break;
@@ -172,12 +161,12 @@ public final class Dashboards {
         return "              ".substring(0,Math.max(0,size-s.length()))+s;
     }
     public static String[] values(Row r,Map<String,Double> data) {
-        String v=value(r.first,r.decimals,data);
-        String header=label(r.first);
+        String v=value(r.first,r.kind==Kind.DETAIL,data);
+        String header=r.kind==Kind.DETAIL?label(r.first):DashboardFields.get(r.first).abbr;
         if (r.kind==Kind.DETAIL) return new String[]{header,v};
         if (r.kind==Kind.PAIR) {
-            String left=names.get(r.first), right=names.get(r.second);
-            String w=value(r.second,r.decimals,data);
+            String left=header, right=DashboardFields.get(r.second).abbr;
+            String w=value(r.second,false,data);
             // 两个三字母缩写共用一格分隔，是否加冒号只取决于配置。
             String sep=left.length()+right.length()+v.length()+w.length()+3<=14?":":"";
             return new String[]{left+sep+v+" "+right+sep+w};

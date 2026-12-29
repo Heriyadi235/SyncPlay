@@ -10,6 +10,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DashboardsTest {
+    @org.junit.BeforeClass public static void loadFields() throws Exception {
+        try (java.io.InputStream in=new java.io.FileInputStream("src/main/assets/dashboard_fields.json")) {
+            DashboardFields.read(in);
+        }
+    }
     final Dashboards d=new Dashboards();
     final Group g=new Group();
     final DashboardRenderer render=new DashboardRenderer();
@@ -43,9 +48,9 @@ public class DashboardsTest {
         assertEquals("LFT-12 SFT  3",render.lines(g.a)[0]);
     }
     @Test public void widthAndOverflow() {
-        g.a.top.decimals=1;
+        g.a.top.first="odometer";
         assertThrows(IllegalArgumentException.class,d::validate);
-        g.a.top.decimals=0;
+        g.a.top.first="tirePressure.fl";
         render.values.put("tirePressure.fl",1234d);
         assertEquals("FL: -- FR: --",render.lines(g.a)[0]);
         g.a.top.kind=Kind.TBT;
@@ -92,13 +97,28 @@ public class DashboardsTest {
             Group item=new Group(); item.key=i%10; item.name="仪表";
             d.groups.add(item);
         }
-        Dashboards migrated=Dashboards.decode(gson.toJson(d));
-        assertNull(migrated.find(1));
-        assertEquals(g.name,Dashboards.decode(migrated.encode()).find(-1).name);
+        assertThrows(IllegalArgumentException.class,()->Dashboards.decode(gson.toJson(d)));
+    }
+    @Test public void fixedPrecisionAndLabels() {
+        g.b.top=new Row(Kind.DETAIL,"oilDistance","");
+        assertEquals("Oil Dist. [km]",render.lines(g.b)[0]);
+        g.b.top.kind=Kind.SINGLE;
+        assertTrue(render.lines(g.b)[0].startsWith("OD "));
+        g.b.top=new Row(Kind.DETAIL,"shortTrim","");
+        render.values.put("shortTrim",3.46);
+        assertEquals("3.5",render.lines(g.b)[1].trim());
+        g.b.top.kind=Kind.SINGLE;
+        assertTrue(render.lines(g.b)[0].endsWith(" 3"));
+        assertFalse(d.encode().contains("decimals"));
     }
     @Test public void allNumericFieldsFitDetailedLayout() {
         for (String id:Catalog.FIELDS.keySet()) if (Dashboards.available(Catalog.FIELDS.get(id))) {
+            DashboardFields field=DashboardFields.get(id);
+            assertTrue(id,field.abbr.matches("[A-Z]+"));
+            assertTrue(id,field.label.length()<=14 && field.detail>=0 && field.compact>=0);
+            render.values.put(id,field.sample);
             g.b.top=new Row(Kind.DETAIL,id,"");
+            assertFalse(id,render.lines(g.b)[1].contains("--"));
             d.validate();
             assertFalse(Dashboards.label(id).contains("℃"));
         }

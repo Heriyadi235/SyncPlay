@@ -32,12 +32,13 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         weather=context.getSharedPreferences("weather",0);
         this.changed=changed;
         this.redraw=redraw;
+        com.xigaigai.syncglance.dashboard.DashboardFields.init(app);
         config=load();
         layouts.registerOnSharedPreferenceChangeListener(this);
     }
     private Dashboards load() {
         String raw=layouts.getString(Dashboards.KEY,null);
-        return raw==null?new Dashboards():Dashboards.decode(raw);
+        return Dashboards.stored(raw);
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences prefs,String key) {
         config=load();

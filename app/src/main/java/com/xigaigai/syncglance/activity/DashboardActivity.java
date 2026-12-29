@@ -36,6 +36,7 @@ public final class DashboardActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        com.xigaigai.syncglance.dashboard.DashboardFields.init(this);
         prefs=getSharedPreferences(Dashboards.STORE,0);
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { back(); }
@@ -113,16 +114,18 @@ public final class DashboardActivity extends AppCompatActivity {
     private void list() {
         group=null;
         side=false;
-        draft=Dashboards.decode(prefs.getString(Dashboards.KEY,new Dashboards().encode()));
+        try { draft=Dashboards.decode(prefs.getString(Dashboards.KEY,new Dashboards().encode())); }
+        catch (RuntimeException invalid) {
+            draft=new Dashboards();
+            toast("旧布局不兼容，请先导出备份再重新设置");
+        }
         page("车机仪表");
         content.addView(label("1     智能首页  ·  固定，不可编辑\n按数字键进入对应仪表，再按一次返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
         for (int i=2;i<=10;i++) {
             Group item=draft.find(i%10);
             if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;begin(false);});
         }
-        Group spare=draft.find(-1);
-        if (spare!=null) action("未分配     "+spare.name+"     ›",()->{group=spare;begin(false);});
-        if (draft.groups.size()-(spare==null?0:1)<9) action("＋  新建仪表组",this::add);
+        if (draft.groups.size()<9) action("＋  新建仪表组",this::add);
         content.addView(label("数字键立即生效。车机「更多」中的仪表列表在下次注册时更新。",14));
         LinearLayout tools=new LinearLayout(this);
         content.addView(tools);
@@ -253,7 +256,7 @@ public final class DashboardActivity extends AppCompatActivity {
         settings.removeAllViews();
         LinearLayout basic=section("仪表组");
         option(basic,"名称",group.name,()->input("仪表名称",group.name,s->{group.name=s;refresh();}));
-        option(basic,"数字快捷键",group.key<0?"未分配":String.valueOf(group.key),()->{
+        option(basic,"数字快捷键",String.valueOf(group.key),()->{
             List<Integer> keys=new ArrayList<>();
             for(int i=2;i<=10;i++) keys.add(i%10);
             pick("选择数字键",keys,k->{
@@ -299,8 +302,7 @@ public final class DashboardActivity extends AppCompatActivity {
         d.title="歌曲名称"; d.artist="歌手"; d.lyrics=new String[]{"第一行歌词","第二行歌词"};
         d.turn="300m右转"; d.road="目标道路"; d.distance="12 km"; d.eta="13:20"; d.remaining=2400;
         d.place="示例城市"; d.temp="18 C";
-        for (String id:group.demand()) d.values.put(id, id.startsWith("tirePressure")?235d:
-                id.equals("rpm")?2450d:id.equals("batteryVoltage")?14.2:82d);
+        for (String id:group.demand()) d.values.put(id,com.xigaigai.syncglance.dashboard.DashboardFields.get(id).sample);
         String[] lines=d.lines(f);
         String issue="";
         try { draft.validate(); } catch(IllegalArgumentException e) { issue="\n"+e.getMessage(); }
@@ -372,7 +374,7 @@ public final class DashboardActivity extends AppCompatActivity {
             if (second) row.second=ids.get(labels.indexOf(s));
             else row.first=ids.get(labels.indexOf(s));
             if (!second && row.kind==Kind.PAIR) field(row,true,accept);
-            else pick("小数位（固定）",Arrays.asList(0,1,2),n->{row.decimals=n;accept.run();});
+            else accept.run();
         });
     }
     private <T> void pick(String title,List<T> items,java.util.function.Consumer<T> accept) {

@@ -1062,10 +1062,9 @@ public class SdlService extends Service {
         }
         doSetGlobalProperties();
         String layouts = getSharedPreferences("dashboards", 0).getString("layouts", null);
+        com.xigaigai.syncglance.dashboard.DashboardFields.init(this);
         com.xigaigai.syncglance.dashboard.Dashboards assigned =
-                layouts == null ? new com.xigaigai.syncglance.dashboard.Dashboards()
-                        : com.xigaigai.syncglance.dashboard.Dashboards.decode(layouts);
-        assigned.groups.removeIf(group -> group.key < 0);
+                com.xigaigai.syncglance.dashboard.Dashboards.stored(layouts);
         MenuFeature menu = new MenuFeature(AppInfo.versionName(this), AppInfo.versionCode(this), assigned);
         initialization = new Initialization(menu, owner.headUnit(), KeyMap.ALL_SUBSCRIBE,
                 (request, ticket) -> main.post(() -> sendInitialization(owner, request, ticket)),
