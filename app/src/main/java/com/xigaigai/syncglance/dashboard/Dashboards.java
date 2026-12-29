@@ -130,7 +130,7 @@ public final class Dashboards {
         }
     }
 
-    // 宽度为整数部分（含符号）预留，精度固定。超量程只显示占位，绝不截断数值。
+    // 宽度为整数部分（含符号）预留，精度固定。实际数值可超过预留宽度。
     public static boolean available(FieldSpec spec) {
         return spec!=null && spec.type==Double.class && !spec.sensitive && DashboardFields.get(spec.id)!=null;
     }
@@ -155,7 +155,7 @@ public final class Dashboards {
         if (decimals>0) size+=decimals+1;
         Double n=data.get(id);
         String s=n==null || !Double.isFinite(n)?"--":String.format(Locale.ROOT,"%."+decimals+"f",n);
-        return pad(s.length()>size?"--":s,size);
+        return pad(s,size);
     }
     private static String pad(String s,int size) {
         return "              ".substring(0,Math.max(0,size-s.length()))+s;
@@ -167,7 +167,11 @@ public final class Dashboards {
         if (r.kind==Kind.PAIR) {
             String left=header, right=DashboardFields.get(r.second).abbr;
             String w=value(r.second,false,data);
-            // 两个三字母缩写共用一格分隔，是否加冒号只取决于配置。
+            // 优先消除数字前的填充，再省略冒号。布局校验仍以预留宽度为准。
+            if (!data.isEmpty() && left.length()+right.length()+v.length()+w.length()+1>14) {
+                v=v.trim();
+                w=w.trim();
+            }
             String sep=left.length()+right.length()+v.length()+w.length()+3<=14?":":"";
             return new String[]{left+sep+v+" "+right+sep+w};
         }

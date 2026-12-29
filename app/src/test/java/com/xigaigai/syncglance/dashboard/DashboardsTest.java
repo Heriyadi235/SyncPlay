@@ -52,6 +52,12 @@ public class DashboardsTest {
         assertThrows(IllegalArgumentException.class,d::validate);
         g.a.top.first="tirePressure.fl";
         render.values.put("tirePressure.fl",1234d);
+        assertEquals("FL:1234 FR: --",render.lines(g.a)[0]);
+        render.values.put("tirePressure.fl",-1234d);
+        render.values.put("tirePressure.fr",12345d);
+        assertEquals("FL-1234 FR12345",render.lines(g.a)[0]);
+        render.values.clear();
+        render.values.put("tirePressure.fl",Double.NaN);
         assertEquals("FL: -- FR: --",render.lines(g.a)[0]);
         g.a.top.kind=Kind.TBT;
         assertThrows(IllegalArgumentException.class,d::validate);
