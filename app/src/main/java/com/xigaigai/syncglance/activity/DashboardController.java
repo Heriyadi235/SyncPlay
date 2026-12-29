@@ -20,8 +20,11 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
     private final Context app;
     private final Runnable changed, redraw;
     private Dashboards config;
-    private volatile Dashboards.Group active;
-    private volatile boolean flipped;
+    private Dashboards.Group active;
+    private boolean flipped;
+    // 时钟规划可能从主线程之外读取，单次发布完整的当前面。
+    private volatile Face selected;
+    private final FocusUpdates updates = new FocusUpdates();
     private boolean full;
     private TelemetryFields stream;
     private Set<String> subscribed=Collections.emptySet();
@@ -52,10 +55,7 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
         config=load();
         if (active!=null) select(config.find(active.key));
     }
-    public Face face() {
-        Dashboards.Group g=active;
-        return g==null?null:flipped?g.b:g.a;
-    }
+    public Face face() { return selected; }
     public Face other() { return flipped?active.a:active.b; }
     public String name() { return (data.simulated?"模拟 · ":"")+active.name; }
     public boolean selectKey(int key,boolean toggle) {
@@ -68,21 +68,43 @@ public final class DashboardController implements SharedPreferences.OnSharedPref
     private void select(Dashboards.Group g) {
         active=g;
         flipped=false;
+        selected=g==null?null:g.a;
         sync();
         changed.run();
     }
     public void swap() {
+        if (active==null) return;
         flipped=!flipped;
+        selected=flipped?active.b:active.a;
         changed.run();
     }
-    public void focus(boolean full,boolean disconnect) {
-        if (Looper.myLooper()!=main.getLooper()) {
-            main.post(()->focus(full,disconnect));
-            return;
+    // 若断线回调晚于新 FULL 执行，只清除旧会话选页，不能让新会话再次失焦。
+    public static final class FocusUpdates {
+        private long latest;
+        private boolean clearPage;
+        public synchronized Runnable enqueue(boolean full,boolean disconnect,
+                java.util.function.BiConsumer<Boolean,Boolean> apply) {
+            long ticket=++latest;
+            clearPage|=disconnect;
+            return () -> {
+                boolean reset;
+                synchronized (this) {
+                    if (ticket!=latest) return;
+                    reset=clearPage;
+                    clearPage=false;
+                }
+                apply.accept(full,reset);
+            };
         }
-        this.full=full;
-        if (disconnect) { active=null; flipped=false; }
-        sync();
+    }
+    public void focus(boolean full,boolean disconnect) {
+        Runnable update=updates.enqueue(full,disconnect,(ready,clear)->{
+            this.full=ready;
+            if (clear) { active=null; flipped=false; selected=null; }
+            sync();
+        });
+        if (Looper.myLooper()==main.getLooper()) update.run();
+        else main.post(update);
     }
     private void sync() {
         main.removeCallbacks(tick);

@@ -1140,8 +1140,7 @@ public class SdlService extends Service {
      *   - 首次进入 FULL 要做完整初始化（建菜单、订阅按键）
      *   - 从 FULL 掉出去时，车机会自动终止我们正在进行的操作
      */
-    public void onHmiStatus(OnHMIStatus n) {
-        RegistrationSession owner = registration;
+    private void onHmiStatus(RegistrationSession owner, OnHMIStatus n) {
         if (owner == null || !owner.live()) return;
         Log2.rawMsg("←", n);
         // 收到任何 HMI 报文 = 传输层真的通了；重置秒失败计数（连接不是"秒失败"）
@@ -1426,7 +1425,10 @@ public class SdlService extends Service {
             if (session.live()) handler.accept(notification);
         });
         long gen = session.generation;
-        events.on(FunctionID.ON_HMI_STATUS, n -> onHmiStatus((OnHMIStatus) n));
+        // HMI 与菜单、按键按投递顺序处理。始终使用通知所属会话，避免旧 FULL 激活新连接。
+        events.on(FunctionID.ON_HMI_STATUS, n -> main.post(() -> {
+            if (session == registration && session.live()) onHmiStatus(session,(OnHMIStatus) n);
+        }));
         // 编辑器、按键切面和仪表采样在主线程串行处理，排队后再次检查会话。
         events.on(FunctionID.ON_COMMAND, n -> main.post(() -> {
             if (session == registration && session.live()) onCommand((OnCommand) n);

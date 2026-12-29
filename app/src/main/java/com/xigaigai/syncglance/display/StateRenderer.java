@@ -28,13 +28,14 @@ import java.util.List;
  *      非 FULL 时只记 dirty，不真发，避免刷 `no valid connection` 错误
  */
 public class StateRenderer {
-    private com.xigaigai.syncglance.activity.DashboardController dashboards;
-    private long nextDashShow;
+    private volatile com.xigaigai.syncglance.activity.DashboardController dashboards;
+    private volatile long nextDashShow;
 
     public void attachDashboards(android.content.Context app) {
         if (dashboards == null) dashboards = new com.xigaigai.syncglance.activity.DashboardController(
                 app.getApplicationContext(), this::changedPage, () -> {
-                    if (trackScrolling && face() != null && face().scroll) trackStep++;
+                    com.xigaigai.syncglance.dashboard.Dashboards.Face current = face();
+                    if (trackScrolling && current != null && current.scroll) trackStep++;
                     markDirty("仪表采样");
                 });
     }
@@ -125,7 +126,7 @@ public class StateRenderer {
      */
     private volatile boolean suppressPausedSong;
     /** 上一次看到的连接等级是不是 FULL，用来识别「刚刚进入 FULL」 */
-    private boolean wasFull;
+    private volatile boolean wasFull;
 
     /** 第 1 格是「播放/暂停」键（下标 0）。暂停态时高亮 */
     public static final int PLAY_KEY_INDEX = 0;
@@ -200,7 +201,8 @@ public class StateRenderer {
      * </ul>
      */
     public java.util.List<String> getSoftKeyTexts() {
-        return java.util.Arrays.asList(getSoftKey1(), face() != null ? face().button : isMixedState() ? "导航" : "-", "计时");
+        com.xigaigai.syncglance.dashboard.Dashboards.Face current = face();
+        return java.util.Arrays.asList(getSoftKey1(), current != null ? current.button : isMixedState() ? "导航" : "-", "计时");
     }
 
     /** 软键 ID：第 1 格固定 9001，依次 +1（计时键 = 9003，导航键 = 9002） */
@@ -227,7 +229,8 @@ public class StateRenderer {
      * <p>三格有可能同时亮（暂停 + 导航优先 + 计时器），规格上允许，实车会怎样待验证。</p>
      */
     public boolean[] softKeyHighlights() {
-        return new boolean[]{isSongPaused(), face() != null ? face().highlight : isMixedState() && navPriority, isTimerOccupyingClock()};
+        com.xigaigai.syncglance.dashboard.Dashboards.Face current = face();
+        return new boolean[]{isSongPaused(), current != null ? current.highlight : isMixedState() && navPriority, isTimerOccupyingClock()};
     }
 
     // ---- 节流 ----
@@ -396,6 +399,10 @@ public class StateRenderer {
 
     /** 连接状态变了，立刻尝试刷新 */
     public void onLifecycleChanged() {
+        if (Looper.myLooper()!=main.getLooper()) {
+            main.post(this::onLifecycleChanged);
+            return;
+        }
         warnedNotFull = false;
 
         /*

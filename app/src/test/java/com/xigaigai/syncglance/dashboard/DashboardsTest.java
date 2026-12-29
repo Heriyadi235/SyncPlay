@@ -47,6 +47,19 @@ public class DashboardsTest {
         render.values.put("shortTrim",3d);
         assertEquals("LFT-12 SFT  3",render.lines(g.a)[0]);
     }
+    @Test public void reconnectBeforeQueuedDisconnectKeepsNewFocus() {
+        com.xigaigai.syncglance.activity.DashboardController.FocusUpdates updates =
+                new com.xigaigai.syncglance.activity.DashboardController.FocusUpdates();
+        java.util.List<String> events=new java.util.ArrayList<>();
+        java.util.function.BiConsumer<Boolean,Boolean> apply=(full,reset)->events.add(full+"/"+reset);
+        Runnable old=updates.enqueue(false,true,apply);
+        updates.enqueue(true,false,apply).run();
+        old.run();
+        updates.enqueue(false,false,apply).run();
+        updates.enqueue(true,false,apply).run();
+        assertEquals(java.util.Arrays.asList("true/true","false/false","true/false"),events);
+    }
+
     @Test public void widthAndOverflow() {
         g.a.top.first="odometer";
         assertThrows(IllegalArgumentException.class,d::validate);
