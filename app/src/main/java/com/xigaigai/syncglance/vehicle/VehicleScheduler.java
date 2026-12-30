@@ -21,6 +21,7 @@ final class VehicleScheduler {
         final RPCRequest request;
         final Channel channel;
         List<Op> group;
+        String stats = "";
         Op(String id, VehicleProfile.Path path, long now, Channel channel) {
             this.id = id; this.path = path; this.sent = now; this.channel = channel;
             param = VehicleSignals.parameter(id);
@@ -49,6 +50,7 @@ final class VehicleScheduler {
     private PermissionProfile permissions = PermissionProfile.UNKNOWN;
     private VehicleProfile profile;
     private Op pending;
+    final DidTiming timing = new DidTiming();
     private long nextDid;
     private long rpmUntil, retryRpm;
     // 预检结果属于注册会话，不随焦点、车型或订阅需求重置。
@@ -191,7 +193,7 @@ final class VehicleScheduler {
             subscribed.clear();
             unsubscribeAfter.clear();
         }
-        if (newSession || profile != next) { groups.clear(); rejected.clear(); }
+        if (newSession || profile != next) { timing.clear(); groups.clear(); rejected.clear(); }
         rpmUntil = retryRpm = 0;
         diagnostics.clear();
         profile = next;
@@ -461,9 +463,11 @@ final class VehicleScheduler {
             catch (RuntimeException malformed) { /* 无法解析的数组按缺项处理 */ }
         }
         List<String> ids = new ArrayList<>();
+        for (Op part : op.group) ids.add(part.id);
+        String stats = response == null ? "" : timing.record(ids,(now-op.sent)/MS);
         boolean complete = values != null && values.size() == op.group.size();
         for (Op part : op.group) {
-            ids.add(part.id);
+            part.stats = stats;
             DidProfile.Item item = part.channel.route.did.match(part.id,values);
             complete &= item.value != null;
             finishOne(part,response,now,item);
@@ -521,7 +525,9 @@ final class VehicleScheduler {
         if (op.channel != c || !stream.wanted().contains(op.id) || stream.session().connection != Connection.READY) return;
         String id = op.id;
         String detail = op.path + " · " + code + " · " + (now-op.sent)/MS + " ms";
-        diagnostics.put(id,c.fallback + detail);
+        if (op.path == DID && op.stats.isEmpty() && success && value != null)
+            op.stats = timing.record(Collections.singletonList(id),(now-op.sent)/MS);
+        diagnostics.put(id,c.fallback + detail + (op.stats.isEmpty() ? "" : " · " + op.stats));
         if (op.path == SUBSCRIBE && success) {
             c.due = now + 3000 * MS;
             return;
