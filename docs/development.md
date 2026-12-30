@@ -673,7 +673,7 @@ return SyncLyric.splitTwo(Romaji.convert(page[0]).trim());
 不变量：两行都 ≤14，且不丢字（单测 `SyncLyricTest` 覆盖）。
 
 **已知局限**：翻页切片本身仍是「每屏 28 宽硬切」，所以长句的**翻页点**仍可能落在
-词中间（`KON|PYUUTAA`）；折行已经不会切断单词了。彻底修法见 `todo.md` 的 E 项。
+词中间（`KON|PYUUTAA`）。折行和跨页断词的处理范围不同，分页改进见[待办清单](todo.md)。
 
 #### 4.5.12 转写引擎（`Romaji`）
 
@@ -896,7 +896,7 @@ builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 2. **倒计时上限 = `9:59:59`**：界面「时 / 分 / 秒」三个滚轮，小时压到 0~9。
 3. **正计时可以一直走到 `18:10:35`**：车机那侧会继续涨。
    本地预览目前夹在 `99:59:59`（`ClockInstruction.MAX_SECONDS`），**比车机宽** ——
-   建议改成 65435 与实车对齐（未改，见 `docs/todo.md` §5.4）。
+   车机运行上限和手机预览的对照方法见[待办清单](todo.md)。
 4. **跨 FULL 重投一个 > `9:59:59` 的正计时会"倒退"**：`ClockRpc.time()` 参数层只能发到
    35999，所以车机上会看到读数跳回 `9:59:59` 再继续涨。这是 APIM 层的硬限制，绕不过去。
 
