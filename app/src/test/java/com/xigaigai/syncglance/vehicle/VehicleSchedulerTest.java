@@ -27,6 +27,9 @@ public class VehicleSchedulerTest {
         engine.configure(focus,new PermissionProfile(grants),true,0);
         view = stream.subscribe(demand(),new Sink());
     }
+    private void measured(List<String> ids) {
+        for (String id : ids) engine.timing.record(Collections.singletonList(id),100);
+    }
     @After public void close() { view.close(); }
     static <T extends RPCResponse> T ok(T reply) {
         reply.setSuccess(true);
@@ -304,7 +307,7 @@ public class VehicleSchedulerTest {
         assertNull(engine.next(3*MS));
         rpm = engine.next(3100*MS);
         engine.finish(rpm,ok(new GetVehicleDataResponse().setRpm(850)),3200*MS);
-        engine.verified(Arrays.asList("tirePressure.fl","tirePressure.fr"));
+        measured(Arrays.asList("tirePressure.fl","tirePressure.fr"));
         VehicleScheduler.Op pair = engine.next(3300*MS);
         assertEquals(Arrays.asList(0x2813,0x2814),((ReadDID)pair.request).getDidLocation());
         engine.finish(pair,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
@@ -312,7 +315,8 @@ public class VehicleSchedulerTest {
         assertNotNull(stream.field("tirePressure.fl").last);
         assertEquals(Reason.MISSING,stream.field("tirePressure.fr").reason);
         assertNull(engine.next(3700*MS));
-        assertTrue(engine.rejected(Arrays.asList("tirePressure.fl","tirePressure.fr")));
+        assertEquals(Long.MAX_VALUE,engine.timing.cost("tirePressure.fr"));
+        assertEquals(100,engine.timing.cost("tirePressure.fl"));
         engine.reprobe(Collections.singleton("tirePressure.fr"),3800*MS);
         assertEquals(Collections.singletonList(0x2814),((ReadDID)engine.next(3800*MS).request).getDidLocation());
     }
@@ -321,7 +325,7 @@ public class VehicleSchedulerTest {
         List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr","tirePressure.rl","tirePressure.rr");
         java.util.concurrent.BlockingQueue<Map<String,FieldState>> queue = new java.util.concurrent.LinkedBlockingQueue<>();
         stream.readOnce(ids,5000,Runnable::run,queue::add);
-        engine.verified(ids);
+        measured(ids);
         VehicleScheduler.Op group = engine.next(MS);
         assertEquals(4,group.group.size());
         engine.finish(group,ok(new ReadDIDResponse().setDidResult(Arrays.asList(
@@ -341,7 +345,7 @@ public class VehicleSchedulerTest {
     @Test public void invalidAndDuplicateItemsAreIsolated() {
         List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr","tirePressure.rl","tirePressure.rr");
         view.update(demand(ids.toArray(new String[0])));
-        engine.verified(ids);
+        measured(ids);
         engine.finish(engine.next(MS),ok(new ReadDIDResponse().setDidResult(Arrays.asList(
                 VehicleProfileTest.did(0x2813,"0287"),VehicleProfileTest.did(0x2813,"bad"),
                 VehicleProfileTest.did(0x2814,"zzzz"),VehicleProfileTest.did(0x2816,"0282"),
@@ -356,7 +360,7 @@ public class VehicleSchedulerTest {
     @Test public void batchTimeoutResolvesEveryField() {
         List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr");
         view.update(demand("tirePressure.fl","tirePressure.fr"));
-        engine.verified(ids);
+        measured(ids);
         VehicleScheduler.Op group = engine.next(MS);
         assertEquals(2,group.group.size());
         engine.next(5002*MS);
@@ -376,7 +380,7 @@ public class VehicleSchedulerTest {
     @Test public void batchDecodesReorderedItemsAndNeverPullsUnrequestedFields() throws Exception {
         VehicleProfile real = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
         engine.configure(real,new PermissionProfile(grants),true,0);
-        engine.verified(Arrays.asList("tirePressure.fl","tirePressure.fr"));
+        measured(Arrays.asList("tirePressure.fl","tirePressure.fr"));
         view.update(demand("tirePressure.fl","tirePressure.fr"));
         engine.finish(engine.next(MS),ok(new GetVehicleDataResponse().setRpm(900)),2*MS);
         VehicleScheduler.Op pair = engine.next(3*MS);
@@ -388,5 +392,29 @@ public class VehicleSchedulerTest {
         view.update(demand("tirePressure.fr"));
         engine.reprobe(Collections.singleton("tirePressure.fr"),510*MS);
         assertEquals(Collections.singletonList(0x2814),((ReadDID)engine.next(520*MS).request).getDidLocation());
+    }
+    @Test public void coldAndMixedRatesStaySeparate() {
+        String a = "tirePressure.fl", b = "tirePressure.fr";
+        view.update(Demand.every(Collections.singleton(a),500,Mode.LATEST));
+        Subscription other = stream.subscribe(Demand.every(Collections.singleton(b),1000,Mode.LATEST),new Sink());
+        assertNull(engine.next(MS).group);
+        engine.configure(focus,new PermissionProfile(grants),true,0);
+        measured(Arrays.asList(a,b));
+        assertNull(engine.next(MS).group);
+        other.close();
+    }
+    @Test public void detailReadJoinsDashboardAndRefreshesAfterCompletion() {
+        String id = "tirePressure.fl";
+        view.update(Demand.every(Collections.singleton(id),30000,Mode.LATEST));
+        VehicleScheduler.Op first = engine.next(MS);
+        stream.readOnce(Collections.singleton(id),5000,Runnable::run,result -> {});
+        assertNull(engine.next(100*MS));
+        engine.finish(first,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"0287")))),200*MS);
+        assertFalse(stream.immediate(id));
+        assertEquals(199,engine.timing.cost(id));
+        assertNull(engine.next(501*MS));
+        stream.readOnce(Collections.singleton(id),5000,Runnable::run,result -> {});
+        assertEquals(id,engine.next(502*MS).id);
     }
 }

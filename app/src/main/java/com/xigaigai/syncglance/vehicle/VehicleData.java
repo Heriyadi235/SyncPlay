@@ -89,7 +89,6 @@ public final class VehicleData {
     private volatile Set<String> applicable = Collections.emptySet();
     private String appliedSession;
     private String identityAttempt;
-    private final Set<List<String>> tested = new LinkedHashSet<>();
 
     public String manualModel() { return manualModel; }
     public String database() { return database; }
@@ -137,7 +136,6 @@ public final class VehicleData {
             if (scanning || profiles.isEmpty() || (!id.isEmpty() && !databases.containsKey(id))) return;
             manualModel = id;
             prefs.edit().putString("manualModel",id).apply();
-            tested.clear();
             selectProfile();
             scanText = "已切换车型配置";
         });
@@ -153,7 +151,6 @@ public final class VehicleData {
             String key = profileKey();
             if (restore) {
                 prefs.edit().remove(key).remove("enabled." + database + ".manual").apply();
-                tested.clear();
             } else {
                 if (applicable.isEmpty() || !key.equals(appliedSession)) return;
                 Set<String> ids = new LinkedHashSet<>(prefs.getStringSet(key,Collections.emptySet()));
@@ -266,16 +263,6 @@ public final class VehicleData {
                 applicable = Collections.unmodifiableSet(ids);
                 appliedSession = profileKey();
             }
-            if (!scan.cancelled && scan.benchmark != null) {
-                for (List<String> group : scan.benchmark.plan) {
-                    tested.remove(group);
-                    scheduler.revoke(group);
-                }
-                for (List<String> group : scan.benchmark.verified) {
-                    tested.add(group);
-                    scheduler.verified(group);
-                }
-            }
         }
         scanning = !scan.done;
     }
@@ -351,7 +338,6 @@ public final class VehicleData {
             owner = session;
             scanText = "请停车后选择车辆状态和探测方式。";
             link = next;
-            tested.clear();
             profile = baseProfile();
             permissions = PermissionProfile.UNKNOWN;
             stream.connect(new Session(UUID.randomUUID().toString(),null,"CONNECTING",Connection.CONNECTING,
@@ -372,7 +358,6 @@ public final class VehicleData {
             registrationLabel = ((year == null ? "" : year.trim()) + " "
                     + (model == null ? "" : model.trim())).trim();
             if (scanning) scan.cancelled = true;
-            tested.clear();
             selectProfile();
         });
     }
@@ -415,7 +400,6 @@ public final class VehicleData {
             debug = Collections.emptyMap();
             routes = Collections.emptyMap();
             applicable = Collections.emptySet();
-            tested.clear();
             if (timer != null) timer.cancel(false);
         });
     }
@@ -451,7 +435,6 @@ public final class VehicleData {
     private void reset() {
         if (owner == null) return;
         scheduler.configure(profile,permissions,false,SystemClock.elapsedRealtimeNanos());
-        for (List<String> group : tested) scheduler.verified(group);
         identify(false);
         routes = scheduler.routes();
         debug = Collections.emptyMap();
@@ -473,7 +456,6 @@ public final class VehicleData {
             worker.execute(() -> {
                 if (owner != current || !current.live()) return;
                 scheduler.finish(op,reply,received);
-                if (op.group != null) tested.removeIf(scheduler::rejected);
                 archive(op,received);
                 debug = scheduler.diagnostics();
                 tick();

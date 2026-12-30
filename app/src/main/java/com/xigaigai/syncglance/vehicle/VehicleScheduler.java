@@ -22,6 +22,7 @@ final class VehicleScheduler {
         final Channel channel;
         List<Op> group;
         String stats = "";
+        long budgetMs;
         Op(String id, VehicleProfile.Path path, long now, Channel channel) {
             this.id = id; this.path = path; this.sent = now; this.channel = channel;
             param = VehicleSignals.parameter(id);
@@ -114,24 +115,6 @@ final class VehicleScheduler {
         }
     }
     private boolean running;
-    private final Set<List<String>> groups = new LinkedHashSet<>();
-    private final Set<List<String>> rejected = new HashSet<>();
-
-    void revoke(List<String> group) { groups.remove(group); rejected.remove(group); }
-
-    void verified(List<String> ids) {
-        if (ids.size() < 2 || ids.size() > 5) return;
-        int ecu = -1;
-        Set<Integer> unique = new HashSet<>();
-        for (String id : ids) {
-            VehicleProfile.Route route = profile.routes.get(id);
-            if (route == null || route.did == null || !unique.add(route.did.did)
-                    || (ecu >= 0 && route.did.ecu != ecu)) return;
-            ecu = route.did.ecu;
-        }
-        groups.add(new ArrayList<>(ids));
-    }
-
     boolean engineReady(long now) { return now < rpmUntil && running; }
 
     Op checkRpm(long now) {
@@ -143,21 +126,39 @@ final class VehicleScheduler {
         return pending = new Op("rpm",GET,now,rpm);
     }
 
+    private long cadence(String id) {
+        return stream.continuous(id) ? period(id,channels.get(id)) : 0;
+    }
+    private static long budget(long rate) {
+        if (rate == 0 || rate >= 5000) return 2000;
+        return Math.min(1500,rate * 4 / 5);
+    }
     private void mergeDue(Op first, Set<String> due) {
-        List<String> best = null;
-        for (List<String> ids : groups)
-            if (!rejected.contains(ids) && ids.contains(first.id) && due.containsAll(ids) && (best == null || ids.size() > best.size()))
-                best = ids;
-        if (best == null) return;
+        long rate = cadence(first.id);
+        int limit = Math.min(profile.maxDidBatch,rate == 0 || rate >= 5000 ? 5 :
+                rate >= 2000 ? 4 : rate >= 1000 ? 3 : 2);
+        long remaining = budget(rate) - timing.cost(first.id);
+        if (limit < 2 || remaining <= 0) return;
+        DidProfile seed = first.channel.route.did;
         List<Integer> addresses = new ArrayList<>();
-        first.group = new ArrayList<>();
-        for (String id : best) {
+        addresses.add(seed.did);
+        for (String id : due) {
+            if (addresses.size() >= limit) break;
             Channel c = channels.get(id);
+            DidProfile item = c.route.did;
+            if (item.ecu != seed.ecu || addresses.contains(item.did) || cadence(id) != rate
+                    || timing.cost(id) > remaining) continue;
+            if (first.group == null) {
+                first.group = new ArrayList<>();
+                first.group.add(first);
+                first.budgetMs = budget(rate);
+            }
+            remaining -= timing.cost(id);
+            addresses.add(item.did);
             c.lastAttempt = first.sent;
-            addresses.add(c.route.did.did);
-            first.group.add(id.equals(first.id) ? first : new Op(id,DID,first.sent,c));
+            first.group.add(new Op(id,DID,first.sent,c));
         }
-        ((ReadDID)first.request).setDidLocation(addresses);
+        if (first.group != null) ((ReadDID)first.request).setDidLocation(addresses);
     }
     volatile PowerState power = PowerState.UNKNOWN;
 
@@ -193,7 +194,7 @@ final class VehicleScheduler {
             subscribed.clear();
             unsubscribeAfter.clear();
         }
-        if (newSession || profile != next) { timing.clear(); groups.clear(); rejected.clear(); }
+        if (newSession || profile != next) { timing.clear(); }
         rpmUntil = retryRpm = 0;
         diagnostics.clear();
         profile = next;
@@ -465,21 +466,13 @@ final class VehicleScheduler {
         List<String> ids = new ArrayList<>();
         for (Op part : op.group) ids.add(part.id);
         String stats = response == null ? "" : timing.record(ids,(now-op.sent)/MS);
-        boolean complete = values != null && values.size() == op.group.size();
         for (Op part : op.group) {
             part.stats = stats;
             DidProfile.Item item = part.channel.route.did.match(part.id,values);
-            complete &= item.value != null;
+            if (item.value == null || (now-op.sent)/MS > op.budgetMs) timing.invalidate(part.id);
             finishOne(part,response,now,item);
         }
-        // 组合失效只影响后续组包，已交付的样本不回滚。
-        if (!complete || !Boolean.TRUE.equals(response.getSuccess())) {
-            groups.remove(ids);
-            rejected.add(ids);
-        }
     }
-
-    boolean rejected(List<String> ids) { return rejected.contains(ids); }
 
     private void finishOne(Op op, RPCResponse response, long now, DidProfile.Item itemResult) {
         Channel c = channels.get(op.id);

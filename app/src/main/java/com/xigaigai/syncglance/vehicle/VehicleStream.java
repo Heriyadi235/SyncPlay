@@ -52,6 +52,10 @@ final class VehicleStream implements VehicleDataProvider {
         for (Once read : reads) if (read.remaining.contains(id)) return true;
         return false;
     }
+    synchronized boolean continuous(String id) {
+        for (Client c : clients) if (c.demand.ids.contains(id)) return true;
+        return false;
+    }
     synchronized long interval(String id) {
         long best = Long.MAX_VALUE;
         for (Client c : clients) if (c.demand.ids.contains(id) && c.demand.intervalMs > 0)

@@ -42,6 +42,7 @@ final class VehicleProfile {
     final String name, make, model, year;
     final Map<String,Route> routes;
     final long didInterval;
+    final int maxDidBatch;
     final boolean requireRunning;
 
     private VehicleProfile(VehicleProfile base, Map<String,Route> effective) {
@@ -50,6 +51,7 @@ final class VehicleProfile {
         model = base.model;
         year = base.year;
         didInterval = base.didInterval;
+        maxDidBatch = base.maxDidBatch;
         requireRunning = true;
         routes = Collections.unmodifiableMap(effective);
     }
@@ -77,6 +79,10 @@ final class VehicleProfile {
         year = match != null && match.has("year") ? match.get("year").getAsString().trim() : "";
         if (base != null && (make.isEmpty() || model.isEmpty())) throw new IllegalArgumentException(name);
         requireRunning = root.has("requireRunning") && root.get("requireRunning").getAsBoolean();
+        boolean batch = root.has("allowDIDBatch") ? root.get("allowDIDBatch").getAsBoolean()
+                : "Ford".equalsIgnoreCase(make);
+        maxDidBatch = !batch ? 1 : root.has("maxDIDBatchSize")
+                ? Math.max(1,Math.min(5,root.get("maxDIDBatchSize").getAsInt())) : 5;
         didInterval = root.has("minDIDIntervalMs") ? Math.max(100,root.get("minDIDIntervalMs").getAsLong()) : 500;
         Map<String,Route> map = base == null || (root.has("inherit") && !root.get("inherit").getAsBoolean())
                 ? new HashMap<>() : new HashMap<>(base.routes);
