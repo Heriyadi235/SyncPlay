@@ -1,9 +1,6 @@
 # SyncPlay 开发文档
 
-> 一个把手机变成 SYNC 1.1 车机信息面板的 Android 应用。
-> 歌曲信息 · 导航显示 · 计时器
->
-> 最后更新：2026-11-19
+> 当前实现面向 SYNC 1.1，使用 SDL Android 5.8.0。先看[开发速查](开发速查.md)、[设计文档](design.md)和[车机仪表](车机仪表.md)。实测数据只代表对应车机与配置。
 
 ---
 
@@ -17,73 +14,57 @@
 
 - 开车时在车机上看到**正在播放的歌**和**歌词**
 - 导航时看到**转向指令**、**剩余距离**、**预计到达时间**
-- 一个随时可用的**计时器**（正计时 / 倒计时）
-- 所有这些**不用掏手机**
+- 用车机软键计时，在菜单中选择倒计时
+- 按数字键调用自定义仪表，停车后在手机查看车况和遥测记录
 
 ### 1.2 目标车型
 
 | 项 | 值 |
 |---|---|
 | 车型 | 2012 款福特福克斯（中国） |
-| 车机 | SYNC 1.1 with MyFord Touch（MFD4 屏） |
+| 车机 | SYNC 1.1，MFD4 非触摸屏 |
 | 车机固件 | 5.11 |
 | SDL 协议版本 | 2.1 |
 | 连接方式 | 蓝牙 SPP |
 
 ### 1.3 技术栈
 
-```
-Android (Java)          应用主体
-  ├─ AppCompat 1.6.1    UI 框架
-  ├─ sdl_android 4.12.2 AppLink 官方 SDK（关键依赖）
-  ├─ NotificationListenerService  读通知/媒体信息
-  ├─ AIDL （手写 Parcel）  连高德地图
-  └─ 网易云音乐 API    《= 歌词主源
-```
-
-外部数据源
-  ├─ 网易云/QQ音乐 《= MediaSession（经通知获取）
-  ├─ 高德地图      《= AmapLinkService（穿戴设备通道）
-  ├─ music.163.com 《= 歌词主源（搜索 + 拉 lrc）
-  └─ lrclib.net    《= 歌词备源
-
-构建
-  ├─ AGP 9.5.1
-  ├─ Gradle 9.6.0
-  └─ Java 11
-```
-
----
+主进程使用 Java 和 AppCompat。前台服务通过 SDL 5.8.0 与车机通信，媒体会话、高德导航、天气、计时和车辆数据各自维护状态。版本和依赖以 [app/build.gradle.kts](../app/build.gradle.kts) 为准。
 
 ## 二、需求清单
 
 ### 2.1 核心需求
 
-| # | 需求 | 状态 |
+| # | 需求 | 实现状态（不代表全部车型验证） |
 |---|---|---|
 | R1 | 车机能发现并连接 App | ✅ |
-| R2 | 应用列表显示「西改改的Sync」，车机标题栏显示「SyncPlay」 | ✅ |
+| R2 | 手机名称、车机注册名和短名均为 SyncPlay | 已实现 |
 | R3 | 显示当前歌曲名/歌手 | ✅ |
 | R4 | 显示歌词（带时间轴，自动跟随） | ✅ |
 | R5 | 显示导航转向指令、路名、剩余距离、ETA | ✅ |
 | R6 | 计时器（正计时/倒计时/暂停/清零），暂停时仍占屏 | ✅ |
-| R7 | 三个父菜单（音乐/导航/计时）+ 子项 | ✅ |
+| R7 | 显示设置、快捷导航、计时、仪表组、关于和语音帮助 | 按权限、依赖和配置加载 |
 | R8 | 蓝牙连上名为 SYNC 的设备自动启动 | ✅ |
-| R9 | 断连后自动重连（无需手动操作） | ✅ |
+| R9 | 蓝牙恢复后尝试重新建立 AppLink 连接 | 受车机查找时机、系统后台限制影响，必要时手动查找 |
 | R10 | 详细通信日志（可导出） | ✅ |
 | R11 | 车机屏幕预览（SYNC 主题色画布） | ✅ |
 | R12 | 假名自动转罗马音（车机无日文字库） | ✅ |
 | R13 | 导航结束/超时自动降级到空闲/歌曲模式 | ✅ |
 | R14 | 空闲模式也显示计时器 | ✅ |
 | R15 | mediaTrack 按模式分别显示（歌名/剩余距离） | ✅ |
-| R16 | 无歌词时显示「无歌词信息」 | ✅ |
+| R16 | 仅音乐时没有歌词，首屏显示歌曲与歌手，第二屏提示无歌词 | 已实现 |
 | R17 | ETA 显示为「几点到达」的固定时刻，时刻变化才更新 | ✅ |
+| R18 | 1 固定为智能首页，最多九组自定义仪表，支持单面、主辅交换和布局导入导出 | 已实现，需核对实车显示 |
+| R19 | 车辆详情、分频采集、手动遥测记录与最近 10 段历史 | 依赖车辆授权、车型与运行状态 |
+| R20 | 天气、常用地点、停车位置、主题和手机车图 | 见[手机使用指南](SyncPlay-NXT.md) |
+| R21 | 可选驾驶锁屏 | 默认关闭，启用后由 SDK 在 REQUIRED 状态显示 |
+
 
 ### 2.2 显示规则
 
 #### 屏幕布局
 
-车机 MFD4 两屏，每屏三行文本 + 一行 mediaTrack：
+MFD4 的四个正文行分成两面，每面两行。下方共用 Track 和时钟。
 
 | 区域 | 第 1 屏 | 第 2 屏 |
 |---|---|---|
@@ -92,14 +73,9 @@ Android (Java)          应用主体
 | 第 3 行 | `mediaTrack` | `mediaTrack`（共用，无法分屏） |
 | 第 3 行右 | `SetMediaClockTimer` | 同左 |
 
-#### 四种状态
+#### 智能首页和仪表
 
-| 状态 | 第 1 屏 | 第 2 屏 | mediaTrack |
-|---|---|---|---|
-| A 空闲 | 问候语 / SyncPlay | （空） | （空） |
-| B 仅导航 | 转向+距离 / 路名 | ETA 文字 / 剩余距离 | 剩余距离 |
-| C 仅歌曲 | 歌名 / 歌手 | 歌词两行 | 歌名 |
-| D 导航+歌词 | 转向+距离 / 路名 | 歌词两行 | 剩余距离 |
+智能首页按导航和音乐状态决定内容，见第 3.3 节。自定义组按组件布局渲染，支持完整两行、单列和双列数值。上下滚动由车机控制，第二软键交换两面。选择其他组会释放原组需求。
 
 #### 歌词显示规则
 
@@ -110,69 +86,20 @@ Android (Java)          应用主体
 - 无歌词 → 第 2 屏第 1 行显示「无歌词信息」
 - 歌词时间轴**提前 0.5 秒**取词（补偿车机 1 秒刷新延迟）
 
-#### track 状态指示符
+#### 辅助信息和软键
 
-mediaTrack 最前面固定一个字符，**跟随该行内容类型**（不跟状态编号走）：
+智能首页的 Track 随歌曲和导航变化。自定义组可按面配置名称、覆盖规则和滚动。软键显示播放或暂停、导航或换面、计时。第四格由车机提供「更多」。
 
-| 该行内容 | 指示符 |
-|---|---|
-| 空 | 无 |
-| 歌曲信息 | `▶` 播放 / `⏸` 暂停 |
-| 导航信息 | `↑` `↓` `←` `→` `↖` `↗` `↙` `↘` 八方向 |
-| 计时器激活（含暂停） | `⧗` 沙漏，覆盖以上全部 |
+### 2.3 功能边界
 
-#### 软键
-
-- 底栏 4 格，第 4 格「更多…」由车机自带，点进去是 AddCommand/AddSubMenu 的菜单页
-- 第 1 格固定为播放/暂停软键（`▶` / `⏸`）
-- 本车 `softButtonCapabilities` 只声明 1 项，能画几个待实车验证
-
-### 2.3 明确的非目标
-
-这些功能研究过但**不做了**：
-
-| 功能 | 原因 |
-|---|---|
-| 读取车辆数据（转速/车速/油量） | 策略表封锁，`DISALLOWED` |
-| 诊断接口（ReadDID/DTC） | 同上 |
-| 锁屏界面 | 未实现，Ford 验证项会失败 |
-| 过滤歌词元信息行（作词/作曲等） | 按需求保留显示 |
-| 高德广播协议 | 手机版高德不发 |
-| 自动拉起高德/网易云 | 手动控制更可控 |
-
----
+车辆取数要求实际授权，按车型选路。原生车辆数据和 ReadDID 已接入，故障码健康报告和 MoTeC 导出仍为规划。车机文字显示不包含地图画面。默认锁屏与自定义锁屏设计分开验收。
 
 ## 三、核心架构
 
 ### 3.1 数据流总览
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                          手机端                              │
-│                                                              │
-│  网易云音乐         高德地图           lrclib.net            │
-│      │                 │                    │                │
-│      │ MediaSession    │ AIDL 加密          │ HTTP           │
-│      ↓                 ↓                    ↓                │
-│  NotificationCatcher  AmapLinkClient   LyricManager          │
-│      │                 │                    │                │
-│      └────────┬────────┴────────────────────┘                │
-│               ↓                                              │
-│         StateRenderer  ← 四状态渲染 + 4秒节流                │
-│               │                                              │
-│               │ SDL RPC (Show / SetMediaClockTimer)          │
-│               ↓                                              │
-│          SdlService  ← 生命周期管理                          │
-└───────────────┼─────────────────────────────────────────────┘
-                │ 蓝牙 SPP
-                ↓
-┌─────────────────────────────────────────────────────────────┐
-│                       SYNC 1.1 车机                          │
-│  第1屏: mainField1 / mainField2                             │
-│  第2屏: mainField3 / mainField4                             │
-│  第3行: mediaTrack（两屏共用） + SetMediaClockTimer（右侧）  │
-└─────────────────────────────────────────────────────────────┘
-```
+[数据流图](开发速查.md#数据流) 展示媒体、导航、天气、计时和车辆快照汇入渲染层的路径。连接层只在 FULL 发送业务 RPC。车辆采集与菜单初始化使用独立的调度器，详见[车辆数据调度器设计](车辆数据调度器设计.md)。
+
 
 ### 3.2 屏幕布局（实车验证）
 
@@ -200,16 +127,16 @@ mediaTrack 最前面固定一个字符，**跟随该行内容类型**（不跟�
 └────────────────────────────────────────┘
 ```
 
-### 3.3 四状态模型（最终定稿）
+### 3.3 智能首页四状态模型
 
 状态由「有没有导航」×「有没有歌曲」决定：
 
 | 状态 | mainField1/2 | mainField3/4 | **mediaTrack** | **计时器（右侧）** |
 |---|---|---|---|---|
-| **A 空闲** | 问候语 / SyncPlay | — | 空 | **计时器时间** 或空 |
+| **A 空闲** | 问候语 / 自定义第一行（默认 SyncPlay） | 其余两条空闲文字 | 空 | 计时器或空 |
 | **B 仅导航** | 转向+距离 / 路名 | ETA文字 / 剩余距离 | **剩余距离 `23.0 km`** | **计时器** 或 ETA 时刻 |
-| **C 仅歌曲** | 歌名 / 歌手 | 歌词两行（无歌词→「无歌词信息」） | **歌名**（只歌名，不带歌手） | **计时器** 或 播放进度 |
-| **D 导航+歌曲** | 转向+距离 / 路名 | 歌词两行（无歌词→「无歌词信息」） | **剩余距离 `23.0 km`** | **计时器** 或 ETA 时刻 |
+| **C 仅歌曲** | 有歌词时显示两行歌词，否则显示歌名和歌手 | 有歌词时显示歌名和歌手，否则提示无歌词 | 歌名 | 计时器或播放进度 |
+| **D 导航+歌曲** | 默认转向和路名 | 默认歌词，未匹配时为歌名和歌手 | 剩余距离 | 计时器或 ETA |
 
 **关键规则：**
 
@@ -219,7 +146,7 @@ mediaTrack 最前面固定一个字符，**跟随该行内容类型**（不跟�
    - 纯歌曲（C）→ 显示**歌名**
    - 空闲（A）→ 空
 3. **ETA 只在到达时刻变化时才重发**：高德按分钟推 ETA，同一分钟内反复推送是同一个值，所以无需额外门槛，时刻一变就更新一次
-4. **无歌词时**：第 2 屏第一行显示「无歌词信息」，第二行空
+4. 混合状态按「导航」交换导航和音乐的显示优先级。
 
 ### 3.3.1 状态切换时机
 
@@ -227,8 +154,7 @@ mediaTrack 最前面固定一个字符，**跟随该行内容类型**（不跟�
 |---|---|
 | 收到 type 4/5（导航信息） | → B 或 D |
 | 收到 type 100/200（导航结束/到达） | → 立刻降级到 A 或 C |
-| 8 秒无导航数据（超高德闪退） | → 自动降级到 A 或 C |
-| ↑ **2026-11-28 修正**：不再是"8 秒即降级" | 改探活 + 两段阈值：停 10 秒先探活，binder 死立即降级；活着则保持画面直到停满 180 秒。见 §8.28 |
+| 导航数据静默 | 10 秒后检查高德连接，断开则降级，仍连接时保留至 180 秒 |
 | 收到媒体通知 | → C 或 D |
 | 歌曲停止/通知消失 | → A 或 B |
 
@@ -264,124 +190,19 @@ mediaTrack 最前面固定一个字符，**跟随该行内容类型**（不跟�
 
 ## 四、关键技术实现
 
-### 4.1 AppLink 连接（最容易踩坑的部分）
+### 4.1 AppLink 连接
 
-**正确写法：**
-
-```java
-SdlProxyBuilder.Builder builder = new SdlProxyBuilder.Builder(
-        listener,       // 实现 IProxyListenerALM
-        APP_ID,         // 10 位数字字符串
-        APP_NAME,       // 车机上显示的名字
-        true,           // isMediaApp
-        context);
-
-// ★ 没有这行车机搜不到 App
-builder.setTransportType(
-        new MultiplexTransportConfig(getApplicationContext(), APP_ID));
-
-// ★ 标题栏用短名，菜单列表用全名
-builder.setShortAppName("SyncPlay");
-
-// ★ autoActivateID：持久化，每次重连回传
-builder.setAutoActivateID(loadOrCreateAutoActivateId());
-
-// ★ 语言不指定（即传 null），跟随车机当前语言
-//   不要调用 setLangDesired / setHMILangDesired
-
-proxy = builder.build();   // 同步返回，不是 SdlManager.start()
-```
-
-**必须遵守的约束：**
-
-| 约束 | 原因 |
-|---|---|
-| `targetSdk = 32` | 33+ 时 SDK 内部 `registerReceiver` 会抛 SecurityException（4.12.2 限制；5.8.0 起已提到 35） |
-| 主题必须是 `Theme.AppCompat.*` | 否则 Activity 启动崩溃 |
-| 装完执行 `pm uninstall --user 900 <pkg>` | 否则应用分身导致"闪退"假象 |
-| `languageDesired` 传 null | 硬编码会在车机语言被切换时注册失败（`WRONG_LANGUAGE`） |
-
-#### autoActivateID
-
-首次启动生成 32 位无横线 UUID 存 `SharedPreferences`，之后一直复用：
-
-```java
-private String loadOrCreateAutoActivateId() {
-    SharedPreferences sp = getSharedPreferences("sdl", MODE_PRIVATE);
-    String id = sp.getString("auto_activate_id", null);
-    if (id != null && !id.isEmpty()) return id;
-    id = UUID.randomUUID().toString().replace("-", "");
-    sp.edit().putString("auto_activate_id", id).apply();
-    return id;
-}
-```
-
-**作用**：官方说明它可「重新获取 HMILevel = FULL」，且**没有有效期限制**。
-App 进程被杀、或车机重新扫描应用时，车机能凭这个 ID 直接重新激活成全屏。
-
-**必须永久稳定**，一变车机就认不出是同一个实例。只有卸载重装才换新的。
-
-实测日志：
-
-```
-首次:  ★ 首次生成 autoActivateID = ddac44dc4ac04f128c1fcef2c63cd435
-重启:  复用 autoActivateID = ddac44dc4ac04f128c1fcef2c63cd435
-```
+`SdlService` 通过 `Sdl58Connection` 建立 `SdlManager`，使用蓝牙多路复用，媒体身份无需等待音频服务。应用名与短名均为 SyncPlay，注册使用固定应用 ID。SDK 5.8.0 不设置 autoActivateID。
 
 ### 4.2 生命周期管理
 
-Ford 文档 (AppLink Android Developers Guide 1.6.0) 第 3.3.1 / 3.4 节规定：
+1. 注册建立独立的 `RegistrationSession`，接收能力、权限和 HMI 变化。连接、注册和 FULL 是不同阶段。
+2. 首次 FULL 启动初始化计划，按键订阅、选择集、菜单组各自推进。首次画面和时钟走独立路径，车辆数据按授权发起 RPM 预检。
+3. 失焦暂停新业务发送。同次注册重回 FULL 时续发合格的未发送资源，重新计算画面并强制重投时钟。
+4. 会话结束时关闭初始化与车辆需求，断开渲染发送通道。手机仍可使用媒体、导航预览和计时。
 
-**HMI 状态流转：**
-```
-NONE(firstRun=true) → BACKGROUND → LIMITED → FULL
-FULL(ctx=MENU) → FULL(ctx=MAIN)      ← 从菜单返回
-FULL → LIMITED → BACKGROUND           ← 失焦
-```
+实现与恢复时序见[连接生命周期](design.md#连接生命周期)和[资源依赖](design.md#功能依赖)。
 
-**核心规则（`SyncLifecycle` 类实现）：**
-
-| 规则 | 实现 |
-|---|---|
-| **只有 HMI_FULL 能发 RPC** | `sendRpc()` 先检查，非 FULL 直接丢弃 |
-| BACKGROUND/NONE 时进行中的操作被终止 | `onLostFocus()` 处理，标记计时器需补发 |
-| OnProxyClosed 后菜单/订阅全失效 | 重置 `menusBuilt` 标记 |
-| resetProxy 用于重连，dispose 用于销毁 | 已区分 |
-
-**断连重连（关键修复）：**
-
-```java
-// BootReceiver
-case "android.bluetooth.device.action.ACL_CONNECTED":
-    // 之前只调 startSdl()，SdlService 里 `if (proxy == null)`
-    // 会短路（proxy 对象还在），结果什么都没做
-    startSdl(context, /*forceReset=*/ true);
-```
-
-**更隐蔽的一种情况：启动时必须判断 lifecycle，不能只看 proxy 是否为 null。**
-
-`onProxyClosed` 之后 `proxy` 对象<b>仍然存在</b>（只是失效了），
-而 SDK 在 `TRANSPORT_DISCONNECT` 之后自己不会重建 SPP 连接。所以：
-
-```
-① 蓝牙断开 → onProxyClosed(TRANSPORT_DISCONNECT)，proxy 对象还在
-② 没有蓝牙重连广播（用户没进车）
-③ 用户手动打开 App → onStartCommand 看到 proxy != null → 跳过 startProxy()
-④ 监听是死的 → 一直显示「未连接 · 等待车机」，永远不会重连
-```
-
-正确写法：
-
-```java
-private boolean needRebuild() {
-    if (proxy == null) return true;
-    // proxy 对象在，但连接已断 —— 必须重建
-    return lifecycle.getState() == SyncLifecycle.State.DISCONNECTED;
-}
-```
-
-而且要用 `resetProxy()` 而不是 `startProxy()`（后者开头有
-`if (proxy != null) return;`，会挡掉失效的 proxy）。
 
 ### 4.2.1 蓝牙设备过滤
 
@@ -510,26 +331,8 @@ RETRY_DELAY_MS = 2000;    // 官方 reconnectDelay
 
 ### 4.4 歌曲信息
 
-**不需要额外权限**，通过通知里的 `EXTRA_MEDIA_SESSION` 拿 `MediaSession.Token`：
+用户在系统中授权通知读取后，`NotificationCatcher` 读取活跃媒体会话。显示能力与歌词查询分开判断。按 `MediaSource.fromPackage` 识别来源，网易云音乐可查询网易云和 lrclib，其他已识别的音乐播放器仅查询 lrclib，未知来源不请求歌词。下节的网易云匹配流程只适用于网易云会话。
 
-```java
-// NotificationCatcher
-Object obj = n.extras.getParcelable(Notification.EXTRA_MEDIA_SESSION);
-MediaController c = new MediaController(this, (MediaSession.Token) obj);
-MediaMetadata md = c.getMetadata();
-
-String title = md.getString(METADATA_KEY_TITLE);
-long pos = c.getPlaybackState().getPosition();
-```
-
-**关键点：通知只在内容变化时发**，播放位置不会实时推送。需要主动轮询：
-
-```java
-// 用"最后更新时间 + 流逝时间"推算真实位置
-long base = ps.getPosition();
-long since = SystemClock.elapsedRealtime() - ps.getLastPositionUpdateTime();
-if (playing && since > 0) base += since;
-```
 
 ### 4.5 歌词
 
@@ -653,44 +456,10 @@ Lrc.paged(lyrics, song.positionMs + LYRIC_LEAD_MS, 7, 2)
 旧实现 ① 是「±3 内找不到空格就硬切」，会把 `NO KONPYUUTAA NO` 折成
 `NO KONPY` / `UUTAA NO`。
 
-#### 4.5.5 【已修复】歌词只有打开预览页才滚动
+#### 4.5.5 播放位置和预览
 
-**症状**：车机上的歌词几乎不动，一打开「通信日志」页（里面有屏幕预览）就突然跟上。
+`SyncPlayCore` 统一维护更新任务。车机 FULL 或信息页预览可见时需要播放进度和导航解析。手机页面通过 `MainActivity` 通知预览可见性，日志页不承担轮询。播放位置变化只推进歌词，换曲才更新歌词请求。
 
-**根因**：播放位置 `positionMs` 的心跳原本写在 `LogActivity.refreshPreview()` 里：
-
-```java
-// 旧代码 —— 只在预览页刷新时执行
-NotificationCatcher nc = NotificationCatcher.getInstance();
-NowPlaying latest = nc.pollNowPlaying();
-r.updatePlaybackPosition(latest.positionMs, latest.playing);
-```
-
-通知只在内容变化时才推，播放中的位置**不会**每秒主动送达。
-所以不打开预览页时，`song.positionMs` 永远停在最后一次通知的值上，
-`Lrc.currentAndNext()` 自然一直返回同一句。
-
-**修复**：把心跳搬进 `StateRenderer`，用 Handler 每 **900ms** 自己拉一次：
-
-```java
-private static final long POSITION_POLL_MS = 900;
-private final Runnable positionTicker = ... // 构造时启动
-```
-
-900ms 而不是 1000ms，是为了和当时 `Show` 的 1 秒节流错开，避免每次都刚好卡在边界上。
-
-> ⚠ 2026-11-26 起 `Show` 的 1 秒节流**已取消**（改成「内容没变就不发」），
-> 这个 900ms 现在只是普通轮询间隔，不必再和谁错开。
-
-实测（不开预览页）：
-
-```
-19:21:34.483 [Render] 位置 42s
-19:21:35.419 [Render] 位置 43s
-19:21:36.358 [Render] 位置 44s
-```
-
----
 
 #### 4.5.6 完整的降级链
 
@@ -964,209 +733,33 @@ return SyncLyric.splitTwo(Romaji.convert(page[0]).trim());
 | `网易云选中 id=... score=...` | 候选打分结果 |
 | `lrclib 搜索结果时长偏差 Ns，可能是错误版本` | 模糊搜索挑到的版本存疑 |
 
-### 4.6 防刷屏节流
+### 4.6 画面调度
 
-**现在的做法（2026-11-26 起）：不再限最小间隔，只做「内容去重」。**
+`StateRenderer` 根据最新状态生成 `ScreenFrame`。在途画面完成后按最新状态重新计算。`ShowBuilder` 对照确认帧，仅发送变化字段。自定义仪表限制发送间隔为 500 毫秒。采样间隔由字段和消费者决定，不能从 Show 次数反推。
 
-```java
-// 状态变了只标记 dirty，由 schedule() 统一调度（带 20ms 防抖）
-private void markDirty(String why) {
-    dirty = true;
-    schedule();
-}
+### 4.7 导航过期
 
-// doShow()：算出一帧 → 内容没变就不发
-if (payload.equals(lastPayload)) { dirty = false; return; }
-```
+明确结束或到达时立即退出导航。无新数据时检查高德连接状态，见第 8.28 节。
 
-`payload` 覆盖四行文本 + `mediaTrack` + 软键文案，所以「没变就不发」是精确的。
+### 4.8 按需更新
 
-> 演进过程（都是实测结论，别再回头踩）：
-> - 最早按 Ford 1.6 文档「Show 4 秒一次」→ `MIN_INTERVAL_MS = 4200`
-> - 实测这台车机（固件 5.11）1 秒一次完全没问题 → 收到 `1000`
-> - **2026-11-26 彻底取消**：导航距离改成按量级取整后，payload 的变化频率
->   天然被压低了，1 秒间隔只剩副作用 —— 给每次变化加最多 1 秒延迟。
->   现在换歌/换歌词行/导航转弯都是**立刻**上屏。
->
-> 万一将来发现车机扛不住突发（Show 被丢 / 闪一下），把最小间隔加回来即可
-> （git 历史里有）。
+手机预览离开前台后释放预览需求。车机未进入 FULL 时不发送画面，仪表也不维持车辆采样。手机遥测页退出时释放自己的需求，手动记录器独立持有订阅。
 
-**高德数据推送节流**：`AmapLinkClient` 最多每 2 秒推一次给显示层。
-
-### 4.7 导航数据过期检测
-
-高德闪退后不会发结束信号，数据会卡在最后一条。三层兜底：
-
-| 层 | 触发条件 | 反应时间 |
-|---|---|---|
-| 1 | 绑定断开 | 立刻 |
-| 2 | 收到 type 100/200 | 立刻 |
-| 3 | **15 秒没更新** | 15 秒 |
-
-### 4.8 省电优化
-
-**车机没连时跳过解码**（AES-GCM 是 CPU 大头）：
-
-```java
-if (!shouldDecode()) {
-    callbackCount++;
-    if (shouldLogHeartbeat()) {
-        Log2.i(TAG, "收到回调 #" + callbackCount + "（未连车机跳过解码）");
-    }
-    return;    // 但仍要读完 fd 并关闭，否则泄漏
-}
-```
-
-**保留日志**：能看到 `收到回调 #128` 心跳，确认链路是通的。
-
-**强制解析开关**：测试导航时可以打开，不连车机也解码。
-
----
 
 ## 五、主要依赖
 
-### 5.1 Gradle 配置
+### 5.1 构建和权限
 
-```kotlin
-// app/build.gradle.kts
-android {
-    namespace = "com.xigaigai.syncglance"
-    compileSdk = 37
-    defaultConfig {
-        applicationId = "com.xigaigai.syncglance"
-        minSdk = 24
-        targetSdk = 35        // 4.12.2 时代必须是 32；5.8.0 起 35
-    }
-}
+Android API 24 起，compileSdk 37、targetSdk 35、Java 11。SDL Android 5.8.0 处理车机通信，kuromoji-ipadic 0.9.0 用于日语转写。详见[模块构建配置](../app/build.gradle.kts)及[权限用途](design.md#六权限)。
 
-dependencies {
-    implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
-    implementation("com.google.android.material:material:1.10.0")
+### 5.2 外部服务
 
-    // ★ 核心依赖：SDL 官方 SDK
-    implementation("com.smartdevicelink:sdl_android:4.12.2")
-}
-```
-
-```properties
-# gradle.properties
-android.enableJetifier=true    # sdl_android 依赖旧 support 库
-android.useAndroidX=true
-```
-
-### 5.2 关键权限
-
-```xml
-<!-- 蓝牙 -->
-<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-
-<!-- 前台服务 -->
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-
-<!-- 开机自启 -->
-<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-<!-- 联网查歌词 -->
-<uses-permission android:name="android.permission.INTERNET" />
-
-<!-- ★ 高德导航服务（dumpsys 显示 prot=normal，声明即可） -->
-<uses-permission android:name="com.autonavi.minimap.permission.NAVIGATION_SERVICE" />
-
-<!-- Android 11+ 需要声明才能 bind 或查询其他应用 -->
-<queries>
-    <package android:name="com.autonavi.minimap" />
-    <intent><action android:name="com.autonavi.minimap.service.NAVIGATION_SERVICE" /></intent>
-</queries>
-```
-
-**注意：查歌词之外的所有数据都不需要签名级权限。**
-
-### 5.3 界面完整调用链
-
-```
-用户操作 → MainActivity → SdlService → StateRenderer → SDL RPC → 车机
-                ↓
-         LogActivity ← 每秒 ticker → 刷新日志 + 车机预览
-```
-
-**主界面按钮 → RPC 映射：**
-
-| 按钮 | 调用的方法 | 发出的 RPC |
-|---|---|---|
-| 播放网易云 | `NeteaseControl.startPlayback()` | — （系统媒体按键） |
-| 暂停/继续 | `NeteaseControl.toggle()` | — （系统媒体按键） |
-| 高德地图 | `launchAmapAndConnect()` | `AmapLinkClient.wakeUp()`（已连接时跳过） |
-| 回家 / 去公司 | `navigateTo()` | 拉起高德 amapuri |
-| 正计时 | `doTimer(0,0,0,"COUNTUP")` | `SetMediaClockTimer`（`COUNTUP`） |
-| 倒计时 | `doTimer(h,m,s,"COUNTDOWN")`，**最大 `9:59:59`**（小时 0~9） | `SetMediaClockTimer`（`COUNTDOWN`） |
-| 暂停计时 | `doTimer(0,0,0,"PAUSE")` | 两步法 `COUNTUP(定格读数)` + `PAUSE` |
-| 清零 | `doTimer(0,0,0,"CLEAR")` | 不直接发 CLEAR：由 `ClockPlanner` 一步算出回落目标（ETA / 播放时间 / CLEAR） |
-| 导航模式 | `setManualNavMode()` | — （本地状态） |
-| 软键测试 | `setSoftKeyCount(1~6)` | — （改变 Show 里 softButtons 数量） |
-| 键位设置 | `KeyMap.bind()` | — （SharedPreferences） |
-| 权限检查 | `checkAllPermissions()` | — （系统弹窗） |
-| 重置连接 | `resetProxy()` | 重建 proxy |
-| 通信日志 | 打开 `LogActivity` | — |
-
-> 「播放网易云」不再直接把网易云界面拉到前台：先只发媒体键，
-> 1.5 秒后仍未播放才退回启动界面。见 §8 踩坑记录。
-
-### 5.3 外部服务
-
-| 服务 | 用途 | 费用 | 是否需要 Key |
-|---|---|---|---|
-| music.163.com | 歌词**主源** | 免费 | 否（非公开接口，无签名） |
-| lrclib.net | 歌词**备源** | 免费 | 否 |
-| 高德 AmapLinkService | 导航数据 | — | 否（但需高德在运行） |
-
----
+高德导航使用 AmapLink。天气通过 Open-Meteo 查询。歌词服务按第 4.4 节分流。邮件反馈由用户在邮件应用中确认，生成附件不会自动发信。
 
 ## 六、代码结构
 
-```
-app/src/main/java/com/xigaigai/syncglance/
-├── activity/
-│   ├── MainActivity.java          主界面（四分组按钮）
-│   └── LogActivity.java           信息页（日志 + 车机预览）
-├── service/
-│   ├── SdlService.java            前台服务，连接管理
-│   ├── NotificationCatcher.java   通知监听 + 媒体信息
-│   ├── CommandRouter.java         菜单/按键路由
-│   └── KeyMap.java                按键映射配置
-├── display/
-│   ├── StateRenderer.java         四状态渲染 + 节流
-│   ├── SyncLifecycle.java         HMI 状态机
-│   ├── ScreenPreviewView.java     车机屏幕预览
-│   ├── ClockRpc.java              SetMediaClockTimer 唯一构造入口（守住"PAUSE 不带时间"）
-│   ├── ClockPlanner.java          时钟格显示优先级（纯逻辑，无 Android 依赖）
-│   ├── ClockDispatcher.java       时钟指令单 in-flight 串行队列
-│   └── ClockInstruction.java      预览用"指令"（预览器自己走表）
-├── nav/
-│   ├── AmapLinkClient.java        高德 AIDL 通信
-│   └── LinkEnvelope.java          AES-GCM 信封解密
-├── lyric/
-│   ├── LyricManager.java          歌词调度 + 四级缓存 + 请求序号
-│   ├── SyncLyric.java             成品歌词（转写+折行+翻页）预生成与读写
-│   ├── Romaji.java                假名→罗马音（kuromoji 分词 + 平文式规则）
-│   ├── NeteaseLyric.java          网易云主源（搜索 + 拉 lrc）
-│   ├── TitleNorm.java             查询用歌名提取（A/B 类括号）
-│   └── Lrc.java                   LRC 解析 / 宽度 / 折行
-├── media/
-│   └── NeteaseControl.java        媒体按键控制
-├── model/
-│   ├── NowPlaying.java            歌曲状态
-│   └── Navigation.java            导航状态
-├── receiver/
-│   └── BootReceiver.java          蓝牙/开机事件
-└── util/
-    ├── Log2.java                  日志中枢
-    └── Kana.java                  假名罗马音底层表 + 旧逐字实现（降级兜底）
-```
+按[源码入口](开发速查.md#从哪里读代码)定位各模块。硬件访问集中于连接和车辆层，页面通过快照、订阅或按需调用消费数据。
 
----
 
 ## 七、菜单与交互
 
@@ -1174,19 +767,16 @@ app/src/main/java/com/xigaigai/syncglance/
 
 ### 7.1 车机菜单结构
 
-```
-More...
-├─ 音乐 (menuID=901)
-│   ├─ 上一首 (1001) / 下一首 (1002) / 播放暂停 (1003)
-│   └─ 显示歌词 (1004) / 隐藏歌词 (1005)
-├─ 导航 (menuID=902)
-│   └─ 开启导航模式 (2001) / 关闭导航模式 (2002)
-└─ 计时 (menuID=903)
-    └─ 开始正计时 (3001) / 开始倒计时 (3002)
-    └─ 暂停 (3003) / 继续 (3004) / 清零 (3005)
-```
+| 菜单 | 入口与行为 |
+| --- | --- |
+| 仪表组（905） | 仅在有自定义组时注册。子项显示数字和名称，命令 ID 为 5100 加数字键。按 1 返回智能首页。 |
+| 显示设置（901） | 显示或隐藏歌词、优先显示导航或歌曲。 |
+| 快捷导航（902） | 导航回家、导航去公司。需在手机保存相应地点。 |
+| 计时（903） | 正计时、暂停、继续、清零。倒计时入口另需选择集成功。 |
+| 语音帮助 | 顶层命令 1008。 |
+| 关于（904） | 版本、作者、源码、许可、编译时间与提交号。 |
 
-**父菜单用 `AddSubMenu`，子项用 `AddCommand` 且必须带 `menuParams.parentID`**——实测验证 `parentID` 工作正常。
+父菜单使用 `AddSubMenu`，可见子项的 `AddCommand` 带 `menuParams.parentID`。播放、暂停和上下首通过语音或按键操作。
 
 ### 7.2 按键映射
 
@@ -1206,12 +796,7 @@ OK, SEEKLEFT, SEEKRIGHT, PRESET_0~9, PLAY_PAUSE (×2)
 | SEEKRIGHT | 下一首 |
 | PLAY_PAUSE | 播放/暂停 |
 
-其余按键可在「键位设置」里自定义，存在 `SharedPreferences`。
-
-**按键去抖**：本车 OK 键与 PLAY_PAUSE 是同一个物理键，按一次会收到两条
-`OnButtonPress`（`OK` 和 `PLAY_PAUSE` 各一条）。若两者绑了同一功能，
-不去抖就会执行两次、切换类功能互相抵消。`CommandRouter` 按 **cmdID**
-做了 300ms 去抖：同一 cmdID 在窗口内重复触发直接丢弃。
+数字键 1 固定回首页。已配置仪表的数字键优先选组，其余键按 `KeyMap` 处理。OK 和 PLAY_PAUSE 可能对应同一个物理键，`CommandRouter` 在 200 毫秒内仅对别名事件去重，不吞同一个键的连续短按。
 
 ### 7.3 软键
 
@@ -1227,17 +812,12 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 底栏共 4 格：
 
 | 位置 | 内容 |
-|---|---|
-| 第 1 格 | 固定播放/暂停（`▶` / `⏸`），ID 9001 |
-| 第 2、3 格 | 空闲（可用软键测试按钮占位探测） |
-| 第 4 格 | 「更多…」，车机自带，点进去是 7.1 的菜单页 |
+| --- | --- |
+| 第 1 格 | 播放或暂停，9001 |
+| 第 2 格 | 智能首页混合状态切换导航优先，双面仪表交换主辅面，其余显示短横线，9002 |
+| 第 3 格 | 计时，9003 |
+| 第 4 格 | 车机「更多」 |
 
-主界面「软键测试」按钮会把软键数量在 1→2→3→4→5→6 之间循环，
-用于探测车机实际能画几个、画满时「更多…」是否被挤掉。
-
-> ⚠️ `softButtonCapabilities` 只声明 1 项，能画几个尚未在车上验证。
-
----
 
 ## 八、踩过的坑
 
@@ -1249,17 +829,13 @@ OnButtonPress { buttonName: CUSTOM_BUTTON, customButtonID: 9001 }  ← 回调
 builder.setTransportType(new MultiplexTransportConfig(ctx, APP_ID));
 ```
 
-### 8.2 装完就"闪退"
+### 8.2 启动时出现两个相同图标
 
-**现象**：启动时弹"选择要使用的应用程序"（两个相同图标）。
+先核对当前用户与应用分身，再按第 8.21 节处理。若进程实际崩溃，查看 `FATAL EXCEPTION`。
 
-**原因**：应用被自动克隆到 user 900。
+### 8.3 画面差分
 
-**解决**：`adb shell pm uninstall --user 900 <包名>`
-
-### 8.3 `Show` 不需要限流
-
-`Show` 只保留「内容没变就不发」，不需要固定间隔限流。详见 §4.6。
+未发送的文本字段可能保留旧值。清空已有内容必须发送空串，限频与在途处理见第 4.6 节。
 
 ### 8.4 媒体时钟格：`Show.mediaClock` 与 `SetMediaClockTimer`
 
@@ -1386,46 +962,13 @@ if (changed) {
 }
 ```
 
-### 8.11 超时降级太慢
+### 8.11 导航静默
 
-**原配置**：`STALE_MS = 15s` + 每 5 秒检查 → 最坏 **20 秒**才降级。
+停车时可能没有新推送，探活和长超时分别处理。见第 8.28 节。
 
-**改为**：`STALE_MS = 8s` + 每 2 秒检查 → 最坏 **10 秒**。
+### 8.12 进度与换曲
 
-实测：杀掉高德后 **7.2 秒**完成降级。
-
-### 8.12 预览轮询导致歌词永远加载不到（重要）
-
-**现象**：预览里歌词一直不出来，第 2 屏显示「无歌词信息」。
-
-**根因**：`LogActivity.refreshPreview()` 每秒调：
-
-```java
-NowPlaying latest = nc.pollNowPlaying();
-if (latest != null) r.setSong(latest);   // 直接替换整个对象
-```
-
-`pollNowPlaying()` 返回新的 `NowPlaying` 对象，直接 `setSong()` **绕过了 `SdlService.onNowPlaying()`**，所以：
-
-- ✅ 播放位置更新了（这是想要的）
-- ❌ 歌词加载逻辑根本没被触发
-
-**修法**：只更新位置字段，不动歌曲身份。
-
-```java
-// StateRenderer 新增
-public void updatePlaybackPosition(long positionMs, boolean playing) {
-    if (song == null) return;
-    song.positionMs = positionMs;
-    song.playing = playing;
-    markDirty("position");
-}
-
-// LogActivity 改用
-r.updatePlaybackPosition(latest.positionMs, latest.playing);
-```
-
-**教训**：**任何"更新歌曲状态"的入口都必须经过 `onNowPlaying`**，否则会绕过副作用（歌词加载）。
+轮询进度时保持当前曲目的歌词任务，重复加载会导致旧请求结果失效。见第 4.5.5 节。
 
 ### 8.13 中文混排的字符画对不齐
 
@@ -1502,8 +1045,7 @@ if (target < 0) return s;      // ← 纯 ASCII 文本永远走这里
 // StateRenderer.splitAt() —— 按半角宽度找切点，优先空格处断开
 ```
 
-**顺带修掉**：`displayWidth()` 原来把汉字和 ASCII 都算 1，
-导致 17 个德文字母被当成 17 个汉字宽（实际一行只能放 7 个汉字 = 14 个字母）。
+排版按 14 个半角格计算，汉字占两格。
 
 ### 8.16 OK 键与 PLAY_PAUSE 是同一个物理键
 
@@ -1514,12 +1056,7 @@ OnButtonPress { OK, SHORT }
 OnButtonPress { PLAY_PAUSE, SHORT }
 ```
 
-现在不出问题，因为 OK 默认未绑定。但**若在「键位设置」里把 OK 也绑成播放/暂停**，
-一次按键就触发两次切换：播放 → 暂停 → 再播放，**等于没按**。
-
-**修复**：`CommandRouter` 按 **cmdID** 做 300ms 去抖：同一 cmdID 在窗口内
-重复触发直接丢弃。按 cmdID 而不是按键名，这样 OK 和 PLAY_PAUSE 绑同一功能时
-能正确合并，绑不同功能时两条都会执行（这是对的，是两个不同动作）。
+`CommandRouter` 只合并 200 毫秒内来自同一物理键的不同别名（`OK` 与 `PLAY_PAUSE`）。未绑定的按键不参与判断，快速连按同一个键仍会逐次处理。
 
 ### 8.17 网易云搜歌词不能用截断后的歌名
 
@@ -1629,40 +1166,14 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
    > `ReceiverRestrictedContext`，库会拿它 `bindService` → `ReceiverCallNotAllowedException`
    > → 进程闪退（2026-11-21 实车崩过两次）。只有 Application / Activity 的 context 才安全。
 
-4. **`BootReceiver` 只记日志，既不启动服务也不做探测**（2026-11-21 修正，提交 `fcbef0a`；
-   2026-11-22 起连「探测」的措辞也一并纠正）。
-   以前这里是 `startForegroundService(SdlService)`，注释写的是「只保证进程活着」。
-   那是 4.x 的语义：`SdlProxyALM` 会自己等 Router。
-   **在 5.x 里这行代码的实际效果是立刻建一条 `SdlManager` 连接** —— 而那一刻
-   Router 还没被库叫起来（库走异步约 110ms，我们只要 5~20ms），于是 5~11ms 自毁，
-   车机侧看到「app 在但注册不完成」，卡在「正在连接」**2 分钟**才超时。
+4. **`BootReceiver` 不直接启动 `SdlService`**。车机连通 Router 后，由 `SdlReceiver.onSdlEnabled` 启动服务。过早创建 `SdlManager` 可能导致注册失败，见[连接可靠性排查](连接可靠性排查.md)。
 
-   实车四轮验证（2026-11-21 15:13~15:17）：从 `ACL_CONNECTED` / `BOOT_COMPLETED`
-   启动 `SdlService` **全部失败**，只有 `SdlReceiver.onSdlEnabled`（车机已连通 Router）
-   那条成功。详见 [连接可靠性排查.md](连接可靠性排查.md)。
-
-5. **两个 receiver 的分工（2026-11-22 澄清，反编译确认）**
+5. **两个接收器的分工**
 
    | receiver | 声明 `ACL_CONNECTED` | 收到后做什么 |
    |---|---|---|
    | `SdlReceiver`（继承库的 `SdlBroadcastReceiver`） | ✅ | **由库代码拉起 Router**（`wakeUpRouterService()` → `startForegroundService(RouterService)`）；车机连通后再回调 `onSdlEnabled` → 拉起 `SdlService`（API 31+ 发 Router 递来的 PendingIntent，见本节第 6 条） |
-   | `BootReceiver`（4.x 时代自写） | ✅ | **一个 start 都不调**：只记日志（唤醒来源 + 冷/热启动）+ 维护 MAC 白名单 |
-
-   **Router 自己不听广播** —— 它是 Service 不是 receiver。整个库里唯一匹配
-   `ACL_CONNECTED` 的是 `SdlBroadcastReceiver`。
-
-   所以 `BootReceiver` 那条监听对「拉起」是**冗余**的，删掉不影响连接；
-   留着是因为它记录了「谁把进程叫醒」（`SdlReceiver` 要等车机连通 Router 后才打日志），
-   而且零成本。日志措辞 2026-11-22 起从「【启动来源】」改为按冷热区分：
-
-   ```
-   [Boot] 【进程被拉起】蓝牙 ACL_CONNECTED ← SYNC / <MAC>      ← Application.onCreate 后 1.5s 内
-   [Boot] 【进程已运行】收到 蓝牙 ACL_CONNECTED ← SYNC / <MAC>  ← 进程早就活着
-   [Boot] 【事件】蓝牙已开启                                    ← STATE_CHANGED
-   ```
-
-   > 曾经写过一版"20 秒没连上就 resetProxy 重试两次"的看门狗，已废弃 ——
-   > 那是绕开官方机制硬拉，治标不治本。
+   | `BootReceiver` | ✅ | 记录唤醒来源，维护蓝牙设备白名单，按设置执行 Router 预热及停车位置记录。 |
 
 6. **`onSdlEnabled` 逐句照抄官方示例（2026-11-29）**
 
@@ -1701,34 +1212,16 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
    删掉之后台架（SYNC 模块 + adb 同时连）实测一次到 FULL、零秒失败，说明它是多余的
    —— `onSdlEnabled` 触发时 Router 必然已在前台，那条广播就是它自己发的。
 
-### 8.20 车机上的应用名
+### 8.20 应用名
 
-**实测**（2026-11-20 照片）：
-
-| 位置 | 实际用的字段 |
-|---|---|
-| 顶部标题栏 | `appName` |
-| 底部「离开 X」按钮 | `shortAppName` |
-
-`setShortAppName("SyncPlay")` **只影响对话框/按钮这类窄处**，改它不会让标题栏变。
-标题栏显示 `西改改的Sync` 时会被截断成 `西改改的...`（约 5 汉字宽）。
-
-**定案**：车机上全部叫 `SyncPlay`，即 `APP_NAME = SHORT_APP_NAME = "SyncPlay"`。
-手机桌面图标名由 `AndroidManifest.xml` 的 `android:label` 控制，仍是「西改改的Sync」，不受影响。
+手机显示名、车机注册名和短名均为 SyncPlay。注册名参与策略匹配，不随界面调整改名。
 
 ### 8.21 应用分身抢启动（本机特有，非代码问题）
 
 **症状**：点图标弹「选择要使用的应用程序」，两个一模一样的图标；
 或者主界面看着正常但 `SdlService` 根本没起来。
 
-**根因**：这台 Motorola 会自动把 adb 安装的应用复制到「应用分身」用户（user 900）。
-于是系统里有两份同名同包，`am start` 可能落到 `ResolverActivity`。
-
-**修法**：`install` **之后**再 `pm uninstall --user 900 <pkg>`。
-顺序反了没用 —— 安装的瞬间系统又复制一份。
-每次重装都要再清一次，直到 `pm list packages --user 900` 查不到。
-
-详见 `DEVICE-CONNECTION.md`。
+部分手机会在安装时自动生成分身，导致 `am start` 落到 `ResolverActivity`。安装后核实用户空间和副本用途，只在确认可以删除该空间的数据后清理。见[装机指南](device-connection.md)。
 
 ---
 
@@ -1830,78 +1323,17 @@ Unicode 把所有文字统一到一个码位空间，但**车机字库是按某�
 ⑥ 多路复用给 SdlService → SdlManager → RAI
 ```
 
-所以 Router **不需要常驻**，只需要"在车机要连的那一刻活着"。
-Router 没跑 ≈ 车机蓝牙没连上，通知里就该如实说「蓝牙未连接」（不是"等待车机"）。
+Router 进程存活不能证明 AppLink 已连接。界面是否可交互由本次会话的 HMI 状态决定。
 
-**结论**：
-- **不主动拉起 Router**，只被动监听它上下线（靠 `SdlRouterService` 自己发应用内广播）
-- **不做应用层定时重试**（4.12.2 时代写过「每 5 秒 ×12 次」，会让车机侧反复收到
-  同一个 appName 的注册请求、卡在「恢复连接」）
-- SDL 5.8 没有 `isRouterServiceRunning()` 这类 API，只能自己上报
+「预热 Router」默认关闭。开启后可在蓝牙连接时提前准备 Router，不直接发起应用注册。服务启动后快速失败的有限重试详见[系统设计](design.md)。
 
-### 8.27 高德被关闭后重开，导航数据不再推送
+### 8.27 高德连接恢复
 
-**现象**：导航中途把高德杀掉或划掉，之后重新打开高德并开始导航，
-SyncPlay 再也收不到导航数据，必须重启 App。
+`AmapLinkClient` 每轮最多尝试 8 次，失败后逐步延长间隔，单次间隔最多 15 秒。连续失败合并记录。排查时先确认高德已运行，再从手机端手动重连，避免反复切换前后台。
 
-**根因链**（三条叠加）：
+### 8.28 导航数据过期判断
 
-1. `onServiceDisconnected` → `retry()` → `retire()`（unbind）+ 延迟 rebind。
-2. `retry()` 在 `!shouldDecode()`（既没连车机、也没开预览）时**直接 return** ——
-   既不排下一次 bind，也不留任何标记，等于**静默死掉**。
-3. 重试预算 `attempts` 只在 `start()` / `wakeUp()` 里重置。
-   高德"重新打开"时**不一定会发通知**，`NotificationCatcher` 那条唤醒链路不可靠 ——
-   于是预算耗尽后没有任何路径再重置它。
-
-**为什么通知靠不住**：高德不是每次启动都发通知（只开地图、不进导航时很可能没有）。
-用户实测遇到过"重开了但没推送"。
-
-**参考实现的做法**（本项目的 AIDL 接口来自 [fw867/hypercar]
-(https://github.com/fw867/hypercar)，看 `AmapLinkProbe.kt` + `LinkBindingState.kt`）：
-
-```kotlin
-fun begin(): Long? {
-    if (closed || attempts >= 8) return null    // 8 次上限
-    ...
-}
-val retryDelayMillis: Long get() = (2000L * attempts.coerceAtLeast(1)).coerceAtMost(15_000)
-fun mapStarted() { if (!closed) attempts = 0 }   // ★ 用户拉起地图 → 重置预算
-fun registered(token: Long) { ...; attempts = 0 }
-```
-
-它**不解绑保活**，也是 `retire()`（unbind）后递增退避重绑；
-关键是 `start(context, mapStarted = true)` —— **应用自己拉起地图时显式重置预算**。
-
-**本项目对照改法**：
-
-| 项 | 之前 | 现在 |
-|---|---|---|
-| 重试上限 | 10 次 | **8 次**（对齐 hypercar） |
-| 退避 | 固定 2s / 10s | **2s → 4s → … 封顶 15s**（合计约 72 秒） |
-| 预算重置入口 | `wakeUp()`（靠通知） | 再加 **`wakeUpFromMapLaunch()`**（用户点高德按钮）+ **`onResume` 补一次** |
-| 省电暂停 | 直接 return，静默死掉 | 标记 `pausedForPower`，**条件恢复时自动 `wakeUp()`** |
-| 高德按钮 | 已连接也排重连 | **已连接只跳转；未连接才重置预算并重绑** |
-
-> ⚠ 这里**没有引入任何轮询**。全部是事件驱动：
-> 用户点按钮、`onResume` 一次、车机连上、预览打开。
-> 这也是选择这条路而不是"定时探测高德进程"的原因（功耗）。
-
-### 8.28 导航降级：高德不是"每秒心跳"，不能只看时间
-
-**现象**：导航明明还开着，但只要**车停着不动**（红灯、堵车），屏幕就会闪回空闲/纯歌曲，
-用户以为导航自己退出了。
-
-**根因**：项目里一直把高德的数据推送当成"每秒一次的心跳"，于是写成
-「8 秒没数据 → 判定导航已停止 → 降级」。这是个**前提错误**：
-
-> 高德的 1 秒一次是**最大刷新率，不是恒定心跳**。
-> 车停着不动、或长时间匀速直行时，剩余距离和转向都没变化，
-> 高德**根本不发数据**。
-
-而"8 秒即降级"这套本来是拿来兜「高德闪退 / 退出导航但没发结束信号」的 ——
-两个完全不同的情况用了同一个判据，必然误伤。
-
-**改法：探活 + 两段阈值**（2026-11-28，用户提出并确认阈值）
+高德按导航状态变化推送。停车或匀速直行期间可能长时间没有新数据。收到明确的到达或结束信号时立即退出导航，其余情况按下图判断。
 
 ```text
 数据停 10 秒（Navigation.STALE_MS）？
@@ -1934,97 +1366,14 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 
 ## 九、界面规范
 
-### 9.1 主界面布局
+### 9.1 页面与入口
 
-```
-状态
-  连接：已连接(FULL) / 已建立，等待车机选中
-  媒体：年度之歌 / 谢安琪  [播放]
-  导航：已连接（导航中）/ 尝试重连中 (6/50) / 高德地图未启动
+首页点车图或「查看车辆详情」打开车辆详情。右上角「信息」进入预览、仪表编辑、性能面板和通讯日志，右上角再进入设置。首页遥测卡独立进入实时参数与记录。手机路径见[使用指南](SyncPlay-NXT.md)。
 
-音乐
-  [播放网易云]  [暂停/继续]
+### 9.2 预览和样式
 
-导航
-  [高德地图]  [回家]  [去公司]
+`MfdPreviewView` 按 16∶9 自绘。信息页显示实时状态，按内容显示第二屏。编辑器使用示例值，可点按组件编辑。信息页的仪表入口、固定首页和可编辑组共用 `home_tile`。固定首页右侧标「固定」，无点击动作。应用主题支持浅色、深色和跟随系统。
 
-计时器
-  [正计时]  [倒计时]
-  [暂停计时]  [清零]
-
-其他
-  [软键测试]  [导航模式]  [键位设置]
-  [权限检查]  [重置连接]  [通信日志]
-```
-
-### 9.2 信息页（LogActivity）布局
-
-```
-┌─────────────────────────────────┐
-│ 信息                            │
-├─────────────────────────────────┤
-│ [复制] [分享] [JSON:关] [清空]  │
-│ [暂停刷新] [清空歌词缓存]       │
-├─────────────────────────────────┤
-│                                 │
-│  通信日志（可滚动）              │
-│  带毫秒时间戳 + 原始 JSON       │
-│                                 │
-├─────────────────────────────────┤
-│ 模式：导航 + 歌曲                │
-│ ┌──────────────────┐            │
-│ │ SyncPlay (未连接) 21:39        │   ← 第 1 屏
-│ │  ▲  右转 145 m                  │
-│ │ SYNC 动力二街                   │
-│ │  ▼  →23.0 km        22:13      │
-│ │  ▶  —  —  更多…                │
-│ └──────────────────┘            │
-│ ┌──────────────────┐            │
-│ │ SyncPlay (未连接) 21:39        │   ← 第 2 屏
-│ │  ▲  歌词上句                    │
-│ │ SYNC 歌词下句                   │
-│ │  ▼  →23.0 km        22:13      │
-│ │  ▶  —  —  更多…                │
-│ └──────────────────┘            │
-└─────────────────────────────────┘
-```
-
-**预览特点：**
-- 两块独立画布（不切换，同时可见）
-- 蓝色 SYNC 主题（`#1B3A5C`）
-- 宽 240dp 居中，模拟 4 寸屏比例
-- 左侧 `▲ SYNC ▼` 滚动条列（60dp 宽）
-- 文字按**半角宽度 14**（= 7 汉字）截断，超出加 `...`
-- **底栏 4 格按真实软键规则绘制**：第 1 格是我们发的播放/暂停，
-  第 2、3 格空着显示 `—`，第 4 格固定「更多…」（车机自带）
-- 歌词、指示符、软键都与实车共用同一套计算函数，不重复实现
-
-> **重要**：所有预览数据都必须能<b>实时计算</b>，不能依赖 `doShow()` 的副作用。
-> 历史 bug：`softKey1` 和 `trackKind` 都只在 `doShow()` 里赋值，
-> 没连车机时预览就全空了。见 §8.14。
-
-### 9.3 字体
-
-| 用途 | 字体 | 说明 |
-|---|---|---|
-| 标题栏 | `sans-serif-medium` | 青色 `#4DD0E1` |
-| 正文 | `sans-serif` | 白色，15sp |
-| 计时器 | `monospace` | 青色，等宽保证不跳动 |
-| 软键 | `sans-serif` | 白色/灰色，9sp |
-
-**关于 Tahoma**：Sync 在 Windows 上用的字体，Android 系统没有。`sans-serif`（思源黑体/Noto Sans CJK）是最近的等价物。
-
-### 9.4 配色
-
-| 元素 | 颜色 |
-|---|---|
-| 画布背景 | `#1B3A5C`（深蓝） |
-| 标题栏文字 | `#4DD0E1`（青色） |
-| 正文 | `#FFFFFF` |
-| 计时器 | `#4DD0E1` |
-| 分隔线 | `#3D6A96` |
-| 滚动条箭头 | `#7FB3D5` |
-| 禁用软键 | `#90A4AE` |
 
 ### 9.5 屏宽实测（实车照片测量，2026-11）
 
@@ -2039,7 +1388,7 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 | 正文行放 8 字时 | 截断成 6 字 + `…`（`这是轨…` = 3 字 + 省略号，说明余量不足 2 字时更早截） |
 | 居中区可用宽度 | 约等于 7 个全角汉字 |
 | 左右两侧 | 左侧有 SYNC 图标条（约 1 个汉字宽），右侧有滚动条（约半个汉字宽） |
-| 标题栏 | `西改改的…` → 放得下 4 字 + 省略号，容量比正文小 |
+| 标题栏 | 可见宽度比正文小，使用短名 SyncPlay |
 | 底栏软键 | `更多…` 占一格，说明**软键槽位是固定几格均分**，不是按内容自适应 |
 
 **对代码的直接影响：**
@@ -2096,7 +1445,7 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 | SetMediaClockTimer | BACKGROUND, LIMITED, FULL |
 | **ScrollableMessage / Slider** | **仅 FULL** |
 | Speak / Alert / PerformInteraction | LIMITED, FULL |
-| **GetVehicleData / ReadDID / GetDTCs** | **不在白名单（封锁）** |
+| 车辆读取与诊断 | 此表仅为一次授权样本。当前会话以权限通知为准，逐参数校验。 |
 
 ### 9.3 验证过的功能
 
@@ -2104,8 +1453,7 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 |---|---|
 | 车机发现 App | ✅ |
 | 双屏四行显示 | ✅ |
-| 三个父菜单 + 12 子项 | ✅ |
-| 15 个按键订阅（TUNEUP/TUNEDOWN 不支持） | ✅ |
+| 菜单、语音和按键 | 可用项按会话授权、仪表配置及注册结果确定 |
 | 计时器正/倒计时 | ✅ |
 | 高德导航数据（转向/距离/路名/ETA） | ✅ |
 | 歌词显示 | ✅ |
@@ -2113,8 +1461,8 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 | **`Show.softButtons` 软键 + 回调** | ✅ 实车验证（`CUSTOM_BUTTON` id=9001） |
 | **`OnLockScreenStatus` 通知** | ✅ 收到（`showLockScreen: OFF/OPTIONAL/REQUIRED`） |
 | **`OnDriverDistraction` 通知** | ✅ 收到（`DD_ON` / `DD_OFF`） |
-| 车辆数据 | ❌ 策略封锁 |
-| 诊断接口 | ❌ 策略封锁 |
+| 车辆数据与 ReadDID | 按车型、权限和运行条件验证，详见[车辆数据接口](车辆数据接口.md) |
+| GetDTCs | 健康报告处于设计阶段 |
 
 ---
 
@@ -2122,7 +1470,7 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 
 ### 10.1 官方文档
 
-- [AppLink Android Developers Guide 1.6.0](file:///D:/DSH/syncdev/Ford-AppLink-master/) —— 本地存档
+- Ford《AppLink Android Developers Guide 1.6.0》
 - [AmapLinkClient API](https://lbs.amap.com/api/aiot-sdk/guide/strong-ties/amaplinkclient-api)
 - [iOS AMap IPC Link Kit](https://lbs.amap.com/api/aiot-sdk/guide/strong-ties/amap-ipc-link-kit)
 - [IPC Link ErrorCode](https://lbs.amap.com/api/aiot-sdk/guide/strong-ties/ipcLlink-errorcode)
@@ -2150,64 +1498,24 @@ binder 一直是活的 —— 没有超时兜底，屏幕会永远停在最后�
 
 ## 十二、构建与部署
 
-### 11.1 构建
+### 构建与安装
 
-```powershell
-$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
-cd <工程目录>
-.\gradlew.bat :app:assembleDebug
-```
-
-APK 输出：`app\build\outputs\apk\debug\app-debug.apk`
-
-### 11.2 安装
-
-```powershell
-$adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
-
-& $adb install -r app-debug.apk
-& $adb shell pm uninstall --user 900 com.xigaigai.syncglance   # ★ 清分身
-& $adb shell pm grant com.xigaigai.syncglance android.permission.BLUETOOTH_CONNECT
-& $adb shell pm grant com.xigaigai.syncglance android.permission.BLUETOOTH_SCAN
-& $adb shell am start -n com.xigaigai.syncglance/.activity.MainActivity
-```
-
-### 11.3 首次使用
-
-1. 打开 App，点「权限检查」授予蓝牙权限
-2. 去系统设置打开 **通知使用权**（SyncPlay）
-3. 车机蓝牙连上 SYNC，App 会自动启动
-4. 手机打开高德 + 开始导航 → 车机自动显示导航
-
----
+见[开发速查](开发速查.md#构建与版本核对)、[设备连接](device-connection.md)和[发布签名](签名.md)。仅当目标设备确实产生额外应用副本时，才需要处理对应用户空间。卸载会移除该空间的应用数据。
 
 ## 十三、已知限制
 
-| 限制 | 原因 | 能否绕过 |
-|---|---|---|
-| 无法读取车辆数据 | 策略表封锁 | ❌ Ford 授权入口已关（2022） |
-| `mediaTrack` 两屏共用 | SYNC 协议限制 | ❌ |
-| 软键能画几个未验证 | `softButtonCapabilities` 只声明 1 项 | 软键测试按钮可探测 |
-| 高德必须先运行 | AmapLink 依赖高德进程 | ❌ |
-| 日语假名显示为方块 | 车机无日文字库 | ✅ 已转罗马音 |
-| 标题栏可能截断 | 车机标题栏宽度有限 | ✅ 用短名 SyncPlay |
-| 歌词冷门歌可能没有 | 网易云 + lrclib 双重覆盖仍有限 | 部分 |
-| 歌名带括号导致匹配失败 | 网易云曲名常带「(中文名)」 | ✅ 查询时剥 A 类括号 |
-| Live/翻唱版歌词串台 | 剥括号会抹掉版本信息 | ✅ key 用原始歌名 + B 类标签保护 |
-| 歌词比声音慢半拍 | 车机刷新 1 秒 | ✅ 提前 0.5 秒 |
-| 罗马音太长被截断 | 逐字加空格时宽度翻倍（现已改词级转换） | ✅ 多数句子能一行放下；极长句走翻页 |
-| `⧗` / `⏸` 字形未验证 | 车机点阵字体可能缺这两字 | ⚠️ 上车确认，缺则换 ASCII |
-| 网易云接口随时可能收紧 | 非公开接口，无契约 | ⚠️ lrclib 作为完整后备 |
-| 锁屏界面未实现 | 未开发 | ❌ Ford 验证项会失败 |
+- 车机可见宽度和字符集有限。上下滚动可能自动返回主面，应用没有滚动通知。
+- 车辆读取受权限、RPM 预检、车型配置与诊断时延影响。支持 AppLink 不保证能读所有字段。驾驶锁屏使用 SDK 默认页，开关默认关闭。
+- 歌词依赖来源、曲目版本和服务可用性。无匹配时保留曲目信息。长时间暂停会退出歌曲状态。
+- 蓝牙重连不保证 AppLink 自动恢复。检查车机查找、Router 和 HMI 日志。
 
----
 
 ## 十四、上车测试清单
 
 ### 14.1 基础连接
 
 - [ ] 蓝牙连上 SYNC，App 自动启动
-- [ ] 车机应用列表里显示 **西改改的Sync**
+- [ ] 车机应用列表显示 SyncPlay
 - [ ] 标题栏显示 **SyncPlay**（不截断）
 - [ ] 车机选中 App 后，手机端状态变成 `已连接(FULL)`
 - [ ] **通知栏状态是否跟着变**：`Waiting for connection (…)` → `Connecting through SDL (…)`
@@ -2225,25 +1533,21 @@ $adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 
 ### 14.3 导航
 
-- [ ] 车机没开高德时，100 秒后状态显示 `高德地图未启动`
-- [ ] 点「高德地图」→ 拉起高德 → 自动连上 → 状态变 `已连接`
-- [ ] 高德已连接时再点「高德地图」→ **不再重复连一次**
+- [ ] 高德导航开始后检查指令。必要时在「设置」使用「重新连接高德」。
 - [ ] 点「回家」→ 高德开始导航 → 车机显示导航
 - [ ] 车机第 1 屏显示 `右转 145 m` / `动力二街`
 - [ ] 车机第 2 屏显示 `预计22:13到达` / `23.0 km`
-- [ ] **mediaTrack 显示 `→ 23.0 km`（带方向箭头）**
+- [ ] mediaTrack 显示剩余距离
 - [ ] **第 3 行右侧显示**ETA 时刻 `22:13` **并停住不走秒**
 - [ ] **ETA 用 mm:ss 位承载**：到达 `16:21` 发的是 `StartTime(0,16,21)`，不是 `(16,21,0)`
-- [ ] 导航中 ETA 变化 → 车机上的时刻**跟着更新**（导航数据推送即触发，不必等换歌）
+- [ ] 正常结束导航时回到空闲或音乐状态
 - [ ] 结束导航 → **10 秒内**车机自动回到空闲模式
 
 ### 14.4 音乐
 
-- [ ] 点「播放网易云」→ **不应该跳到网易云界面**
-- [ ] 放歌 → 车机显示歌名 + 歌手
-- [ ] 第 2 屏显示歌词，长句能折成两行
+- [ ] 播放有歌词的网易云歌曲，第一屏歌词自动折行，第二屏显示歌名与歌手。
 - [ ] **纯英文/德语歌词也能折行**（不能只有一行）
-- [ ] mediaTrack 显示 `▶ 歌名`，暂停时变 `⏸`
+- [ ] mediaTrack 显示歌名，第一软键随播放状态切换文字
 - [ ] 第 3 行右侧显示播放进度在**走动**
 - [ ] **不打开信息页（预览页）时，歌词也会自动滚动**（§8 心跳修复）
 - [ ] 无歌词的歌 → 第 2 屏显示「无歌词信息」
@@ -2251,7 +1555,7 @@ $adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 - [ ] 独立助词处理正确：`私 は 学生 です` → `私 wa 学生 desu`
 - [ ] 送假名不空格：`新しい` → `新shii`
 - [ ] 片假名歌名整段大写：`カラオケ` → `KARAOKE`
-- [ ] 第 2 屏长句已按新宽度折行，**没有出现 `...` 截断**
+- [ ] 第一屏歌词按可见宽度折行翻页
 - [ ] **折行不切断单词**：长词（如片假名外来语）不会被劈成两半
 - [ ] **翻页时每屏停留时间与字数成正比**：宽屏停得久、窄屏停得短
 - [ ] 极窄的一屏（剩两三个字）是否来得及显示（≤1 秒会一闪而过，属已知取舍）
@@ -2263,7 +1567,7 @@ $adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 - [ ] 状态显示 `导航 + 歌曲`
 - [ ] 第 1 屏：导航指令 + 路名
 - [ ] 第 2 屏：歌词两行
-- [ ] **mediaTrack 显示 `→ 23.0 km`（不是歌名，且是箭头不是播放符）**
+- [ ] mediaTrack 显示剩余距离
 - [ ] 第 3 行右侧：ETA 时刻
 
 ### 14.6 计时器
@@ -2276,53 +1580,39 @@ $adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 - [ ] 倒计时滚轮选 `5:00:00` 车机是否正常走表（小时位实车渲染确认）
 - [ ] **暂停时那一格仍然显示计时值**（不能被清空）
 - [ ] **倒计时到 `00:00` 后停在屏上**，点底栏「计时」键才清掉
-- [ ] **暂停时 mediaTrack 前的指示符变成 `⧗`**
+- [ ] 暂停时读数保持不动，计时键保持高亮
 - [ ] 继续 / 清零都正常
 - [ ] **计时器激活时，ETA 和播放进度都让位**
-- [ ] **空闲模式下启动计时器，mediaTrack 位置显示 `⧗`**
+- [ ] 空闲状态启动计时，右侧显示计时读数
 - [ ] 失焦再回来，计时器还在走
 
 ### 14.7 菜单与按键
 
-- [ ] More 里能看到三个父菜单（音乐/导航/计时）
-- [ ] 点父菜单能展开子项（**不再是空菜单**）
-- [ ] 点子项能触发对应动作
-- [ ] 左右键能切歌
-- [ ] 按 OK / PLAY_PAUSE 只触发**一次**（不能播放→暂停→播放）
-- [ ] 按键不会触发语音播报「播放暂停」
-- [ ] 键位设置在手机上改了能生效
+- [ ] 按第 7 节检查菜单。对照数字键切组、重复按键、单面和双面，确认按 1 返回。
+- [ ] 检查左右切歌、同一物理键的别名去重以及自定义绑定。
 
 ### 14.8 软键
 
-- [ ] 底栏第 1 格显示 `▶` 或 `⏸`（**确认字形不是方块**）
-- [ ] 点它能切歌 / 暂停
-- [ ] 点「软键测试」依次试 2、3、4、5、6 个：**记下车机实际画了几个**
-- [ ] 软键占满时，第 4 格「更多…」是否被挤掉
-- [ ] 日志里能看到 `OnButtonPress CUSTOM_BUTTON id=9001`
-- [ ] **沙漏符号 `⧗` 在车机上能正常显示**（不是方块）
+- [ ] 分别检查三格文字、按下动作、高亮与车机「更多」。单面仪表的第二软键应显示短横线。
 
 ### 14.9 日志
 
-- [ ] 信息页能看到带毫秒时间戳的日志
-- [ ] 打开 JSON 开关，能看到完整 RPC
-- [ ] 信息页打开时（预览可见），非 FULL 也能看到导航数据；关掉信息页就不再解析
-- [ ] 「清空歌词缓存」能删掉缓存并重查当前歌（弹二次确认）
-- [ ] 复制 / 分享功能正常
+- [ ] 「信息」页在未连车时可预览，进入「通讯日志」检查暂停刷新、复制和清空。
+- [ ] 在设置切换原始 JSON 记录，对比「上传日志」生成的附件范围，检查后取消邮件。
 
----
 
 ## 十五、快速排障
 
 | 现象 | 检查 |
 |---|---|
 | 车机搜不到 App | 蓝牙配对了吗？`MultiplexTransportConfig` 加了吗？ |
-| 打开就闪退 | 执行 `pm uninstall --user 900` |
+| 启动时出现应用选择器 | 核对是否存在多个用户空间的安装副本 |
 | 显示"等待车机选中"很久 | 车机上手动选一下 SyncPlay |
 | 导航一直显示"高德地图未启动" | 高德在运行吗？有没有给"关联启动"权限 |
 | 歌词一直不出来 | 日志搜 `[Lyric]`：看是「网易云选中」还是「无歌词」。前者是解析问题，后者是匹配问题 |
 | 日志出现「负缓存命中，跳过网络查询」 | 之前判定过没歌词，6 小时内不再查。清 `cache/lyrics/*.none` 可强制重试 |
 | 日志出现「网络异常导致无歌词，不写负缓存」 | 断网了，不会污染缓存，联网后切歌即可重试 |
-| 界面卡在旧内容 | 点「重置连接」 |
+| 界面卡在旧内容 | 比较手机预览、HMI 状态和 Show 响应，见[连接排查](连接可靠性排查.md) |
 | 时间不显示 | 车机是否真的在 FULL 状态（看日志 `OnHMIStatus`） |
 | 日文歌词还是逐字空格 | 搜 `kuromoji 初始化失败`：词库加载失败已降级；或旧缓存作祟，清 `cache/lyrics/*.sync.lrc` |
 | 日志出现「成品歌词就绪」 | 正常：转写+折行已落盘，下次直接读，不用再算 |

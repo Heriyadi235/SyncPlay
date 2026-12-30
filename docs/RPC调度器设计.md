@@ -24,7 +24,7 @@
 
 ## 首版实现与调参依据
 
-入口为 `SdlService.startInitialization`。首次 FULL 先调用 SetGlobalProperties，保留帮助降级处理，不等待回复。随后 `Initialization` 提交选择集、可用按键、音乐、导航、计时父菜单、普通计时命令、倒计时入口、纯语音和关于组。空按键组跳过。已满足依赖的初始化组同级轮换，关于组优先级最低，每八次调度给等待最久的可用组一次机会。
+`SdlService.startInitialization` 在首次 FULL 时先调用 `SetGlobalProperties`，不等待回复。`Initialization` 组织倒计时选择集、按键订阅和菜单资源。按键组为空时跳过，否则使用 `BUTTONS` 优先级，先订阅智能首页与已配置仪表的数字键。普通初始化任务使用 `INITIALIZATION`，「关于」使用 `BACKGROUND`。只有依赖满足的组能参与轮换，每八次调度给等待最久的可用组一次机会。
 
 - `RpcDispatcher<T>` 只依赖 Java。每个调度器同时等待一条请求，后台线程安排发送和超时，主线程领取票据并交给 SDK。3 秒从投递到主线程开始计时，包含主线程繁忙时间。这个值是首版试验参数。
 - 失焦时未领取的票据作废，恢复 FULL 再投递。已领取的请求继续等响应或超时。会话关闭后取消剩余组，旧票据不能推进新会话。

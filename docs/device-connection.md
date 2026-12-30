@@ -40,18 +40,19 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 ---
 
-## 三、⚠️ 安装流程（必须按这个顺序）
+## 三、安装与启动
+
+先核对已装版本和签名。以下命令适用于首次安装或用同签名的调试包更新。已装发布版时请使用同签名发布包，卸载会清除该用户的应用数据。
 
 ```powershell
-$adb = "C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $pkg = "com.xigaigai.syncglance"          # SyncPlay
 $apk = "<工程目录>\app\build\outputs\apk\debug\app-debug.apk"
 
 # 1. 安装
 & $adb install -r $apk
 
-# 2. ★ 必做：清掉「应用分身」副本（一定要在 install 之后！）
-& $adb shell pm uninstall --user 900 $pkg
+# 2. 仅在设备自动创建分身时，按下节检查副本
 
 # 3. 授予蓝牙权限（免掉弹窗）
 & $adb shell pm grant $pkg android.permission.BLUETOOTH_CONNECT
@@ -59,23 +60,14 @@ $apk = "<工程目录>\app\build\outputs\apk\debug\app-debug.apk"
 
 # 4. 启动
 & $adb shell am start -n $pkg/.activity.MainActivity
+# 5. 调试包安装后重启一次，避免首次进程的 SDL 注册校验影响连接
+& $adb shell am force-stop $pkg
+& $adb shell am start -n $pkg/.activity.MainActivity
 ```
 
-### 为什么第 2 步必做
+### 检查应用分身
 
-这台 Motorola 会**自动把通过 adb 安装的应用复制到「应用分身」用户（user 900）**，
-导致启动时弹「选择要使用的应用程序」（两个同名图标），
-表现完全像"闪退 / 点了没反应"，且 `am start` 会落到 `ResolverActivity`。
-
-**⚠️ 顺序很关键：先 install，再 uninstall --user 900。**
-反过来做的话，install 时系统又会立刻复制一份，等于白清。
-每次重新安装后都必须再清一次，直到 `pm list packages --user 900` 查不到为止。
-
-**排查命令**：
-```powershell
-& $adb shell pm list packages --user 900 | Select-String '你的包名'
-& $adb shell pm uninstall --user 900 你的包名
-```
+若安装后出现两个相同图标，先用 `adb shell pm list users` 核对用户，再用 `adb shell pm list packages --user <分身用户ID>` 检查副本。部分系统每次安装都会生成分身，应在安装后检查。确认副本不需要且允许清除该空间的数据后，才可用 `adb shell pm uninstall --user <分身用户ID> com.xigaigai.syncglance` 移除。
 
 如果主用户的安装记录也损坏了（`dumpsys package` 里 `User 0: installed=false`）：
 ```powershell
@@ -151,20 +143,17 @@ Get-Content <工作目录>\artifacts\build.log | Select-String 'BUILD|error:'
 > 具体盘符与用户名因人而异，请按自己机器的实际路径替换 `<工程目录>`。
 
 **SyncGlance 的关键配置**（别改错）：
-```kotlin
-applicationId = "com.xigaigai.syncglance"
-compileSdk 37 / minSdk 24 / **targetSdk 35**     // 仅 4.12.2 需锁 32；SDL 5.8.0 起为 35
-implementation("com.smartdevicelink:sdl_android:5.8.0")   // legacy/sdl4 分支才是 4.12.2
-android.enableJetifier=true                       // gradle.properties 里
-主题用 @style/Theme.AppCompat.Light.DarkActionBar // 不能是系统主题
-```
+
+- 包名 `com.xigaigai.syncglance`，compileSdk 37，minSdk 24，targetSdk 35。
+- `com.smartdevicelink:sdl_android:5.8.0`，`android.enableJetifier=true`。
+- `Theme.SyncGlance` 和 `Theme.SyncGlance.Glass` 继承 AppCompat DayNight，分别使用系统操作栏和自绘标题栏。
 
 **SDL 官方链路（2026-11-20 加入，缺了会「车机连不上」）**：
 - `receiver/SdlRouterService` —— 继承库的 `SdlRouterService`，Manifest 里 action 必须是
   `com.smartdevicelink.router.service`。负责监听 RFCOMM + 注册 SDP 记录。
 - `receiver/SdlReceiver` —— 继承库的 `SdlBroadcastReceiver`，实现
   `defineLocalSdlRouterClass()` 和 `onSdlEnabled()`。
-- `SdlService.onStartCommand` 里调一次 `queryForConnectedService`（应用后启动时补连接）。
+- `MainActivity.onCreate()` 通过 `SdlReceiver.pokeIfBluetoothConnected` 探测已有连接。
 
 ---
 
@@ -172,9 +161,7 @@ android.enableJetifier=true                       // gradle.properties 里
 
 | 现象 | 原因 | 解决 |
 |---|---|---|
-| 启动弹"选择要使用的应用程序" | 应用分身副本 | `pm uninstall --user 900 $pkg`（必须在 install 之后做） |
-| 崩溃：`You need to use a Theme.AppCompat theme` | 主题不对 | 用 `@style/Theme.AppCompat.Light` |
-| 崩溃：`RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED` | targetSdk ≥ 33（仅 4.12.2） | 降到 32，或升级到 sdl_android ≥ 5.7.0 |
-| 崩溃：`You need to use a Theme...`（另一处） | 同上 | 同上 |
-| 应用打开后闪退 | 服务启动异常 | 看 logcat 的 `FATAL EXCEPTION` |
-| 主界面正常但 SdlService 不出现 | 多半还是分身副本抢了启动 | 查 `dumpsys activity services <pkg>`，再清一次分身 |
+| 启动弹出应用选择框 | 可能存在应用分身 | 先按第三节检查副本 |
+| `You need to use a Theme.AppCompat theme` | Activity 主题不兼容 | 核对 Manifest 与 AppCompat 主题继承关系 |
+| 应用打开后闪退 | 进程崩溃 | 查 logcat 中的 `FATAL EXCEPTION` |
+| 主界面正常但 `SdlService` 不出现 | AppLink 链路尚未建立或启动异常 | 核对车机是否已打开 SyncPlay，再查 Router、`onSdlEnabled` 和服务启动日志 |
