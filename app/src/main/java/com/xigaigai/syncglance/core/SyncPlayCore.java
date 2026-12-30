@@ -153,6 +153,12 @@ public final class SyncPlayCore {
                     if (s != null) s.sendWithAck(msg, onDone);
                     else onDone.run();
                 }
+
+                @Override
+                public boolean canSend(String rpc) {
+                    StateRenderer.Sender s = sender;
+                    return s != null && s.canSend(rpc);
+                }
             });
 
             /*
@@ -188,13 +194,14 @@ public final class SyncPlayCore {
      * 两者性质不同（用户明确要求不受开关控制）。
      *
      * <h3>车机没连怎么办</h3>
-     * 什么都不做。Alert 只能用 LIMITED / FULL 发，BACKGROUND / NONE 下会被拒 ——
-     * 与其白发一条换一条警告日志，不如直接跳过。
+     * 按车机实际下发的权限快照判断：当前 HMI 等级下
+     * {@code check("Alert", hmi)} 为 ALLOWED 时就发（非 FULL 也可能有 BACKGROUND/LIMITED 权限），
+     * 未连接或未授权时不发。
      */
     private void onTimerExpired() {
         StateRenderer.Sender s = sender;
-        if (s == null || !lifecycle.canSendRpc()) {
-            Log2.i(TAG, "倒计时到期，但车机未连接，不弹提示");
+        if (s == null || !s.canSend("Alert")) {
+            Log2.i(TAG, "倒计时到期，当前不可发 Alert（未连接或权限不足）");
             return;
         }
         com.smartdevicelink.proxy.rpc.Alert a = new com.smartdevicelink.proxy.rpc.Alert();

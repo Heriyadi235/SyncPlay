@@ -91,6 +91,9 @@ public class StateRenderer {
         void send(RPCMessage msg);
         void sendShow(Show show, java.util.function.Consumer<Boolean> done);
 
+        /** 当前车机等级与权限快照下，rpc 现在能否发送（按车机实际授权，不只看 FULL） */
+        boolean canSend(String rpc);
+
         /**
          * 发一条，并在「车机响应回来（成功/失败都算）」之后回调 {@code onDone}。
          *

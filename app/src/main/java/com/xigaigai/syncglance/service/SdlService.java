@@ -689,6 +689,13 @@ public class SdlService extends Service {
                                                 Runnable onDone) {
                             sendRpcWithAck((RPCRequest) msg, onDone);
                         }
+
+                        @Override
+                        public boolean canSend(String rpc) {
+                            RegistrationSession session = registration;
+                            return session != null && sdlManager != null && session.live()
+                                    && canSendNow(session, rpc);
+                        }
                     });
             sdlManager.start();
             Log2.i(TAG, "SdlManager 启动（" + APP_NAME + " / " + APP_ID + "）");
@@ -764,6 +771,13 @@ public class SdlService extends Service {
         sendRpcInternal(req, onDone, result, false);
     }
 
+    /** 按当前 HMI 等级与权限快照判断 rpc 能否发送；权限未到时只在 FULL 沿用旧行为。 */
+    private static boolean canSendNow(RegistrationSession session, String rpc) {
+        PermissionProfile.Decision decision = session.permissions().check(rpc, session.hmi());
+        return decision == PermissionProfile.Decision.ALLOWED
+                || (decision == PermissionProfile.Decision.UNKNOWN && "FULL".equals(session.hmi()));
+    }
+
     private void sendRpcInternal(RPCRequest req, Runnable onDone,
                                  java.util.function.Consumer<RPCResponse> result, boolean test) {
         RegistrationSession session = registration;
@@ -775,15 +789,18 @@ public class SdlService extends Service {
             finish(onDone);
             return;
         }
-        if (!lifecycle.canSendRpc() || session.state() != RegistrationSession.State.FULL) {
+        boolean alert = "Alert".equals(req.getFunctionName());
+        boolean full = lifecycle.canSendRpc() && session.state() == RegistrationSession.State.FULL;
+        if (!full && !(alert && canSendNow(session, "Alert"))) {
             Log2.w(TAG, "✗ 当前 " + lifecycle.describe() + "，不能发 "
-                    + req.getFunctionName() + "（需 HMI_FULL）");
+                    + req.getFunctionName() + (alert ? "（当前等级无 Alert 权限）" : "（需 HMI_FULL）"));
             if (result != null) result.accept(null);
             finish(onDone);
             return;
         }
-        // 已有业务在权限通知未到时沿用 FULL 约束；未来数据采集须逐参数明确授权。
-        PermissionProfile.Decision decision = session.permissions().check(req.getFunctionName(), "FULL");
+        // 已有业务在权限通知未到时沿用 FULL 约束；Alert 按当前 HMI 等级的实际授权判断。
+        PermissionProfile.Decision decision = session.permissions().check(
+                req.getFunctionName(), alert ? session.hmi() : "FULL");
         if (decision != PermissionProfile.Decision.UNKNOWN && decision != PermissionProfile.Decision.ALLOWED) {
             Log2.w(TAG, "跳过 " + req.getFunctionName() + "，权限状态 " + decision);
             if (result != null) result.accept(null);
