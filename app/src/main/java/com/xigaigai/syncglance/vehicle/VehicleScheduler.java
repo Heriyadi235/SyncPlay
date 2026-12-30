@@ -366,6 +366,10 @@ final class VehicleScheduler {
             long due = c.due;
             if (c.probed && c.errors == 0 && rate > 0 && (candidate != SUBSCRIBE || refresh))
                 due = c.lastAttempt + rate * MS;
+            if (once && candidate == DID && c.errors > 0 && due > now) {
+                stream.resolve(id,stream.field(id));
+                continue;
+            }
             if (once) due = 0;
             if (due > now) continue;
             if (candidate == null || (candidate == DID && now < nextDid)) continue;
@@ -517,8 +521,8 @@ final class VehicleScheduler {
         }
         if (op.channel != c || !stream.wanted().contains(op.id) || stream.session().connection != Connection.READY) return;
         String id = op.id;
-        String detail = op.path + " · " + code + " · " + (now-op.sent)/MS + " ms";
-        if (op.path == DID && op.stats.isEmpty() && success && value != null)
+        String detail = op.path + " · " + ("IGNORED".equals(code) && op.path == DID ? "IGNORED（无数据）" : code) + " · " + (now-op.sent)/MS + " ms";
+        if (op.path == DID && op.stats.isEmpty() && success && VehicleSignals.valid(id,value))
             op.stats = timing.record(Collections.singletonList(id),(now-op.sent)/MS);
         diagnostics.put(id,c.fallback + detail + (op.stats.isEmpty() ? "" : " · " + op.stats));
         if (op.path == SUBSCRIBE && success) {
@@ -543,11 +547,9 @@ final class VehicleScheduler {
         boolean denied = "USER_DISALLOWED".equals(code) || "DISALLOWED".equals(code);
         Reason reason = denied ? Reason.PERMISSION : response == null ? Reason.TIMEOUT :
                 !success ? Reason.REJECTED : value == null ? Reason.MISSING : Reason.INVALID_VALUE;
-        if (op.path == DID && "IGNORED".equals(code)) {
-            c.due = op.sent + period(id,c) * MS;
-            stream.state(id,stream.field(id).capability,Quality.UNAVAILABLE,Reason.REJECTED,now);
-            stream.resolve(id,stream.field(id));
-            return;
+        if (op.path == DID) {
+            timing.invalidate(id);
+            if ("IGNORED".equals(code)) reason = Reason.MISSING;
         }
         if ("INVALID".equals(code) || "DUPLICATE".equals(code)) reason = Reason.INVALID_VALUE;
         if (denied) c.denied = true;

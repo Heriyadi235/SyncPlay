@@ -339,6 +339,9 @@ public class VehicleSchedulerTest {
             else assertEquals(420*MS,fields.get(id).last.elapsedNanos);
         }
         assertTrue(engine.diagnostics().get("tirePressure.fr").contains("IGNORED"));
+        assertEquals(Reason.MISSING,fields.get("tirePressure.fr").reason);
+        assertEquals(Long.MAX_VALUE,engine.timing.cost("tirePressure.fr"));
+        assertEquals(100,engine.timing.cost("tirePressure.fl"));
         assertNull(engine.next(1000*MS));
     }
 
@@ -416,5 +419,21 @@ public class VehicleSchedulerTest {
         assertNull(engine.next(501*MS));
         stream.readOnce(Collections.singleton(id),5000,Runnable::run,result -> {});
         assertEquals(id,engine.next(502*MS).id);
+    }
+    @Test public void ignoredOnFailedEnvelopeBacksOffWithoutRapidOnceRetries() {
+        String id = "tirePressure.fl";
+        view.update(Demand.every(Collections.singleton(id),500,Mode.LATEST));
+        ReadDIDResponse reply = new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"").setResultCode(VehicleDataResultCode.IGNORED)));
+        reply.setSuccess(false);
+        reply.setResultCode(Result.INVALID_DATA);
+        for (long time : new long[]{1,2200,6400}) {
+            engine.finish(engine.next(time*MS),reply,(time+100)*MS);
+            assertEquals(Reason.MISSING,stream.field(id).reason);
+        }
+        stream.readOnce(Collections.singleton(id),5000,Runnable::run,result -> {});
+        assertNull(engine.next(8000*MS));
+        assertFalse(stream.immediate(id));
+        assertNotNull(engine.next(66500*MS));
     }
 }

@@ -259,7 +259,10 @@ final class CapabilityScan {
                 if ("DISALLOWED".equals(code) || "USER_DISALLOWED".equals(code)) cancelled = true;
                 return;
             }
-            if (!ok) { record(code); return; }
+            if (!ok && (!(request instanceof ReadDID) || !"INVALID_DATA".equals(code))) {
+                record(code);
+                return;
+            }
             if (request instanceof ReadDID) {
                 DidProfile def = profile.routes.get(key).did;
                 List<DIDResult> list = ((ReadDIDResponse)reply).getDidResult();
@@ -268,6 +271,10 @@ final class CapabilityScan {
                     if (result == null || !Objects.equals(result.getDidLocation(),def.did)) continue;
                     row.addProperty("rawHex",result.getData());
                     row.addProperty("itemCode",String.valueOf(result.getResultCode()));
+                    if ("IGNORED".equals(String.valueOf(result.getResultCode()))) {
+                        record("IGNORED（无数据）");
+                        return;
+                    }
                     Double decoded = def.decode(result);
                     if (decoded != null) row.addProperty("value",decoded);
                     record(VehicleSignals.valid(key,decoded) ? "VALID" : "INVALID_OR_UNAVAILABLE");
