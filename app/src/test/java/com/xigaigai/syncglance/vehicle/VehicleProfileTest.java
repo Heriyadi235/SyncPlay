@@ -95,6 +95,8 @@ public class VehicleProfileTest {
             assertFalse(VehicleSignals.valid("baro0353",0d));
             VehicleProfile applied = base.apply(p,new HashSet<>(Arrays.asList(
                     "clusterDistance","batteryAge","accPedalPosition","pedal032b")));
+            assertEquals(1,base.maxDidBatch);
+            assertEquals(5,applied.maxDidBatch);
             assertFalse(applied.routes.containsKey("clusterDistance"));
             assertFalse(applied.routes.containsKey("batteryAge"));
             assertEquals(0x032B,applied.routes.get("pedal032b").did.did);

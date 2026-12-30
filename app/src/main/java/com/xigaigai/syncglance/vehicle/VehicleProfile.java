@@ -45,13 +45,14 @@ final class VehicleProfile {
     final int maxDidBatch;
     final boolean requireRunning;
 
-    private VehicleProfile(VehicleProfile base, Map<String,Route> effective) {
+    private VehicleProfile(VehicleProfile base, VehicleProfile candidates, Map<String,Route> effective) {
         name = base.name;
         make = base.make;
         model = base.model;
         year = base.year;
-        didInterval = base.didInterval;
-        maxDidBatch = base.maxDidBatch;
+        VehicleProfile policy = base.make.isEmpty() ? candidates : base;
+        didInterval = policy.didInterval;
+        maxDidBatch = policy.maxDidBatch;
         requireRunning = true;
         routes = Collections.unmodifiableMap(effective);
     }
@@ -67,7 +68,7 @@ final class VehicleProfile {
                 if (!id.equals("rpm")) result.put(id,new Route(existing,route.did));
             } else result.put(id,route);
         }
-        return new VehicleProfile(this,result);
+        return new VehicleProfile(this,candidates,result);
     }
     VehicleProfile(Reader reader, VehicleProfile base) {
         JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();

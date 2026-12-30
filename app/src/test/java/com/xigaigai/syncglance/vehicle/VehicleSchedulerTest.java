@@ -454,4 +454,28 @@ public class VehicleSchedulerTest {
         assertFalse(stream.immediate(id));
         assertNotNull(engine.next(66500*MS));
     }
+    @Test public void realSamplesQualifyDueTiresAndSlowBatchForcesSingles() {
+        List<String> tires = Arrays.asList("tirePressure.fl","tirePressure.fr");
+        view.update(Demand.every(tires,1000,Mode.LATEST));
+        for (int i=0;i<2;i++) {
+            VehicleScheduler.Op single = engine.next((1+500*i)*MS);
+            assertNull(single.group);
+            engine.finish(single,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                    VehicleProfileTest.did(0x2813+i,"0287")))),(101+500*i)*MS);
+        }
+        VehicleScheduler.Op pair = engine.next(1501*MS);
+        assertEquals(2,pair.group.size());
+        engine.finish(pair,ok(new ReadDIDResponse().setDidResult(Arrays.asList(
+                VehicleProfileTest.did(0x2813,"0287"),VehicleProfileTest.did(0x2814,"0287")))),2401*MS);
+        assertEquals(Quality.VALID,stream.field(tires.get(1)).quality);
+        assertNull(engine.next(2501*MS).group);
+    }
+
+    @Test public void differentEcusAndCostlyPairsStaySeparate() {
+        List<String> ids = Arrays.asList("tirePressure.fl","tirePressure.fr","coolantTemperature");
+        view.update(Demand.every(ids,500,Mode.LATEST));
+        measured(ids);
+        engine.timing.record(Collections.singletonList(ids.get(1)),350);
+        assertNull(engine.next(MS).group);
+    }
 }
