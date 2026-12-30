@@ -33,7 +33,7 @@ import com.xigaigai.syncglance.nav.AmapLinkClient;
 import com.xigaigai.syncglance.util.BackgroundStore;
 import com.xigaigai.syncglance.util.Log2;
 
-/** 车辆首页和车机与仪表共用可见时刷新机制。 */
+/** 车辆首页和信息页共用可见时刷新机制。 */
 public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "UI";
@@ -465,7 +465,7 @@ public class MainActivity extends AppCompatActivity {
         main.postDelayed(stateTicker, STATE_TICK_MS);
     }
 
-    // 未连车时，车机与仪表是导航解析和歌词位置轮询的消费者。
+    // 未连车时，信息页是导航解析和歌词位置轮询的消费者。
     private void updatePreviewVisibility(boolean visible) {
         AmapLinkClient.setPreviewVisible(visible);
         SyncPlayCore.get().renderer().ensureTickers();

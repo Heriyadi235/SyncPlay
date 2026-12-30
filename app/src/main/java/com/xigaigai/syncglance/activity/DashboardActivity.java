@@ -78,15 +78,32 @@ public final class DashboardActivity extends AppCompatActivity {
         t.setPadding(dp(12),dp(10),dp(12),dp(10));
         return t;
     }
-    private TextView action(String title,Runnable click) {
-        TextView t=label(title,16);
-        t.setMinHeight(dp(52));
-        t.setBackgroundResource(R.drawable.home_chip);
-        t.setOnClickListener(v->click.run());
+    private void action(String title,String suffix,Runnable click) {
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.setPadding(dp(16),dp(14),dp(16),dp(14));
+        row.setBackgroundResource(R.drawable.home_tile);
+        row.setElevation(dp(3));
+        TextView name=label(title,17);
+        name.setPadding(0,0,0,0);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        if (!suffix.isEmpty()) {
+            TextView end=label(suffix,click==null?14:20);
+            end.setPadding(dp(8),0,0,0);
+            end.setTextColor(getColor(R.color.text_secondary));
+            row.addView(end);
+        }
+        if (click!=null) {
+            android.util.TypedValue feedback=new android.util.TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground,feedback,true)
+                    && feedback.resourceId!=0) row.setForeground(getDrawable(feedback.resourceId));
+            row.setOnClickListener(v->click.run());
+        }
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-        lp.bottomMargin=dp(8);
-        content.addView(t,lp);
-        return t;
+        lp.bottomMargin=dp(12);
+        content.addView(row,lp);
     }
     private TextView accessNotice;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -150,13 +167,13 @@ public final class DashboardActivity extends AppCompatActivity {
             toast("旧布局不兼容，请先导出备份再重新设置");
         }
         page("车机仪表");
-        content.addView(label("1     智能首页  ·  固定，不可编辑\n按数字键进入对应仪表，按 1 返回首页。已分配的数字键优先打开仪表，移除后恢复原绑定。",14));
+        action("1     智能首页","固定",null);
         for (int i=2;i<=10;i++) {
             Group item=draft.find(i%10);
-            if (item!=null) action(item.key+"     "+item.name+"     ›",()->{group=item;begin(false);});
+            if (item!=null) action(item.key+"     "+item.name,"›",()->{group=item;begin(false);});
         }
-        if (draft.groups.size()<9) action("＋  新建仪表组",this::add);
-        content.addView(label("数字键立即生效。车机「更多」中的仪表列表在下次注册时更新。",14));
+        if (draft.groups.size()<9) action("＋  新建仪表组","",this::add);
+        content.addView(label("按数字键进入对应仪表，按 1 返回智能首页。首页固定，不可编辑。\n数字键立即生效，移除仪表后恢复原绑定。车机「更多」中的仪表列表在下次注册时更新。",14));
         LinearLayout tools=new LinearLayout(this);
         content.addView(tools);
         fileAction(tools,"导入布局",()->open.launch(new String[]{"application/json","text/plain","application/octet-stream"}));
