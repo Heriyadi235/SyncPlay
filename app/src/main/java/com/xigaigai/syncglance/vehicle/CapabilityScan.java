@@ -65,6 +65,7 @@ final class CapabilityScan {
     private RPCRequest pending;
     private long sent, due, waitUntil;
     private String key;
+    String parameter() { return key; }
     private JsonObject row;
     private boolean cleanup, notified;
     boolean cancelled, done;

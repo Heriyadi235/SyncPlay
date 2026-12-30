@@ -90,6 +90,14 @@ final class VehicleScheduler {
         if (enabled) power = PowerState.UNKNOWN;
     }
 
+    // 发送前 HMI 或授权代次变化，未上链的请求不产生超时或预检失败。
+    void unsentPreflight(GetVehicleData request) {
+        if (initialRequest == request) initialRequest = null;
+    }
+    void unsent(Op op) {
+        if (op == pending) pending = null;
+    }
+
     boolean readyForData() { return initialResult == Reason.OK; }
 
     GetVehicleData startPreflight() {

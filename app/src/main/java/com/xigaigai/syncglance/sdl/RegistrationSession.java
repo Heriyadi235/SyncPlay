@@ -3,6 +3,11 @@ package com.xigaigai.syncglance.sdl;
 /** 每次构建管理器时创建，权限通知可能早于注册回复。 */
 public final class RegistrationSession {
     public enum State { STARTING, REGISTERED, FULL, SUSPENDED, UNREGISTERED, CLOSED }
+    private volatile String hmi = "CONNECTING";
+    private volatile boolean registered;
+    public String hmi() { return hmi; }
+    public boolean vehiclesReady() { return registered && live() && PermissionProfile.vehicleLevel(hmi); }
+
     private volatile State state = State.STARTING;
     public final long generation;
     public final SessionTrace trace;
@@ -26,10 +31,17 @@ public final class RegistrationSession {
         if (!live()) return false;
         if (state == State.STARTING) state = State.REGISTERED;
         trace.registered(now);
+        registered = true;
         return true;
     }
 
     /** 允许 FULL 先于管理器回调。后到的注册信息只补充能力，不回退焦点。 */
+    public synchronized void focus(String level, long now) {
+        if (!live()) return;
+        hmi = level;
+        focus("FULL".equals(level),now);
+    }
+
     public synchronized void focus(boolean full, long now) {
         if (!live()) return;
         if (full) {

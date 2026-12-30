@@ -61,6 +61,35 @@ public final class PermissionProfile {
         return rule == null ? Decision.UNKNOWN : rule.check(level, required);
     }
 
+    public static boolean vehicleLevel(String hmi) {
+        return "FULL".equals(hmi) || "LIMITED".equals(hmi) || "BACKGROUND".equals(hmi);
+    }
+
+    /** 车辆专用入口，未知授权一律不放行。显示与初始化仍走原来的 FULL 规则。 */
+    public Decision vehicle(String rpc, String hmi, String param) {
+        if (!vehicleLevel(hmi)) return Decision.HMI_RESTRICTED;
+        if ("ReadDID".equals(rpc)) {
+            Rule rule = rules.get(rpc);
+            if (rule != null && (!rule.deniedParameters.isEmpty() || !rule.parameters.isEmpty()))
+                return check(rpc,hmi,"ecuName","didLocation");
+            return check(rpc,hmi);
+        }
+        if (param == null) return Decision.UNKNOWN;
+        switch (rpc) {
+            case "GetVehicleData":
+            case "OnVehicleData":
+            case "UnsubscribeVehicleData":
+                return check(rpc,hmi,param);
+            case "SubscribeVehicleData":
+                for (String name : new String[]{rpc,"OnVehicleData","UnsubscribeVehicleData"}) {
+                    Decision allowed = check(name,hmi,param);
+                    if (allowed != Decision.ALLOWED) return allowed;
+                }
+                return Decision.ALLOWED;
+            default: return Decision.POLICY_DISALLOWED;
+        }
+    }
+
     public boolean permits(String rpc, boolean allowUnknown, String... required) {
         Decision decision = check(rpc, "FULL", required);
         return decision == Decision.ALLOWED || (allowUnknown && decision == Decision.UNKNOWN);

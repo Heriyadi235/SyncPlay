@@ -815,21 +815,22 @@ public class SdlService extends Service {
                 ticket.finish(response != null && Boolean.TRUE.equals(response.getSuccess())), false);
     }
 
-    private void sendVehicle(RegistrationSession owner, PermissionProfile grants, RPCRequest request,
+    private boolean sendVehicle(RegistrationSession owner, PermissionProfile grants, String level, String param, RPCRequest request,
                              java.util.function.Consumer<RPCResponse> result) {
         SdlConnection connection;
         synchronized (this) {
             connection = sdlManager;
             if (owner != registration || !owner.live() || connection == null || owner.permissions() != grants
-                    || owner.state() != RegistrationSession.State.FULL || !lifecycle.canSendRpc()
-                    || !grants.permits(request.getFunctionName(),false)) {
-                result.accept(null);
-                return;
+                    || !owner.vehiclesReady() || !level.equals(owner.hmi()) || !level.equals(lifecycle.getState().name())
+                    || grants.vehicle(request.getFunctionName(),level,param) != PermissionProfile.Decision.ALLOWED
+                    || (!(request instanceof ReadDID) && !Boolean.TRUE.equals(request.getParameters(param)))) {
+                return false;
             }
             // 车辆采集与菜单等请求共用同一连接，不能混用 SDK 自动分配的编号。
             request.setCorrelationID(nextCorr());
         }
         transmit(owner,connection,request,null,result,false);
+        return true;
     }
     private void transmit(RegistrationSession session, SdlConnection manager, RPCRequest req, Runnable onDone,
                           java.util.function.Consumer<RPCResponse> result, boolean test) {
@@ -1160,7 +1161,7 @@ public class SdlService extends Service {
             if (owner != registration || !owner.live()) return;
             prev = lifecycle.onHmiStatus(n.getHmiLevel(), n.getFirstRun(),
                     n.getSystemContext(), n.getAudioStreamingState());
-            owner.focus(lifecycle.canSendRpc(), SystemClock.elapsedRealtime());
+            owner.focus(lifecycle.getState().name(), SystemClock.elapsedRealtime());
             vehicles.focus(owner,lifecycle.getState().name());
             if (!lifecycle.canSendRpc() && initialization != null) initialization.pause();
         }
@@ -1478,6 +1479,7 @@ public class SdlService extends Service {
                 if (!owner.managerStarted(SystemClock.elapsedRealtime())) return;
                 Log2.i(TAG, "RAI 成功，等 HMI");
                 managerStarted = true;
+                vehicles.focus(owner,owner.hmi());
                 updateNotification();
                 /*
                  * ★ 注册一完成就把车机能力清单 dump 出来。

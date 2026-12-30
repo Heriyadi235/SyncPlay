@@ -17,7 +17,7 @@ import static com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.*;
 /** 主进程唯一入口。SDL 只投递事件，采集与路由由独立单线程处理。 */
 public final class VehicleData {
     public interface Link {
-        void send(RegistrationSession owner, PermissionProfile grants, RPCRequest request, Consumer<RPCResponse> result);
+        boolean send(RegistrationSession owner, PermissionProfile grants, String level, String param, RPCRequest request, Consumer<RPCResponse> result);
     }
     private static final VehicleData INSTANCE = new VehicleData();
     public static VehicleData instance() { return INSTANCE; }
@@ -290,7 +290,7 @@ public final class VehicleData {
         publishScan();
         if (request != null) {
             if (request instanceof ReadDID) scheduler.reserveDid(now);
-            link.send(owner,permissions,request,reply -> {
+            if (!link.send(owner,permissions,stream.session().hmi,active.parameter(),request,reply -> {
                 long received = SystemClock.elapsedRealtimeNanos();
                 worker.execute(() -> {
                     if (reply != null && scheduler.late(request)) { tick(); return; }
@@ -299,7 +299,10 @@ public final class VehicleData {
                     publishScan();
                     tick();
                 });
-            });
+            })) {
+                active.abort();
+                publishScan();
+            }
         }
         return scanning;
     }
@@ -459,7 +462,7 @@ public final class VehicleData {
 
     private void dispatch(RegistrationSession current, VehicleScheduler.Op op) {
         Log2.i("Vehicle",profile.name + " " + op.id + " " + op.path);
-        link.send(current,permissions,op.request,reply -> {
+        if (!link.send(current,permissions,stream.session().hmi,op.param,op.request,reply -> {
             long received = SystemClock.elapsedRealtimeNanos();
             worker.execute(() -> {
                 if (owner != current || !current.live()) return;
@@ -468,7 +471,7 @@ public final class VehicleData {
                 debug = scheduler.diagnostics();
                 tick();
             });
-        });
+        })) scheduler.unsent(op);
     }
 
     private void preflight(RegistrationSession current, long now) {
@@ -489,10 +492,13 @@ public final class VehicleData {
         };
         // 独立于 FULL 轮询计时器，失焦期间也要收敛，迟到的回包由请求身份过滤。
         ScheduledFuture<?> timeout = worker.schedule(() -> finish.accept(null),5,TimeUnit.SECONDS);
-        link.send(current,permissions,request,reply -> worker.execute(() -> {
+        if (!link.send(current,permissions,stream.session().hmi,"rpm",request,reply -> worker.execute(() -> {
             timeout.cancel(false);
             finish.accept(reply);
-        }));
+        }))) {
+            timeout.cancel(false);
+            scheduler.unsentPreflight(request);
+        }
     }
 
     private void tick() {
