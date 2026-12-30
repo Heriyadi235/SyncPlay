@@ -9,7 +9,6 @@ import java.util.*;
 import java.util.function.Function;
 import static com.xigaigai.syncglance.vehicle.VehicleProfile.Path.*;
 import static com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.*;
-import static com.xigaigai.syncglance.sdl.PermissionProfile.Decision.USER_DISALLOWED;
 
 /** 单线程驱动。每次只领取当前到期的一个操作，没有历史请求队列。 */
 final class VehicleScheduler {
@@ -114,7 +113,16 @@ final class VehicleScheduler {
         Object value;
         try {
             if (reply == null) { initialResult = Reason.TIMEOUT; return true; }
-            if (!Boolean.TRUE.equals(reply.getSuccess())) { initialResult = Reason.REJECTED; return true; }
+            String code = String.valueOf(reply.getResultCode());
+            if (!Boolean.TRUE.equals(reply.getSuccess())) {
+                switch (code) {
+                    case "VEHICLE_DATA_NOT_AVAILABLE": initialResult = Reason.DATA_UNAVAILABLE; break;
+                    case "DISALLOWED": case "USER_DISALLOWED": initialResult = Reason.PERMISSION; break;
+                    case "TIMED_OUT": initialResult = Reason.TIMEOUT; break;
+                    default: initialResult = Reason.REJECTED;
+                }
+                return true;
+            }
             value = VehicleSignals.read(reply,"rpm");
         } catch (RuntimeException malformed) { return true; }
         if (value == null) { initialResult = Reason.MISSING; return true; }
@@ -131,17 +139,45 @@ final class VehicleScheduler {
         return true;
     }
 
+    Reason preflightReason() {
+        return initialRequest == null ? initialResult : Reason.PREFLIGHT_RUNNING;
+    }
+    Reason acquisitionReason() {
+        if (preflightReason() != Reason.WAITING && !readyForData()) return preflightReason();
+        if (simulated) return Reason.RELEASED;
+        if (permissions == PermissionProfile.UNKNOWN) return Reason.WAITING;
+        if (!readyForData()) {
+            if (userDenied("rpm")) return Reason.PERMISSION;
+            PermissionProfile.Decision decision = permissions.vehicle("GetVehicleData",level(),"rpm");
+            if (decision == PermissionProfile.Decision.HMI_RESTRICTED) return Reason.FOCUS;
+            return decision == PermissionProfile.Decision.ALLOWED ? Reason.WAITING : Reason.PERMISSION;
+        }
+        if (!routes().isEmpty()) return Reason.OK;
+        for (Map.Entry<String,Channel> entry : channels.entrySet())
+            if (restricted(entry.getKey(),entry.getValue())) return Reason.FOCUS;
+        return Reason.PERMISSION;
+    }
+    void publishStatus(long now) {
+        if (stream.session().connection == Connection.READY)
+            stream.acquisition(acquisitionReason(),preflightReason(),now);
+    }
     String preflightStatus() {
         if (readyForData()) return "转速预检通过";
         if (initialRequest != null) return "正在预检转速";
-        if (initialResult == Reason.WAITING) return "等待车机授权转速查询";
+        if (initialResult == Reason.DATA_UNAVAILABLE) return "车辆数据不可用，本次连接暂停取数";
+        if (initialResult == Reason.WAITING) {
+            if (acquisitionReason() == Reason.FOCUS) return "当前 HMI 等级不允许转速查询";
+            if (acquisitionReason() == Reason.PERMISSION) return "未获转速查询权限";
+            return "等待车机授权转速查询";
+        }
         return "转速预检失败（" + initialResult + "），本次连接暂停车辆取数，请重新连接";
     }
 
     void resolveBlocked(long now) {
-        if (initialResult == Reason.WAITING || readyForData()) return;
+        Reason reason = acquisitionReason();
+        if (reason == Reason.WAITING || reason == Reason.PREFLIGHT_RUNNING || readyForData()) return;
         for (String id : stream.wanted()) {
-            stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,initialResult,now);
+            stream.state(id,reason == Reason.PERMISSION ? Capability.DENIED : Capability.UNVERIFIED,Quality.UNAVAILABLE,reason,now);
             stream.resolve(id,stream.field(id));
         }
     }
@@ -266,9 +302,9 @@ final class VehicleScheduler {
             if (c.route == null || userDenied(param) || c.denied) continue;
             List<String> options = new ArrayList<>();
             for (VehicleProfile.Path path : c.route.sources) {
-                if (path == SUBSCRIBE && canSubscribe(param)) options.add("订阅");
+                if (path == SUBSCRIBE && canSubscribe(id,param)) options.add("订阅");
                 if (path == GET && permitted("GetVehicleData",param)) options.add("查询");
-                if (path == DID && permissions.permits("ReadDID",false))
+                if (path == DID && permitted("ReadDID",null))
                     options.add(String.format(Locale.ROOT,"DID %03X/%04X",c.route.did.ecu,c.route.did.did));
             }
             if (!options.isEmpty()) result.put(id,options.toString().replace("[","").replace("]",""));
@@ -276,18 +312,39 @@ final class VehicleScheduler {
         return result;
     }
 
-    private boolean permitted(String rpc, String param) {
-        return param != null && permissions.permits(rpc,false,param);
+    String level() { return stream.session().hmi; }
+    boolean permitted(String rpc, String param) {
+        return permissions.vehicle(rpc,level(),param) == PermissionProfile.Decision.ALLOWED;
+    }
+    private boolean restricted(String id, Channel c) {
+        String param = VehicleSignals.parameter(id);
+        if (c.route == null || c.denied || userDenied(param)) return false;
+        for (VehicleProfile.Path path : c.route.sources) {
+            String rpc = path == DID ? "ReadDID" : path == GET ? "GetVehicleData" : "SubscribeVehicleData";
+            if (permissions.vehicle(rpc,level(),param) != PermissionProfile.Decision.HMI_RESTRICTED) continue;
+            for (String other : new String[]{"FULL","LIMITED","BACKGROUND"})
+                if (permissions.vehicle(rpc,other,param) == PermissionProfile.Decision.ALLOWED) return true;
+        }
+        return false;
+    }
+    void levelChanged(long now) {
+        for (Map.Entry<String,Channel> entry : channels.entrySet())
+            availability(entry.getKey(),entry.getValue(),now);
+        publishStatus(now);
+        if (stream.session().connection == Connection.READY && !readyForData()) resolveBlocked(now);
     }
     boolean userDenied(String param) {
         if (param == null) return false;
-        for (String rpc : new String[]{"GetVehicleData","SubscribeVehicleData","OnVehicleData"})
-            if (permissions.check(rpc,"FULL",param) == USER_DISALLOWED) return true;
+        for (String rpc : new String[]{"GetVehicleData","SubscribeVehicleData","OnVehicleData"}) {
+            PermissionProfile.Rule rule = permissions.rules().get(rpc);
+            if (rule != null && rule.deniedParameters().contains(param)) return true;
+        }
         return false;
     }
-    private boolean canSubscribe(String param) {
-        return permitted("SubscribeVehicleData",param) && permitted("OnVehicleData",param)
-                && permitted("UnsubscribeVehicleData",param);
+    private boolean canSubscribe(String id, String param) {
+        // 新建需完整生命周期权限；已订阅时仅接收当前等级获准的通知。
+        return subscribed.contains(id) ? permitted("OnVehicleData",param)
+                : permitted("SubscribeVehicleData",param);
     }
 
     private VehicleProfile.Path choose(String id, Channel c) {
@@ -296,27 +353,32 @@ final class VehicleScheduler {
         boolean get = permitted("GetVehicleData",param) && !c.failed.contains(GET) && c.route.sources.contains(GET);
         for (VehicleProfile.Path path : c.route.sources) {
             if (c.failed.contains(path)) continue;
-            if (path == SUBSCRIBE && canSubscribe(param)) {
+            if (path == SUBSCRIBE && canSubscribe(id,param)) {
                 if (!c.probed && get && !subscribed.contains(id)
                         && (stream.interval(id) == 0 || stream.immediate(id))) return GET;
                 return SUBSCRIBE;
             }
             if (path == GET && get) return GET;
-            if (path == DID && permissions.permits("ReadDID",false)) return DID;
+            if (path == DID && permitted("ReadDID",null)) return DID;
         }
         return null;
     }
 
     private void availability(String id, Channel c, long now) {
         if (stream.session().connection != Connection.READY) return;
-        if (simulated) {
+        if (!readyForData() && initialResult != Reason.WAITING) {
+            stream.state(id,initialResult == Reason.PERMISSION ? Capability.DENIED : Capability.UNVERIFIED,
+                    Quality.UNAVAILABLE,initialResult,now);
+        } else if (simulated) {
             stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.RELEASED,now);
         } else if (permissions == PermissionProfile.UNKNOWN) {
             stream.state(id,Capability.UNKNOWN,Quality.UNAVAILABLE,Reason.WAITING,now);
         } else if (c.route == null || c.route.sources.isEmpty()) {
             stream.state(id,Capability.UNSUPPORTED,Quality.UNAVAILABLE,Reason.NO_ROUTE,now);
         } else if (choose(id,c) == null) {
-            stream.state(id,Capability.DENIED,Quality.UNAVAILABLE,Reason.PERMISSION,now);
+            boolean focus = restricted(id,c);
+            stream.state(id,focus ? Capability.UNVERIFIED : Capability.DENIED,Quality.UNAVAILABLE,
+                    focus ? Reason.FOCUS : Reason.PERMISSION,now);
         } else if (stream.field(id).quality != Quality.VALID) {
             stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.WAITING,now);
         }
@@ -357,6 +419,10 @@ final class VehicleScheduler {
             expireOp(now);
         }
         if (stream.session().connection != Connection.READY || profile == null) return null;
+        if (!simulated && initialResult != Reason.WAITING && !readyForData()) {
+            resolveBlocked(now);
+            return null;
+        }
         // 模拟中仍处理在途订阅的响应，只允许发退订。
         Set<String> wanted = simulated ? Collections.emptySet() : stream.wanted();
         for (String id : subscribed) {
@@ -365,7 +431,7 @@ final class VehicleScheduler {
                     && (c.failed.contains(GET) || !c.route.sources.contains(GET)
                         || !permitted("GetVehicleData",VehicleSignals.parameter(id)))) {
                 if (c.due == 0) c.due = now + 3000 * MS;
-                if (now >= c.due && c.route.did != null && permissions.permits("ReadDID",false)) {
+                if (now >= c.due && c.route.did != null && permitted("ReadDID",null)) {
                     c.failed.add(SUBSCRIBE);
                     c.fallback = "SUBSCRIBE TIMEOUT → ";
                     diagnostics.put(id,c.fallback + DID);
@@ -429,8 +495,15 @@ final class VehicleScheduler {
         if (!"vin".equals(selected) && !dueDids.isEmpty() && profile.requireRunning && !engineReady(now)) {
             Op check = checkRpm(now);
             if (check != null) return check;
+            Reason wait = Reason.WAITING;
+            if (blocked(GET,"rpm")) wait = Reason.TIMEOUT;
+            else if (now >= rpmUntil && (userDenied("rpm") || !permitted("GetVehicleData","rpm"))) {
+                wait = permissions.vehicle("GetVehicleData",level(),"rpm") == PermissionProfile.Decision.HMI_RESTRICTED
+                        ? Reason.FOCUS : Reason.PERMISSION;
+            }
             for (String id : dueDids) {
-                stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.WAITING,now);
+                stream.state(id,wait == Reason.PERMISSION ? Capability.DENIED : Capability.UNVERIFIED,
+                        Quality.UNAVAILABLE,wait,now);
                 if (stream.immediate(id)) stream.resolve(id,stream.field(id));
             }
         }
@@ -455,7 +528,7 @@ final class VehicleScheduler {
             Session s = stream.session();
             if (s.vehicleKey != null && !s.vehicleKey.equals(key)) return false;
             if (s.vehicleKey == null) stream.connect(new Session(s.sessionId,key,s.hmi,s.connection,
-                    Reason.IDENTITY,s.anchorElapsedNanos,s.anchorUtcMillis),now);
+                    s.reason,s.anchorElapsedNanos,s.anchorUtcMillis,s.preflight),now);
             value = key;
         }
         if (id.equals("rpm") && source != Source.DIAGNOSTIC) {
@@ -558,6 +631,9 @@ final class VehicleScheduler {
             subscribed.add(op.id);
             unsubscribeAfter.remove(op.id);
         }
+        if (op.path != SUBSCRIBE && !permitted(op.request.getFunctionName(),op.param)) return;
+        if (op.path == SUBSCRIBE && !permitted("OnVehicleData",op.param)) return;
+        if (userDenied(op.param)) return;
         if (op.channel == c && op.path == GET && op.id.equals("rpm") && !stream.wanted().contains("rpm")) {
             if (success) accept("rpm",value,now,Source.QUERY);
             return;
@@ -598,7 +674,7 @@ final class VehicleScheduler {
         if (denied) c.denied = true;
         if (op.path == GET) {
             c.failed.add(GET);
-            if (c.route.did != null && permissions.permits("ReadDID",false)) c.failed.add(SUBSCRIBE);
+            if (c.route.did != null && permitted("ReadDID",null)) c.failed.add(SUBSCRIBE);
         }
         if (op.path == SUBSCRIBE) c.failed.add(SUBSCRIBE);
         VehicleProfile.Path fallback = choose(id,c);

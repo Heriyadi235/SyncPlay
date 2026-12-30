@@ -4,6 +4,7 @@ import com.smartdevicelink.proxy.*;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.*;
 import com.xigaigai.syncglance.sdl.PermissionProfile;
+import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.*;
 import java.util.*;
 import org.junit.*;
 import static org.junit.Assert.*;
@@ -15,6 +16,7 @@ public class CapabilityScanTest {
     VehicleProfile profile;
     PermissionProfile grants;
     @Before public void setup() throws Exception {
+        scheduler.stream.connect(VehicleStreamTest.ready("scan"),0);
         profile = VehicleProfileTest.read("default",null);
         Map<String,PermissionProfile.Rule> rules = new HashMap<>();
         for (String rpc : Arrays.asList("GetVehicleData","SubscribeVehicleData","UnsubscribeVehicleData","OnVehicleData"))
@@ -106,5 +108,16 @@ public class CapabilityScanTest {
         CapabilityScan s = scan(VehicleData.ScanMode.DID);
         assertNull(s.next(0,grants,scheduler));
         assertTrue(s.done);
+    }
+    @Test public void scanUsesActualLevelNotDisplayPermission() {
+        scheduler.stream.connect(new Session(
+                "scan",null,"BACKGROUND",Connection.READY,
+                Reason.OK,0,0),0);
+        CapabilityScan denied = scan(VehicleData.ScanMode.GET);
+        assertNull(denied.next(0,grants,scheduler));
+        assertTrue(denied.status().contains("HMI_RESTRICTED"));
+        PermissionProfile allowed = new PermissionProfile(Collections.singletonMap("GetVehicleData",
+                new PermissionProfile.Rule(Collections.singleton("BACKGROUND"),null,Collections.singleton("rpm"),null)));
+        assertTrue(scan(VehicleData.ScanMode.GET).next(0,allowed,scheduler) instanceof GetVehicleData);
     }
 }

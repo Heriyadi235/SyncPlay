@@ -145,6 +145,14 @@ final class VehicleStream implements VehicleDataProvider {
         }
     }
 
+    synchronized void acquisition(Reason reason, Reason preflight, long now) {
+        Session s = session;
+        if (s.reason == reason && s.preflight == preflight) return;
+        session = new Session(s.sessionId,s.vehicleKey,s.hmi,s.connection,reason,
+                s.anchorElapsedNanos,s.anchorUtcMillis,preflight);
+        emit(now,Kind.SESSION,null,null);
+    }
+
     synchronized void connect(Session next, long now) {
         boolean different = !Objects.equals(next.sessionId,session.sessionId);
         if (different || next.connection != Connection.READY)

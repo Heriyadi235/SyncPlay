@@ -35,7 +35,7 @@ public interface VehicleDataProvider {
     enum Group { INFO, STATUS, TELEMETRY }
     enum Source { NOTIFICATION, QUERY, DIAGNOSTIC }
     enum Reason { WAITING, OK, OFFLINE, FOCUS, PERMISSION, NO_ROUTE, TIMEOUT, MISSING,
-        INVALID_VALUE, ODOMETER_ROLLBACK, EXPIRED, OVERFLOW, RELEASED, REJECTED, IDENTITY }
+        INVALID_VALUE, ODOMETER_ROLLBACK, EXPIRED, OVERFLOW, RELEASED, REJECTED, IDENTITY, PREFLIGHT_RUNNING, DATA_UNAVAILABLE }
 
     final class Demand {
         public final Set<String> ids;
@@ -69,7 +69,14 @@ public interface VehicleDataProvider {
         public final Connection connection;
         public final Reason reason;
         public final long anchorElapsedNanos, anchorUtcMillis;
+        /** 本次注册的 RPM 预检结论，与当前焦点和字段权限相互独立。 */
+        public final Reason preflight;
         public Session(String id, String key, String hmi, Connection connection, Reason reason, long elapsed, long utc) {
+            this(id,key,hmi,connection,reason,elapsed,utc,Reason.WAITING);
+        }
+        public Session(String id, String key, String hmi, Connection connection, Reason reason, long elapsed, long utc,
+                       Reason preflight) {
+            this.preflight = preflight;
             sessionId = id; vehicleKey = key; this.hmi = hmi; this.connection = connection;
             this.reason = reason; anchorElapsedNanos = elapsed; anchorUtcMillis = utc;
         }

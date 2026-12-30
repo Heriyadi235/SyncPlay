@@ -6,6 +6,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.xigaigai.syncglance.R;
 import com.xigaigai.syncglance.vehicle.*;
 import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.Connection;
+import com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.Session;
 import java.util.*;
 
 public final class CapabilityScanActivity extends AppCompatActivity {
@@ -142,8 +143,9 @@ public final class CapabilityScanActivity extends AppCompatActivity {
     private final Runnable refresh = new Runnable() {
         public void run() {
             boolean busy = data.scanning();
-            boolean ready = VehicleData.get().snapshot().session.connection == Connection.READY;
-            header.setText(data.profileName() + " · " + (ready ? "FULL" : "等待进入 FULL")
+            Session session = VehicleData.get().snapshot().session;
+            boolean ready = session.connection == Connection.READY;
+            header.setText(data.profileName() + " · " + session.hmi
                     + "\n自动观察  " + data.power().label);
             for (int id : new int[]{R.id.scanGet,R.id.scanSub,R.id.scanDid,R.id.scanBatch})
                 findViewById(id).setEnabled(!busy && ready);

@@ -166,8 +166,8 @@ public final class VehicleData {
 
     private void identify(boolean explicit) {
         if (simulation || owner == null || !scheduler.readyForData() || stream.session().connection != Connection.READY
-                || (!explicit && stream.wanted().isEmpty() && !prefs.getBoolean("hasProfiles",false))
-                || !permissions.permits("GetVehicleData",false,"vin")
+                || (!explicit && stream.wanted().isEmpty())
+                || !scheduler.permitted("GetVehicleData","vin")
                 || Objects.equals(identityAttempt,stream.session().sessionId)) return;
         if (stream.session().vehicleKey != null) return;
         identityAttempt = stream.session().sessionId;
@@ -205,9 +205,9 @@ public final class VehicleData {
         List<String> selection = new ArrayList<>(ids);
         worker.execute(() -> {
             if (simulation || scanning) return;
-            if (owner == null || owner.state() != RegistrationSession.State.FULL ||
+            if (owner == null || !owner.vehiclesReady() ||
                     stream.session().connection != Connection.READY || permissions == PermissionProfile.UNKNOWN) {
-                scanText = "等待车机进入 FULL 并下发权限";
+                scanText = "等待车机注册并下发车辆权限";
                 return;
             }
             if (!scheduler.readyForData()) {
@@ -228,6 +228,7 @@ public final class VehicleData {
                 try { scan.benchmark(new DidBenchmark(source,selection,rounds)); }
                 catch (IllegalArgumentException e) { scanText = e.getMessage(); return; }
             }
+            scan.report.addProperty("hmi",scheduler.level());
             scan.report.addProperty("make",make);
             scan.report.addProperty("model",model);
             scan.report.addProperty("modelYear",year);
@@ -271,6 +272,13 @@ public final class VehicleData {
         if (scheduler.busy(now)) return true;
         CapabilityScan active = scan;
         scheduler.expired(active.expirePending(now));
+        if (active.needsEngine() && (!scheduler.permitted("ReadDID",null)
+                || (!scheduler.engineReady(now) && !scheduler.permitted("GetVehicleData","rpm")))) {
+            active.abort();
+            publishScan();
+            scanText = "当前 " + scheduler.level() + " 未授权诊断或转速查询";
+            return false;
+        }
         if (active.needsEngine() && (scheduler.blocked(VehicleProfile.Path.DID,"")
                 || (!scheduler.engineReady(now) && scheduler.blocked(VehicleProfile.Path.GET,"rpm")))) {
             active.abort();
@@ -280,7 +288,7 @@ public final class VehicleData {
         }
         if (active.needsEngine() && !scheduler.engineReady(now)) {
             VehicleScheduler.Op rpm = scheduler.checkRpm(now);
-            scanText = !permissions.permits("GetVehicleData",false,"rpm") || scheduler.userDenied("rpm")
+            scanText = !scheduler.permitted("GetVehicleData","rpm") || scheduler.userDenied("rpm")
                     ? "缺少转速读取权限，请授权或停止探测"
                     : "等待发动机运行（需原生 RPM > 200），请保持停车";
             if (rpm != null) dispatch(owner,rpm);
@@ -295,7 +303,10 @@ public final class VehicleData {
                 worker.execute(() -> {
                     if (reply != null && scheduler.late(request)) { tick(); return; }
                     if (!scanning || active != scan) return;
-                    active.finish(request,reply,received);
+                    if (!scheduler.permitted(request.getFunctionName(),active.parameter())
+                            && !(request instanceof SubscribeVehicleData)) {
+                        active.abort();
+                    } else active.finish(request,reply,received);
                     publishScan();
                     tick();
                 });
@@ -384,16 +395,20 @@ public final class VehicleData {
     public void focus(RegistrationSession session, String hmi) {
         long now = SystemClock.elapsedRealtimeNanos();
         worker.execute(() -> {
-            if (owner != session || hmi.equals(stream.session().hmi)) return;
-            boolean full = "FULL".equals(hmi);
-            if (!full && scanning) {
-                scan.cancelled = true;
-                scanText = "已暂停，回到 FULL 后结束探测并清理订阅";
-            }
+            if (owner != session || !session.live() || !session.hmi().equals(hmi)) return;
             Session old = stream.session();
-            stream.connect(new Session(old.sessionId,old.vehicleKey,hmi,full ? Connection.READY : Connection.SUSPENDED,
-                    full ? Reason.OK : Reason.FOCUS,old.anchorElapsedNanos,old.anchorUtcMillis),now);
-            reset();
+            Connection connection = session.vehiclesReady() ? Connection.READY :
+                    session.state() == RegistrationSession.State.STARTING ? Connection.CONNECTING : Connection.SUSPENDED;
+            if (old.hmi.equals(hmi) && old.connection == connection) return;
+            if (connection != Connection.READY && scanning) scan.cancelled = true;
+            Reason reason = connection == Connection.READY ? old.reason :
+                    connection == Connection.CONNECTING ? Reason.WAITING : Reason.FOCUS;
+            stream.connect(new Session(old.sessionId,old.vehicleKey,hmi,connection,reason,
+                    old.anchorElapsedNanos,old.anchorUtcMillis,scheduler.preflightReason()),now);
+            scheduler.levelChanged(now);
+            routes = scheduler.routes();
+            identify(false);
+            tick();
         });
     }
 
@@ -421,7 +436,8 @@ public final class VehicleData {
             if (simulation || session != owner || !session.live() || session.permissions() != permissions
                     || !scheduler.readyForData()) return;
             Log2.rawMsg("←",message);
-            if (scanning) scan.notification(message);
+            if (!session.vehiclesReady() || !session.hmi().equals(scheduler.level())) return;
+            if (scanning && scheduler.permitted("OnVehicleData",scan.parameter())) scan.notification(message);
             scheduler.notification(message,now);
             debug = scheduler.diagnostics();
         });
@@ -445,7 +461,9 @@ public final class VehicleData {
     }
     private void reset() {
         if (owner == null) return;
-        scheduler.configure(profile,permissions,false,SystemClock.elapsedRealtimeNanos());
+        long now = SystemClock.elapsedRealtimeNanos();
+        scheduler.configure(profile,permissions,false,now);
+        scheduler.publishStatus(now);
         identify(false);
         routes = scheduler.routes();
         debug = Collections.emptyMap();
@@ -476,6 +494,7 @@ public final class VehicleData {
 
     private void preflight(RegistrationSession current, long now) {
         GetVehicleData request = scheduler.startPreflight();
+        scheduler.publishStatus(now);
         if (request == null) {
             scheduler.resolveBlocked(now);
             return;
@@ -484,13 +503,14 @@ public final class VehicleData {
         Consumer<RPCResponse> finish = reply -> {
             if (owner != current || !current.live() ||
                     !scheduler.finishPreflight(request,reply,SystemClock.elapsedRealtimeNanos())) return;
+            scheduler.levelChanged(SystemClock.elapsedRealtimeNanos());
             scanText = scheduler.preflightStatus();
             Log2.i("Vehicle",scanText);
             if (scheduler.readyForData()) identify(false);
             else debug = Collections.singletonMap("rpm",scanText);
             tick();
         };
-        // 独立于 FULL 轮询计时器，失焦期间也要收敛，迟到的回包由请求身份过滤。
+        // 独立于车辆轮询计时器，失焦期间也要收敛，迟到的回包由请求身份过滤。
         ScheduledFuture<?> timeout = worker.schedule(() -> finish.accept(null),5,TimeUnit.SECONDS);
         if (!link.send(current,permissions,stream.session().hmi,"rpm",request,reply -> worker.execute(() -> {
             timeout.cancel(false);
@@ -498,6 +518,7 @@ public final class VehicleData {
         }))) {
             timeout.cancel(false);
             scheduler.unsentPreflight(request);
+            scheduler.publishStatus(now);
         }
     }
 
@@ -506,7 +527,7 @@ public final class VehicleData {
         RegistrationSession current = owner;
         if (current == null || !current.live()) return;
         try {
-            if (current.permissions() != permissions || current.state() != RegistrationSession.State.FULL) return;
+            if (current.permissions() != permissions || !current.vehiclesReady() || !current.hmi().equals(scheduler.level())) return;
             long now = SystemClock.elapsedRealtimeNanos();
             // 模式变更已排队时等待工作线程完成切换，不能按旧模式发起请求。
             if (simulation != scheduler.simulated()) return;
@@ -538,7 +559,7 @@ public final class VehicleData {
         } catch (RuntimeException error) {
             Log2.e("Vehicle","采集失败",error);
         } finally {
-            if (scheduler.readyForData() && (scanning || scheduler.active()) && current.state() == RegistrationSession.State.FULL)
+            if (scheduler.readyForData() && (scanning || scheduler.active()) && current.vehiclesReady())
                 timer = worker.schedule(this::tick,100,TimeUnit.MILLISECONDS);
         }
     }

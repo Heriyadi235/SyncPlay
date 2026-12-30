@@ -55,4 +55,34 @@ public class RegistrationSessionTest {
         assertTrue(HeadUnitProfile.UNKNOWN.maySubscribe("OK"));
         assertEquals(Integer.valueOf(40), profile.fieldWidths.get("mainField1"));
     }
+    @Test public void vehicleHmiDoesNotGrantDisplayAccess() {
+        RegistrationSession session = new RegistrationSession(7,0);
+        session.focus("BACKGROUND",1);
+        assertFalse(session.vehiclesReady());
+        session.managerStarted(2);
+        assertTrue(session.vehiclesReady());
+        assertNotEquals(RegistrationSession.State.FULL,session.state());
+        session.focus("LIMITED",3);
+        assertTrue(session.vehiclesReady());
+        session.focus("NONE",4);
+        assertFalse(session.vehiclesReady());
+        session.close(5);
+        session.focus("FULL",6);
+        assertFalse(session.vehiclesReady());
+    }
+
+    @Test public void vehicleGrantIsScopedToFunctionLevelAndParameter() {
+        Map<String,PermissionProfile.Rule> rules = new HashMap<>();
+        for (String name : Arrays.asList("GetVehicleData","SubscribeVehicleData","OnVehicleData","Show"))
+            rules.put(name,new PermissionProfile.Rule(Collections.singleton("BACKGROUND"),null,
+                    Collections.singleton("rpm"),null));
+        rules.put("UnsubscribeVehicleData",new PermissionProfile.Rule(FULL_ONLY,null,Collections.singleton("rpm"),null));
+        PermissionProfile p = new PermissionProfile(rules);
+        assertEquals(ALLOWED,p.vehicle("GetVehicleData","BACKGROUND","rpm"));
+        assertEquals(POLICY_DISALLOWED,p.vehicle("GetVehicleData","BACKGROUND","speed"));
+        assertEquals(HMI_RESTRICTED,p.vehicle("SubscribeVehicleData","BACKGROUND","rpm"));
+        assertEquals(POLICY_DISALLOWED,p.vehicle("Show","BACKGROUND","rpm"));
+        assertFalse(p.permits("Show",false));
+        assertEquals(UNKNOWN,p.vehicle("ReadDID","BACKGROUND",null));
+    }
 }

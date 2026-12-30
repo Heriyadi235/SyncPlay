@@ -149,7 +149,7 @@ final class CapabilityScan {
         if (cleanup) {
             if (!notified && !cancelled && now < waitUntil) return null;
             if (scheduler.blocked(VehicleProfile.Path.UNSUBSCRIBE,key) ||
-                    !grants.permits("UnsubscribeVehicleData",false,key)) {
+                    grants.vehicle("UnsubscribeVehicleData",scheduler.level(),key) != PermissionProfile.Decision.ALLOWED) {
                 record("CLEANUP_NOT_ALLOWED");
                 cancelled = true;
             } else return send(new UnsubscribeVehicleData(),now);
@@ -158,6 +158,7 @@ final class CapabilityScan {
             key = keys.get(rows.size());
             row = new JsonObject();
             row.addProperty("parameter",key);
+            row.addProperty("hmi",scheduler.level());
             boolean did = mode == VehicleData.ScanMode.DID || benchmark != null;
             boolean sub = mode == VehicleData.ScanMode.SUBSCRIBE;
             if (scheduler.blocked(did ? VehicleProfile.Path.DID : sub ? VehicleProfile.Path.SUBSCRIBE
@@ -167,7 +168,7 @@ final class CapabilityScan {
                 break;
             }
             String rpc = did ? "ReadDID" : sub ? "SubscribeVehicleData" : "GetVehicleData";
-            PermissionProfile.Decision decision = grants.check(rpc,"FULL",did ? new String[0] : new String[]{key});
+            PermissionProfile.Decision decision = grants.vehicle(rpc,scheduler.level(),key);
             row.addProperty("permission",decision.name());
             if (decision != PermissionProfile.Decision.ALLOWED) { record(decision.name()); continue; }
             if (benchmark != null) {
@@ -186,9 +187,6 @@ final class CapabilityScan {
             }
             if (scheduler.userDenied(key)) { record("USER_DISALLOWED"); continue; }
             if (sub) {
-                if (!grants.permits("OnVehicleData",false,key) || !grants.permits("UnsubscribeVehicleData",false,key)) {
-                    record("NO_NOTIFICATION_OR_RELEASE_PERMISSION"); continue;
-                }
                 if (scheduler.subscribed.stream().anyMatch(id -> key.equals(VehicleSignals.parameter(id)))) {
                     record("IN_USE"); continue;
                 }

@@ -22,7 +22,7 @@ public class VehicleSchedulerTest {
         focus = VehicleProfileTest.read("probes/focus",VehicleProfileTest.read("default",null));
         for (String rpc : Arrays.asList("SubscribeVehicleData","GetVehicleData","OnVehicleData","UnsubscribeVehicleData","ReadDID"))
             grants.put(rpc,new PermissionProfile.Rule(Collections.singleton("FULL"),null,
-                    Arrays.asList("speed","rpm","vin","externalTemperature","odometer","fuelLevel"),null));
+                    rpc.equals("ReadDID") ? null : Arrays.asList("speed","rpm","vin","externalTemperature","odometer","fuelLevel"),null));
         stream.connect(ready("A"),0);
         engine.configure(focus,new PermissionProfile(grants),true,0);
         view = stream.subscribe(demand(),new Sink());
@@ -477,5 +477,127 @@ public class VehicleSchedulerTest {
         measured(ids);
         engine.timing.record(Collections.singletonList(ids.get(1)),350);
         assertNull(engine.next(MS).group);
+    }
+    private void hmi(String level,long now) {
+        Session old = stream.session();
+        stream.connect(new Session("A",null,level,Connection.READY,old.reason,0,0,old.preflight),now);
+        engine.levelChanged(now);
+    }
+    private void backgroundGrants() {
+        grants.put("GetVehicleData",new PermissionProfile.Rule(Arrays.asList("FULL","BACKGROUND","LIMITED"),
+                null,Arrays.asList("rpm","speed","odometer"),null));
+        grants.put("ReadDID",new PermissionProfile.Rule(Arrays.asList("FULL","BACKGROUND"),null,null,null));
+        engine.configure(focus,new PermissionProfile(grants),true,0);
+    }
+
+    @Test public void unavailableSurvivesBothTransitionsAndNoRetryUntilNewSession() {
+        backgroundGrants();
+        GetVehicleData req = engine.startPreflight();
+        engine.publishStatus(MS);
+        assertEquals(Reason.PREFLIGHT_RUNNING,stream.session().preflight);
+        GetVehicleDataResponse response = new GetVehicleDataResponse();
+        response.setSuccess(false);
+        response.setResultCode(Result.VEHICLE_DATA_NOT_AVAILABLE);
+        engine.finishPreflight(req,response,2*MS);
+        for (String level : Arrays.asList("LIMITED","BACKGROUND","FULL")) {
+            hmi(level,3*MS);
+            assertEquals(level,stream.snapshot().session.hmi);
+            assertEquals(Reason.DATA_UNAVAILABLE,stream.session().preflight);
+            assertEquals(Reason.DATA_UNAVAILABLE,stream.session().reason);
+            assertEquals(Reason.DATA_UNAVAILABLE,stream.field("rpm").reason);
+            assertNull(engine.startPreflight());
+        }
+        engine.configure(focus,new PermissionProfile(grants),true,4*MS);
+        assertNotNull(engine.startPreflight());
+    }
+
+    @Test public void backgroundFirstGetAndDidButNoSubscriptionOrIdlePolling() {
+        backgroundGrants();
+        hmi("BACKGROUND",MS);
+        GetVehicleData check = engine.startPreflight();
+        assertNotNull(check);
+        engine.finishPreflight(check,ok(new GetVehicleDataResponse().setRpm(850)),2*MS);
+        engine.publishStatus(2*MS);
+        assertEquals(Reason.OK,stream.session().preflight);
+        assertNull(engine.next(3*MS));
+        stream.readOnce(Collections.singleton("odometer"),5000,Runnable::run,r -> {});
+        VehicleScheduler.Op get = engine.next(4*MS);
+        assertTrue(get.request instanceof GetVehicleData);
+        engine.finish(get,ok(new GetVehicleDataResponse().setOdometer(123)),5*MS);
+        assertFalse(stream.immediate("odometer"));
+        view.update(Demand.every(Collections.singleton("tirePressure.fl"),500,Mode.LATEST));
+        VehicleScheduler.Op did = engine.next(6*MS);
+        assertTrue(did.request instanceof ReadDID);
+        hmi("LIMITED",7*MS);
+        engine.finish(did,ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"0287")))),8*MS);
+        assertNull(stream.field("tirePressure.fl").last);
+        assertEquals(Reason.FOCUS,stream.field("tirePressure.fl").reason);
+        assertNull(engine.next(600*MS));
+        hmi("BACKGROUND",601*MS);
+        assertTrue(engine.next(602*MS).request instanceof ReadDID);
+    }
+
+    @Test public void dashboardReleaseKeepsRecorderAndRechecksGetPermission() {
+        backgroundGrants();
+        engine.finishPreflight(engine.startPreflight(),ok(new GetVehicleDataResponse().setRpm(0)),MS);
+        view.update(Demand.every(Collections.singleton("speed"),500,Mode.LATEST));
+        Subscription log = stream.subscribe(Demand.record(Collections.singleton("speed"),1000),new Sink());
+        hmi("BACKGROUND",2*MS);
+        view.close();
+        assertEquals(1000,stream.interval("speed"));
+        VehicleScheduler.Op op = engine.next(3*MS);
+        assertTrue(op.request instanceof GetVehicleData);
+        engine.finish(op,ok(new GetVehicleDataResponse().setSpeed(55d)),4*MS);
+        assertEquals(55d,stream.field("speed").last.value);
+        engine.configure(focus,new PermissionProfile(Collections.emptyMap()),false,5*MS);
+        engine.publishStatus(5*MS);
+        assertEquals(Reason.PERMISSION,stream.session().reason);
+        assertEquals(Reason.OK,stream.session().preflight);
+        assertEquals(Reason.PERMISSION,stream.field("speed").reason);
+        assertNull(engine.next(2000*MS));
+        log.close();
+    }
+
+    @Test public void pendingPermissionAndHmiRestrictionDoNotConsumePreflight() {
+        engine.configure(focus,PermissionProfile.UNKNOWN,true,0);
+        hmi("BACKGROUND",MS);
+        assertEquals(Reason.WAITING,stream.session().reason);
+        engine.configure(focus,new PermissionProfile(grants),false,2*MS);
+        engine.publishStatus(2*MS);
+        assertEquals(Reason.FOCUS,stream.session().reason);
+        assertNull(engine.startPreflight());
+        hmi("FULL",3*MS);
+        assertNotNull(engine.startPreflight());
+    }
+    @Test public void existingSubscriptionMayReceiveWithoutCreatingOneInBackground() {
+        backgroundGrants();
+        grants.put("OnVehicleData",new PermissionProfile.Rule(Arrays.asList("FULL","BACKGROUND"),
+                null,Arrays.asList("speed","rpm"),null));
+        engine.configure(focus,new PermissionProfile(grants),true,0);
+        view.update(Demand.every(Collections.singleton("speed"),500,Mode.LATEST));
+        VehicleScheduler.Op sub = engine.next(MS);
+        assertTrue(sub.request instanceof SubscribeVehicleData);
+        VehicleDataResult accepted = new VehicleDataResult().setResultCode(VehicleDataResultCode.SUCCESS);
+        engine.finish(sub,ok(new SubscribeVehicleDataResponse().setSpeed(accepted)),2*MS);
+        hmi("BACKGROUND",3*MS);
+        assertFalse(engine.permitted("SubscribeVehicleData","speed"));
+        engine.notification(new OnVehicleData().setSpeed(43d),4*MS);
+        assertEquals(43d,stream.field("speed").last.value);
+        view.close();
+        assertNull(engine.next(5*MS));
+        hmi("FULL",6*MS);
+        assertTrue(engine.next(7*MS).request instanceof UnsubscribeVehicleData);
+    }
+    @Test public void missingRpmRefreshGrantBlocksDidEvenIfDidIsAllowed() throws Exception {
+        VehicleProfile real = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
+        grants.put("ReadDID",new PermissionProfile.Rule(Arrays.asList("FULL","BACKGROUND"),null,null,null));
+        engine.configure(real,new PermissionProfile(grants),true,0);
+        engine.finishPreflight(engine.startPreflight(),ok(new GetVehicleDataResponse().setRpm(800)),MS);
+        hmi("BACKGROUND",2*MS);
+        view.update(demand("tirePressure.fl"));
+        assertNull(engine.next(4000*MS));
+        assertEquals(Reason.FOCUS,stream.field("tirePressure.fl").reason);
+        assertEquals(Reason.OK,stream.session().preflight);
     }
 }
