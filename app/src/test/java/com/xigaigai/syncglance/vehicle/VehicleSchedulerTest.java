@@ -368,6 +368,24 @@ public class VehicleSchedulerTest {
         assertEquals(2,group.group.size());
         engine.next(5002*MS);
         for (String id : ids) assertEquals(Reason.TIMEOUT,stream.field(id).reason);
+        assertTrue(engine.blocked(VehicleProfile.Path.GET,"vin"));
+        assertFalse(engine.blocked(VehicleProfile.Path.GET,"rpm"));
+        assertNull(engine.next(120000*MS));
+        assertFalse(engine.late(new ReadDID()));
+        engine.finish(group,ok(new ReadDIDResponse()),120001*MS);
+        assertNull(stream.field(ids.get(0)).last);
+        assertNull(engine.next(120002*MS).group);
+    }
+
+    @Test public void scanAndLiveShareTimeoutGuardUntilNewRegistration() {
+        ReadDID request = new ReadDID();
+        engine.expired(request);
+        engine.configure(focus,new PermissionProfile(grants),false,1);
+        view.update(demand("tirePressure.fl"));
+        assertNull(engine.next(90000*MS));
+        engine.configure(focus,new PermissionProfile(grants),true,90001*MS);
+        assertNotNull(engine.next(90002*MS));
+        assertFalse(engine.late(request));
     }
 
     @Test public void subscriptionDoesNotPollAtDisplayRate() {

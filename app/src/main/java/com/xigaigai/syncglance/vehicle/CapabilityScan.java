@@ -51,8 +51,12 @@ final class CapabilityScan {
         }
         return text.toString();
     }
-    void expirePending(long now) {
-        if (pending != null && now - sent >= 5000 * MS) finish(pending,null,now);
+    RPCRequest expirePending(long now) {
+        if (pending == null || now - sent < 5000 * MS) return null;
+        RPCRequest expired = pending;
+        cancelled = true;
+        finish(expired,null,now);
+        return expired;
     }
     boolean needsEngine() {
         return !cancelled && pending == null && rows.size() < keys.size()
@@ -138,12 +142,13 @@ final class CapabilityScan {
         if (done) return null;
         if (pending != null) {
             if (now - sent < 5000 * MS) return null;
-            finish(pending,null,now);
+            scheduler.expired(expirePending(now));
         }
         if (now < due) return null;
         if (cleanup) {
             if (!notified && !cancelled && now < waitUntil) return null;
-            if (!grants.permits("UnsubscribeVehicleData",false,key)) {
+            if (scheduler.blocked(VehicleProfile.Path.UNSUBSCRIBE,key) ||
+                    !grants.permits("UnsubscribeVehicleData",false,key)) {
                 record("CLEANUP_NOT_ALLOWED");
                 cancelled = true;
             } else return send(new UnsubscribeVehicleData(),now);
@@ -154,6 +159,12 @@ final class CapabilityScan {
             row.addProperty("parameter",key);
             boolean did = mode == VehicleData.ScanMode.DID || benchmark != null;
             boolean sub = mode == VehicleData.ScanMode.SUBSCRIBE;
+            if (scheduler.blocked(did ? VehicleProfile.Path.DID : sub ? VehicleProfile.Path.SUBSCRIBE
+                    : VehicleProfile.Path.GET,key)) {
+                cancelled = true;
+                record("WAITING_FOR_LATE_RESPONSE");
+                break;
+            }
             String rpc = did ? "ReadDID" : sub ? "SubscribeVehicleData" : "GetVehicleData";
             PermissionProfile.Decision decision = grants.check(rpc,"FULL",did ? new String[0] : new String[]{key});
             row.addProperty("permission",decision.name());

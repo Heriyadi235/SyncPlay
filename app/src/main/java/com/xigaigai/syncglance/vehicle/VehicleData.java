@@ -270,7 +270,14 @@ public final class VehicleData {
         if (!scanning) return false;
         if (scheduler.busy(now)) return true;
         CapabilityScan active = scan;
-        active.expirePending(now);
+        scheduler.expired(active.expirePending(now));
+        if (active.needsEngine() && (scheduler.blocked(VehicleProfile.Path.DID,"")
+                || (!scheduler.engineReady(now) && scheduler.blocked(VehicleProfile.Path.GET,"rpm")))) {
+            active.abort();
+            publishScan();
+            scanText = "采集超时，等待迟到回包或重新连接";
+            return false;
+        }
         if (active.needsEngine() && !scheduler.engineReady(now)) {
             VehicleScheduler.Op rpm = scheduler.checkRpm(now);
             scanText = !permissions.permits("GetVehicleData",false,"rpm") || scheduler.userDenied("rpm")
@@ -286,6 +293,7 @@ public final class VehicleData {
             link.send(owner,permissions,request,reply -> {
                 long received = SystemClock.elapsedRealtimeNanos();
                 worker.execute(() -> {
+                    if (reply != null && scheduler.late(request)) { tick(); return; }
                     if (!scanning || active != scan) return;
                     active.finish(request,reply,received);
                     publishScan();

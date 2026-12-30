@@ -53,6 +53,29 @@ final class VehicleScheduler {
     private Op pending;
     final DidTiming timing = new DidTiming();
     private long nextDid;
+    // 手机等待结束不会取消车机的 FIFO。每类 RPC 至多保留一个未确认请求。
+    private final Map<Class<?>,RPCRequest> overdue = new HashMap<>();
+    void expired(RPCRequest request) {
+        if (request != null) overdue.put(request.getClass(),request);
+    }
+    boolean late(RPCRequest request) {
+        if (overdue.get(request.getClass()) != request) return false;
+        overdue.remove(request.getClass());
+        return true;
+    }
+    boolean blocked(VehicleProfile.Path path, String id) {
+        if (path == SUBSCRIBE) return overdue.containsKey(SubscribeVehicleData.class);
+        if (path == UNSUBSCRIBE) return overdue.containsKey(UnsubscribeVehicleData.class);
+        if (path == GET && overdue.containsKey(GetVehicleData.class)) return true;
+        if (path != DID && !"vin".equals(id) && !"odometer".equals(id)) return false;
+        RPCRequest get = overdue.get(GetVehicleData.class);
+        return overdue.containsKey(ReadDID.class) || (get != null &&
+                (get.getParameters("vin") != null || get.getParameters("odometer") != null));
+    }
+    private void expireOp(long now) {
+        expired(pending.request);
+        finish(pending,null,now);
+    }
     private long rpmUntil, retryRpm;
     // 预检结果属于注册会话，不随焦点、车型或订阅需求重置。
     private GetVehicleData initialRequest;
@@ -119,7 +142,7 @@ final class VehicleScheduler {
 
     Op checkRpm(long now) {
         Channel rpm = channels.get("rpm");
-        if (simulated || pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
+        if (simulated || blocked(GET,"rpm") || pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
                 || userDenied("rpm") || !permitted("GetVehicleData","rpm")) return null;
         rpm.lastAttempt = now;
         retryRpm = now + 3000 * MS;
@@ -190,6 +213,7 @@ final class VehicleScheduler {
             initialRequest = null;
             initialResult = Reason.WAITING;
             pending = null;
+            overdue.clear();
             nextDid = 0;
             subscribed.clear();
             unsubscribeAfter.clear();
@@ -219,7 +243,7 @@ final class VehicleScheduler {
     }
 
     boolean busy(long now) {
-        if (timedOut(now)) finish(pending,null,now);
+        if (timedOut(now)) expireOp(now);
         return pending != null || now < nextDid;
     }
     void reserveDid(long now) { nextDid = now + profile.didInterval * MS; }
@@ -322,7 +346,7 @@ final class VehicleScheduler {
         if (stream.session().connection == Connection.READY) expire(now);
         if (pending != null) {
             if (!timedOut(now)) return null;
-            finish(pending,null,now);
+            expireOp(now);
         }
         if (stream.session().connection != Connection.READY || profile == null) return null;
         // 模拟中仍处理在途订阅的响应，只允许发退订。
@@ -342,7 +366,7 @@ final class VehicleScheduler {
             }
             if ((!wanted.contains(id) || choose(id,c) != SUBSCRIBE)
                     && permitted("UnsubscribeVehicleData",VehicleSignals.parameter(id))
-                    && now >= unsubscribeAfter.getOrDefault(id,0L))
+                    && !blocked(UNSUBSCRIBE,id) && now >= unsubscribeAfter.getOrDefault(id,0L))
                 return pending = new Op(id,UNSUBSCRIBE,now,c);
         }
         String selected = null;
@@ -377,6 +401,13 @@ final class VehicleScheduler {
                 if (refresh && (once || !c.probed ||
                         (rate > 0 && now - c.lastAttempt >= Math.max(5000L,rate) * MS))) candidate = GET;
                 else continue;
+            }
+            if (blocked(candidate,id)) {
+                if (once) {
+                    stream.state(id,Capability.UNVERIFIED,Quality.UNAVAILABLE,Reason.TIMEOUT,now);
+                    stream.resolve(id,stream.field(id));
+                }
+                continue;
             }
             if (!once && rate == 0 && c.route.period == 0 && stream.field(id).quality == Quality.VALID) continue;
             if (candidate == DID) dueDids.add(id);
@@ -456,7 +487,11 @@ final class VehicleScheduler {
     }
 
     void finish(Op op, RPCResponse response, long now) {
-        if (op == null || pending != op) return;
+        if (op == null) return;
+        if (pending != op) {
+            if (response != null) late(op.request);
+            return;
+        }
         pending = null;
         if (op.group == null) {
             finishOne(op,response,now,null);
