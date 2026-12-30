@@ -70,12 +70,13 @@ public final class TelemetryActivity extends AppCompatActivity {
         filterFields();
         Snapshot s = VehicleData.get().snapshot();
         boolean simulated = VehicleData.instance().simulated();
-        boolean ready = !simulated && s.session.connection == Connection.READY;
-        text(R.id.liveState, simulated ? "虚拟模式，真实采集已暂停" : ready ? "实时查看" : s.session.connection == Connection.DISCONNECTED ?
-                "车辆未连接" : "采集暂停，请在车机上打开 SyncPlay");
+        String problem = VehicleStatus.problem(s.session, simulated);
+        boolean ready = problem.isEmpty();
+        String detail = ready ? VehicleStatus.fields(s, selected) : "";
+        text(R.id.liveState, !ready ? problem : detail.isEmpty() ? "实时查看" : detail);
         readings.forEach((id, view) -> {
             FieldState f = s.fields.get(id);
-            String value = ready ? VehiclePanel.missing(f) : "—";
+            String value = ready ? VehicleStatus.missing(f) : "—";
             if (ready && f != null && f.quality == Quality.VALID && f.last != null) {
                 Object raw = f.last.value;
                 if (raw instanceof Number) {

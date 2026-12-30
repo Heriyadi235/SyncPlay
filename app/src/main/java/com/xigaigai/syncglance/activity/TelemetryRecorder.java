@@ -34,8 +34,9 @@ final class TelemetryRecorder {
             if (active) { stop("已停止"); return; }
             if (VehicleData.instance().simulated()) { status = "虚拟模式下不记录"; return; }
             Session current = VehicleData.get().snapshot().session;
-            if (current.connection != Connection.READY) {
-                status = "请先在车机上打开 SyncPlay";
+            String problem = VehicleStatus.problem(current, false);
+            if (!problem.isEmpty()) {
+                status = problem;
                 return;
             }
             TelemetryLog segment = new TelemetryLog(dir, current.sessionId, SystemClock.elapsedRealtimeNanos());

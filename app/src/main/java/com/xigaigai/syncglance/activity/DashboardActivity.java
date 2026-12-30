@@ -125,9 +125,14 @@ public final class DashboardActivity extends AppCompatActivity {
         if (accessNotice == null) return;
         Set<String> ids = new LinkedHashSet<>();
         if (group != null) ids.addAll(group.demand());
-        else for (FieldSpec field : Catalog.FIELDS.values())
-            if (Dashboards.available(field)) ids.add(field.id);
-        VehiclePanel.updateAccessNotice(accessNotice, VehicleData.get().snapshot(), ids);
+        else for (Group item : draft.groups) ids.addAll(item.demand());
+        com.xigaigai.syncglance.vehicle.api.VehicleDataProvider.Snapshot snapshot = VehicleData.get().snapshot();
+        String message = VehicleStatus.problem(snapshot.session, VehicleData.instance().simulated());
+        if (message.isEmpty()) message = VehicleStatus.fields(snapshot, ids);
+        else if (!ids.isEmpty()) message += "。仍可编辑仪表。";
+        if (ids.isEmpty()) message = "";
+        if (!message.contentEquals(accessNotice.getText())) accessNotice.setText(message);
+        accessNotice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
     private void page(String title) {
         LinearLayout root=new LinearLayout(this);
