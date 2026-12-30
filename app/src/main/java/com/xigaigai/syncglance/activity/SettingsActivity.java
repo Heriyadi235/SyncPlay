@@ -58,31 +58,19 @@ public class SettingsActivity extends AppCompatActivity {
         super.onPause();
     }
 
-    private com.xigaigai.syncglance.sdl.PermissionProfile renderedPermissions;
-    private String permissionTitle;
+    private RpcPermissionDialog permissions;
 
     private void refreshPermissions() {
         com.xigaigai.syncglance.service.SdlService service =
                 com.xigaigai.syncglance.service.SdlService.getInstance();
-        TextView summary = findViewById(R.id.permissionSummary);
-        TextView rules = findViewById(R.id.permissionRules);
-        com.xigaigai.syncglance.sdl.PermissionProfile profile =
-                service == null ? null : service.currentPermissions();
-        String level = service == null ? "DISCONNECTED" : service.currentLevel();
-        String title = "车机 RPC 权限    " + (rules.getVisibility() == View.VISIBLE ? "收起 ▴" : "展开 ▾")
-                + "\n" + ("DISCONNECTED".equals(level) ? "未连接" : profile.summary(level));
-        if (!title.equals(permissionTitle)) {
-            permissionTitle = title;
-            summary.setText(title);
-            summary.setOnClickListener(v -> {
-                rules.setVisibility(rules.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-                refreshPermissions();
-            });
-        }
-        if (renderedPermissions != profile) {
-            renderedPermissions = profile;
-            rules.setText(profile == null ? "" : profile.describeRules());
-        }
+        permissions.update(service == null ? "DISCONNECTED" : service.currentLevel(),
+                service == null ? com.xigaigai.syncglance.sdl.PermissionProfile.UNKNOWN
+                        : service.currentPermissions());
+    }
+
+    @Override protected void onDestroy() {
+        permissions.dismiss();
+        super.onDestroy();
     }
 
     private void updateParking() {
@@ -149,6 +137,7 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        permissions = new RpcPermissionDialog(this, findViewById(R.id.permissionSummary));
         android.content.SharedPreferences dashboards=getSharedPreferences(
                 com.xigaigai.syncglance.dashboard.Dashboards.STORE,MODE_PRIVATE);
         android.widget.Switch simulate=findViewById(R.id.swDashboardSimulation);

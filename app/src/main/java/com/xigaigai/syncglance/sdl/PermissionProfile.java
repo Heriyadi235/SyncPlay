@@ -26,6 +26,19 @@ public final class PermissionProfile {
             return values == null ? Collections.emptySet() : Collections.unmodifiableSet(new TreeSet<>(values));
         }
 
+        /** 展示授权时排除明确拒绝项，不把缺失的字段推断成拒绝。 */
+        public Set<String> allowedLevels() { return except(levels, deniedLevels); }
+        public Set<String> allowedParameters() { return except(parameters, deniedParameters); }
+        public Set<String> deniedLevels() { return deniedLevels; }
+        public Set<String> deniedParameters() { return deniedParameters; }
+
+        private static Set<String> except(Set<String> items, Set<String> excluded) {
+            if (excluded.isEmpty()) return items;
+            Set<String> result = new TreeSet<>(items);
+            result.removeAll(excluded);
+            return Collections.unmodifiableSet(result);
+        }
+
         private Decision check(String level, String[] required) {
             if (deniedLevels.contains(level)) return Decision.USER_DISALLOWED;
             for (String p : required) if (deniedParameters.contains(p)) return Decision.USER_DISALLOWED;
@@ -52,6 +65,9 @@ public final class PermissionProfile {
         Decision decision = check(rpc, "FULL", required);
         return decision == Decision.ALLOWED || (allowUnknown && decision == Decision.UNKNOWN);
     }
+
+    /** 按 RPC 名称排序的只读快照。 */
+    public Map<String, Rule> rules() { return rules; }
 
     public String summary(String level) {
         if (this == UNKNOWN) return "等待车机下发权限";
