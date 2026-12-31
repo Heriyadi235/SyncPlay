@@ -51,7 +51,7 @@ final class VehiclePanel {
                 (s.session.vehicleKey == null ? s.session.sessionId : s.session.vehicleKey);
         if (offline && !data.manualModel().isEmpty()
                 && !data.manualModel().equals(archive.getString(key+".model",""))) key = "";
-        String name = offline ? "" : data.registrationLabel();
+        String name = offline ? archive.getString(key + ".name", "") : data.registrationLabel();
         ((TextView)host.findViewById(R.id.vehicleTitle)).setText(title(name));
         if (!ready) {
             leave();
