@@ -155,7 +155,8 @@ public final class DashboardActivity extends AppCompatActivity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16),0,dp(16),dp(24));
         accessNotice=label("",14);
-        accessNotice.setBackgroundResource(R.drawable.home_chip);
+        accessNotice.setGravity(Gravity.CENTER);
+        accessNotice.setPadding(dp(8),dp(4),dp(8),dp(16));
         content.addView(accessNotice);
         refreshAccess();
         scroll.addView(content);

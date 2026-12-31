@@ -81,7 +81,7 @@
     },
     {
       "key": 5,
-      "name": "性能参数",
+      "name": "油温水温",
       "a": {
         "top": { "kind": "SINGLE", "first": "coolantTemperature", "second": "", "text": "" },
         "bottom": { "kind": "SINGLE", "first": "engineOilTemperature", "second": "", "text": "" },
@@ -94,7 +94,7 @@
         "clock": "AUTO"
       },
       "b": {
-        "top": { "kind": "DETAIL", "first": "runTime", "second": "", "text": "" },
+        "top": { "kind": "EMPTY", "first": "", "second": "", "text": "" },
         "bottom": { "kind": "EMPTY", "first": "", "second": "", "text": "" },
         "track": "RUN",
         "button": "TEMP",
