@@ -14,6 +14,20 @@ final class VehicleProfile {
         final List<Path> sources;
         final DidProfile did;
         final long period;
+        String describe(String id) {
+            StringBuilder steps = new StringBuilder();
+            for (Path source : sources) {
+                if (steps.length() > 0) steps.append('\n');
+                switch (source) {
+                    case SUBSCRIBE: steps.append("SubscribeVehicleData · " + VehicleSignals.parameter(id)); break;
+                    case GET: steps.append("GetVehicleData · " + VehicleSignals.parameter(id)); break;
+                    case DID: steps.append(String.format(Locale.ROOT,"ReadDID · ECU %03X / DID %04X",did.ecu,did.did)); break;
+                    default: break;
+                }
+            }
+            return steps.toString();
+        }
+
         Route(Route existing, DidProfile fallback) {
             List<Path> paths = new ArrayList<>(existing.sources);
             if (!paths.contains(Path.DID)) paths.add(Path.DID);

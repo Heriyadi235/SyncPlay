@@ -102,19 +102,45 @@ public final class VehicleData {
     }
     public Set<String> applicable() { return applicable; }
 
-    // 离线列表只供遥测页编辑，绝不写入采集器的 profile。
-    private volatile Set<String> offlineFields = Collections.emptySet();
+    // 离线配置仅供展示和编辑，不写入采集器。
+    private volatile VehicleProfile offlineProfile;
+
+    public static final class Parameter {
+        public final String path;
+        public final long periodMs;
+        Parameter(String id, VehicleProfile.Route route) {
+            path = route.describe(id);
+            periodMs = route.period;
+        }
+    }
+
+    private VehicleProfile described;
+    private Map<String,Parameter> description;
+    public synchronized Map<String,Parameter> parameters(boolean offline) {
+        VehicleProfile current = offline ? offlineProfile : profile;
+        if (current == null) return Collections.emptyMap();
+        if (current == described) return description;
+        Map<String,Parameter> result = new LinkedHashMap<>();
+        current.routes.forEach((id,route) -> result.put(id,new Parameter(id,route)));
+        described = current;
+        description = Collections.unmodifiableMap(result);
+        return description;
+    }
+
+    public long spacingNanos(Sample sample) { return stream.spacingNanos(sample); }
+    public long requestedMs(String id) { return stream.interval(id); }
 
     public Set<String> offlineTelemetryOptions() {
-        return offlineFields;
+        VehicleProfile current = offlineProfile;
+        return current == null ? Collections.emptySet() : current.routes.keySet();
     }
 
     static final class OfflineOptions {
-        static Set<String> fields(String manual, String archived, VehicleProfile fallback,
+        static VehicleProfile resolve(String manual, String archived, VehicleProfile fallback,
                                   VehicleProfile base, VehicleProfile probe, Set<String> saved) {
             if (probe == null || (!manual.isEmpty() && !manual.equals(archived)))
-                return fallback.routes.keySet();
-            return (saved.isEmpty() ? base : base.apply(probe,saved)).routes.keySet();
+                return fallback;
+            return saved.isEmpty() ? base : base.apply(probe,saved);
         }
     }
 
@@ -128,7 +154,7 @@ public final class VehicleData {
             if (!manual.isEmpty() && databases.containsKey(manualModel)) fallback = fallback.apply(databases.get(manualModel),manual);
         }
         Set<String> saved = prefs.getStringSet("enabled."+modelId+"."+key,Collections.emptySet());
-        offlineFields = OfflineOptions.fields(manualModel,modelId,fallback,modelBase(modelId),probe,saved);
+        offlineProfile = OfflineOptions.resolve(manualModel,modelId,fallback,modelBase(modelId),probe,saved);
     }
 
     private VehicleProfile modelBase(String id) {

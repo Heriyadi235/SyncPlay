@@ -22,7 +22,15 @@ final class VehicleStream implements VehicleDataProvider {
         reset();
     }
 
+    // 只统计相邻有效样本，不创建额外需求。负数表示还没有第二个样本。
+    private final Map<String,Long> spacing = new HashMap<>();
+    synchronized long spacingNanos(Sample sample) {
+        return sample == null || fields.get(sample.fieldId).last != sample ? -1 :
+                spacing.getOrDefault(sample.fieldId,-1L);
+    }
+
     private void reset() {
+        spacing.clear();
         for (String id : Catalog.FIELDS.keySet())
             fields.put(id, new FieldState(Capability.UNKNOWN, Quality.UNAVAILABLE, Reason.WAITING, null));
     }
@@ -140,6 +148,7 @@ final class VehicleStream implements VehicleDataProvider {
         for (Once read : reads) next.addAll(read.remaining);
         gaps.keySet().retainAll(next);
         if (!wanted.equals(next)) {
+            spacing.keySet().retainAll(next);
             wanted = Collections.unmodifiableSet(next);
             changed.run();
         }
@@ -158,6 +167,7 @@ final class VehicleStream implements VehicleDataProvider {
         if (different || next.connection != Connection.READY)
             for (Once read : new ArrayList<>(reads)) read.fail(different ? Reason.OFFLINE : next.reason);
         if (different) reset();
+        if (next.connection != Connection.READY) spacing.clear();
         session = next;
         emit(now, Kind.SESSION, null, null);
         if (next.connection != Connection.READY) {
@@ -191,6 +201,8 @@ final class VehicleStream implements VehicleDataProvider {
         Gap gap = gaps.remove(id);
         if (gap != null) emit(now, Kind.GAP, id, new Gap(gap.start, now, -1, gap.fields, gap.reason));
         Sample sample = new Sample(session.sessionId, id, value, now, source);
+        spacing.put(id, old.last != null && spacing.containsKey(id) && old.last.source == source
+                ? now - old.last.elapsedNanos : -1L);
         fields.put(id, new FieldState(Capability.AVAILABLE, Quality.VALID, Reason.OK, sample));
         if (old.capability != Capability.AVAILABLE) emit(now, Kind.CATALOG, id, null);
         emit(now, Kind.SAMPLE, id, null);

@@ -7,6 +7,32 @@ import java.util.concurrent.*;
 import static org.junit.Assert.*;
 
 public class VehicleStreamTest {
+    @Test public void spacingIsPassiveAndScopedToSourceDemandAndSession() {
+        VehicleStream stream = new VehicleStream(System::nanoTime, () -> {});
+        stream.connect(ready("A"),0);
+        try (Subscription sub = stream.subscribe(demand("rpm"),new Sink())) {
+            stream.sample("rpm",800d,100,Source.QUERY);
+            Sample first = stream.field("rpm").last;
+            assertEquals(-1,stream.spacingNanos(first));
+            stream.sample("rpm",801d,180,Source.QUERY);
+            assertEquals(80,stream.spacingNanos(stream.field("rpm").last));
+            assertEquals(-1,stream.spacingNanos(first));
+            stream.sample("rpm",805d,220,Source.NOTIFICATION);
+            assertEquals(-1,stream.spacingNanos(stream.field("rpm").last));
+            stream.sample("rpm",810d,250,Source.NOTIFICATION);
+            assertEquals(30,stream.spacingNanos(stream.field("rpm").last));
+        }
+        assertEquals(-1,stream.spacingNanos(stream.field("rpm").last));
+        assertTrue(stream.wanted().isEmpty());
+        try (Subscription sub = stream.subscribe(demand("rpm"),new Sink())) {
+            stream.sample("rpm",800d,300,Source.NOTIFICATION);
+            assertEquals(-1,stream.spacingNanos(stream.field("rpm").last));
+            stream.connect(ready("B"),310);
+            stream.sample("rpm",800d,350,Source.NOTIFICATION);
+            assertEquals(-1,stream.spacingNanos(stream.field("rpm").last));
+        }
+    }
+
     static Demand demand(String... fields) { return new Demand(Arrays.asList(fields), Mode.ALL_SAMPLES); }
     static Session ready(String id) { return new Session(id, null, "FULL", Connection.READY, Reason.OK, 1, 10); }
     static class Sink implements Listener {

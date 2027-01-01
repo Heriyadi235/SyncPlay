@@ -39,15 +39,18 @@ public class VehicleProfileTest {
         VehicleProfile probe = read("probes/focus",base);
         Set<String> saved = new HashSet<>(Arrays.asList("bcmVoltage","maf","removedField"));
         for (String manual : Arrays.asList("","focus")) {
-            Set<String> options = VehicleData.OfflineOptions.fields(manual,"focus",base,focus,probe,saved);
+            VehicleProfile offline = VehicleData.OfflineOptions.resolve(manual,"focus",base,focus,probe,saved);
+            Set<String> options = offline.routes.keySet();
+            assertEquals("ReadDID · ECU 726 / DID 402A",offline.routes.get("bcmVoltage").describe("bcmVoltage"));
+            assertEquals("SubscribeVehicleData · rpm\nGetVehicleData · rpm",offline.routes.get("rpm").describe("rpm"));
             assertTrue(options.containsAll(Arrays.asList("bcmVoltage","maf","tirePressure.fl")));
             assertFalse(options.contains("removedField"));
             assertFalse(options.contains("lambdaB1"));
         }
         assertFalse(focus.routes.containsKey("bcmVoltage"));
-        assertEquals(base.routes.keySet(),VehicleData.OfflineOptions.fields("kuga","focus",base,focus,probe,saved));
-        assertEquals(base.routes.keySet(),VehicleData.OfflineOptions.fields("","unknown",base,base,null,saved));
-        assertEquals(focus.routes.keySet(),VehicleData.OfflineOptions.fields("","focus",base,focus,probe,Collections.emptySet()));
+        assertSame(base,VehicleData.OfflineOptions.resolve("kuga","focus",base,focus,probe,saved));
+        assertSame(base,VehicleData.OfflineOptions.resolve("","unknown",base,base,null,saved));
+        assertSame(focus,VehicleData.OfflineOptions.resolve("","focus",base,focus,probe,Collections.emptySet()));
     }
 
     static VehicleProfile read(String name, VehicleProfile base) throws Exception {
