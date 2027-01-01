@@ -3,12 +3,33 @@ package com.xigaigai.syncglance.vehicle;
 import com.smartdevicelink.proxy.rpc.*;
 import com.smartdevicelink.proxy.rpc.enums.VehicleDataResultCode;
 import org.junit.Test;
+import com.xigaigai.syncglance.vehicle.api.Catalog;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import static org.junit.Assert.*;
 
 public class VehicleProfileTest {
+    @Test public void focusSamplingPeriodsFollowCatalogWithoutEnablingCandidates() throws Exception {
+        VehicleProfile base = read("default",null);
+        VehicleProfile focus = read("ford-focus-c346a",base);
+        VehicleProfile probe = read("probes/focus",base);
+        List<String> fast = Arrays.asList("shortTrim","longTrim","absoluteLoad","lambdaB1","pedalD",
+                "maf","throttlePct","relativeThrottle","steerTorque","steerAngle","steerActual");
+        VehicleProfile applied = focus.apply(probe,new HashSet<>(fast));
+        for (String id : fast) {
+            assertFalse(id,focus.routes.containsKey(id));
+            assertEquals(id,500,Catalog.FIELDS.get(id).periodMs);
+            assertEquals(id,5000,Catalog.FIELDS.get(id).expiresMs);
+            assertEquals(id,500,applied.routes.get(id).period);
+        }
+        for (String id : Arrays.asList("coolantObd","oilTempObd","catalyst"))
+            assertEquals(id,2000,probe.routes.get(id).period);
+        assertEquals(5000,probe.routes.get("moduleVoltage").period);
+        assertEquals(10000,probe.routes.get("bcmVoltage").period);
+        assertEquals(30000,focus.routes.get("tirePressure.fl").period);
+    }
+
     static VehicleProfile read(String name, VehicleProfile base) throws Exception {
         try (Reader r = Files.newBufferedReader(Paths.get("src/main/assets/vehicles",name + ".json"))) {
             return new VehicleProfile(r, base);
