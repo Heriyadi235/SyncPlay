@@ -21,6 +21,7 @@ final class VehicleScheduler {
         final Channel channel;
         List<Op> group;
         String stats = "";
+        boolean knownDidEmpty;
         long budgetMs;
         Op(String id, VehicleProfile.Path path, long now, Channel channel) {
             this.id = id; this.path = path; this.sent = now; this.channel = channel;
@@ -37,7 +38,7 @@ final class VehicleScheduler {
         final VehicleProfile.Route route;
         final Set<VehicleProfile.Path> failed = EnumSet.noneOf(VehicleProfile.Path.class);
         long due, lastAttempt;
-        boolean probed, denied;
+        boolean probed, denied, didWorked;
         int errors;
         String fallback = "";
         Channel(VehicleProfile.Route route) { this.route = route; }
@@ -75,7 +76,8 @@ final class VehicleScheduler {
         expired(pending.request);
         finish(pending,null,now);
     }
-    private long rpmUntil, retryRpm;
+    private long rpmUntil, retryRpm, lastRunningRpm;
+    private static final long SHORT_RPM = 3000 * MS, STABLE_RPM = 10000 * MS;
     // 预检结果属于注册会话，不随焦点、车型或订阅需求重置。
     private GetVehicleData initialRequest;
     private Reason initialResult = Reason.WAITING;
@@ -189,7 +191,7 @@ final class VehicleScheduler {
         if (simulated || blocked(GET,"rpm") || pending != null || now < rpmUntil || now < retryRpm || rpm == null || rpm.denied
                 || userDenied("rpm") || !permitted("GetVehicleData","rpm")) return null;
         rpm.lastAttempt = now;
-        retryRpm = now + 3000 * MS;
+        retryRpm = now + SHORT_RPM;
         return pending = new Op("rpm",GET,now,rpm);
     }
 
@@ -263,7 +265,8 @@ final class VehicleScheduler {
             unsubscribeAfter.clear();
         }
         if (newSession || profile != next) { timing.clear(); }
-        rpmUntil = retryRpm = 0;
+        rpmUntil = retryRpm = lastRunningRpm = 0;
+        running = false;
         diagnostics.clear();
         profile = next;
         permissions = grants;
@@ -532,8 +535,11 @@ final class VehicleScheduler {
             value = key;
         }
         if (id.equals("rpm") && source != Source.DIAGNOSTIC) {
+            // 连续两次运行读数才延长有效期，长时间无需求后重新确认。
+            boolean stable = running && now - lastRunningRpm <= STABLE_RPM + SHORT_RPM;
             running = (Double)value > 200;
-            rpmUntil = now + 3000 * MS;
+            lastRunningRpm = running ? now : 0;
+            rpmUntil = now + (running && stable ? STABLE_RPM : SHORT_RPM);
         }
         stream.sample(id,value,now,source);
         observe(id,value,now);
@@ -576,6 +582,7 @@ final class VehicleScheduler {
         pending = null;
         if (op.group == null) {
             finishOne(op,response,now,null);
+            if (op.knownDidEmpty) invalidateRunning(op.sent);
             return;
         }
         List<DIDResult> values = null;
@@ -586,12 +593,22 @@ final class VehicleScheduler {
         List<String> ids = new ArrayList<>();
         for (Op part : op.group) ids.add(part.id);
         String stats = response == null ? "" : timing.record(ids,(now-op.sent)/MS);
+        boolean allEmpty = true;
         for (Op part : op.group) {
             part.stats = stats;
             DidProfile.Item item = part.channel.route.did.match(part.id,values);
             if (item.value == null || (now-op.sent)/MS > op.budgetMs) timing.invalidate(part.id);
             finishOne(part,response,now,item);
+            allEmpty &= part.knownDidEmpty;
         }
+        if (allEmpty) invalidateRunning(op.sent);
+    }
+
+    private void invalidateRunning(long sent) {
+        // 保留补查冷却，不覆盖请求途中收到的更新转速。下次有需求时才检查。
+        if (!running || lastRunningRpm > sent) return;
+        running = false;
+        rpmUntil = 0;
     }
 
     private void finishOne(Op op, RPCResponse response, long now, DidProfile.Item itemResult) {
@@ -639,6 +656,8 @@ final class VehicleScheduler {
             return;
         }
         if (op.channel != c || !stream.wanted().contains(op.id) || stream.session().connection != Connection.READY) return;
+        op.knownDidEmpty = op.path == DID && c.didWorked &&
+                ("IGNORED".equals(code) || "VEHICLE_DATA_NOT_AVAILABLE".equals(code));
         String id = op.id;
         String detail = op.path + " · " + ("IGNORED".equals(code) && op.path == DID ? "IGNORED（无数据）" : code) + " · " + (now-op.sent)/MS + " ms";
         if (op.path == DID && op.stats.isEmpty() && success && VehicleSignals.valid(id,value))
@@ -649,6 +668,7 @@ final class VehicleScheduler {
             return;
         }
         if (success && value != null && accept(id,value,now,op.path == DID ? Source.DIAGNOSTIC : Source.QUERY)) {
+            if (op.path == DID) c.didWorked = true;
             c.probed = true;
             c.errors = 0;
             c.due = choose(id,c) == SUBSCRIBE ? now : op.sent + period(id,c) * MS;

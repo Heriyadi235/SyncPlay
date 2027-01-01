@@ -297,6 +297,33 @@ public class VehicleSchedulerTest {
                 VehicleProfileTest.did(0x038F,"124B")))),7000*MS);
         assertNull(stream.field("coolantTemperature").last);
     }
+    @Test public void stableRpmExpiresAfterTenSecondsAndZeroStopsDid() {
+        engine.finish(engine.checkRpm(MS),ok(new GetVehicleDataResponse().setRpm(810)),2*MS);
+        assertFalse(engine.engineReady(3002*MS));
+        engine.finish(engine.checkRpm(3003*MS),ok(new GetVehicleDataResponse().setRpm(830)),3100*MS);
+        assertTrue(engine.engineReady(13099*MS));
+        assertNull(engine.checkRpm(13099*MS));
+        assertFalse(engine.engineReady(13100*MS));
+        engine.finish(engine.checkRpm(13101*MS),ok(new GetVehicleDataResponse().setRpm(0)),13200*MS);
+        assertFalse(engine.engineReady(13201*MS));
+        assertNotNull(engine.checkRpm(16201*MS));
+    }
+
+    @Test public void previouslyWorkingDidWithoutDataRequiresRpmAfterCooldown() throws Exception {
+        engine.configure(VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null)),
+                new PermissionProfile(grants),true,0);
+        view.update(Demand.every(Collections.singleton("tirePressure.fl"),500,Mode.LATEST));
+        engine.finish(engine.next(MS),ok(new GetVehicleDataResponse().setRpm(850)),2*MS);
+        engine.finish(engine.next(100*MS),ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"0287")))),200*MS);
+        assertTrue(engine.engineReady(600*MS));
+        engine.finish(engine.next(700*MS),ok(new ReadDIDResponse().setDidResult(Collections.singletonList(
+                VehicleProfileTest.did(0x2813,"").setResultCode(VehicleDataResultCode.IGNORED)))),800*MS);
+        assertFalse(engine.engineReady(801*MS));
+        assertNull(engine.checkRpm(900*MS));
+        assertNotNull(engine.checkRpm(3002*MS));
+    }
+
     @Test public void gatedBatchRequiresFreshRpmAndFallsBackOnPartial() throws Exception {
         VehicleProfile real = VehicleProfileTest.read("ford-focus-c346a",VehicleProfileTest.read("default",null));
         engine.configure(real,new PermissionProfile(grants),true,0);
