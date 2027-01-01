@@ -233,17 +233,17 @@ public class VehicleSchedulerTest {
     }
     @Test public void powerChangeResumesPausedDidWithoutExtraRpmRequest() {
         view.update(demand("coolantTemperature"));
-        for (long t : new long[]{1,3000,8000}) {
+        for (long t : new long[]{1,5100,10200}) {
             VehicleScheduler.Op op = engine.next(t*MS);
             assertTrue(op.request instanceof ReadDID);
             engine.finish(op,null,(t+1)*MS);
         }
         assertEquals(Capability.UNVERIFIED,stream.field("coolantTemperature").capability);
-        assertNull(engine.next(9000*MS));
+        assertNull(engine.next(11000*MS));
         view.update(demand("coolantTemperature","rpm"));
-        engine.finish(engine.next(9100*MS),ok(new GetVehicleDataResponse().setRpm(815)),9200*MS);
+        engine.finish(engine.next(11100*MS),ok(new GetVehicleDataResponse().setRpm(815)),11200*MS);
         assertEquals(PowerState.ENGINE_RUNNING,engine.power);
-        assertEquals("coolantTemperature",engine.next(9300*MS).id);
+        assertEquals("coolantTemperature",engine.next(11300*MS).id);
         assertEquals(PowerState.UNKNOWN,PowerState.UNKNOWN.observe("rpm",0d));
         assertEquals(PowerState.ENGINE_STOPPED,engine.power.observe("rpm",0d));
     }

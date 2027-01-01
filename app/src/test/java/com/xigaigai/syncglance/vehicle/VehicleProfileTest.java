@@ -19,14 +19,17 @@ public class VehicleProfileTest {
         VehicleProfile applied = focus.apply(probe,new HashSet<>(fast));
         for (String id : fast) {
             assertFalse(id,focus.routes.containsKey(id));
-            assertEquals(id,500,Catalog.FIELDS.get(id).periodMs);
-            assertEquals(id,5000,Catalog.FIELDS.get(id).expiresMs);
-            assertEquals(id,500,applied.routes.get(id).period);
+            long expected = Arrays.asList("shortTrim","longTrim","lambdaB1","maf","throttlePct","relativeThrottle")
+                    .contains(id) ? 500 : 1000;
+            assertEquals(id,expected,Catalog.FIELDS.get(id).periodMs);
+            assertEquals(id,expected == 500 ? 5000 : 3000,Catalog.FIELDS.get(id).expiresMs);
+            assertEquals(id,expected,applied.routes.get(id).period);
         }
-        for (String id : Arrays.asList("coolantObd","oilTempObd","catalyst"))
-            assertEquals(id,2000,probe.routes.get(id).period);
-        assertEquals(5000,probe.routes.get("moduleVoltage").period);
-        assertEquals(10000,probe.routes.get("bcmVoltage").period);
+        for (String id : Arrays.asList("coolantObd","oilTempObd"))
+            assertEquals(id,5000,probe.routes.get(id).period);
+        assertEquals(2000,probe.routes.get("catalyst").period);
+        for (String id : Arrays.asList("moduleVoltage","bcmVoltage","batteryCurrent"))
+            assertEquals(id,3000,probe.routes.get(id).period);
         assertEquals(30000,focus.routes.get("tirePressure.fl").period);
     }
 

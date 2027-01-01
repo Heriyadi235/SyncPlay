@@ -55,7 +55,7 @@ public class TelemetryLogTest {
         java.util.Set<String> ids = TelemetryFields.select(java.util.Arrays.asList("speed", "vin", "odometer", "unknown"));
         assertEquals(2, ids.size());
         assertTrue(TelemetryFields.periods(ids).get(500L).contains("speed"));
-        assertTrue(TelemetryFields.periods(ids).get(60000L).contains("odometer"));
+        assertTrue(TelemetryFields.periods(ids).get(30000L).contains("odometer"));
         try (TelemetryLog log = new TelemetryLog(folder.getRoot(), "a", 0)) {
             log.select(ids);
             log.append(sample("odometer", 55));
