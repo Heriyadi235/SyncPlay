@@ -211,7 +211,7 @@
     "label": "Lambda Bank1",
     "singleAbbr": "LAM B1",
     "abbr": "LAM",
-    "detail": 2,
+    "detail": 4,
     "compact": 1,
     "sample": 1.01
   },
@@ -395,8 +395,8 @@
     "label": "Batt Amp [A]",
     "singleAbbr": "AMP [A]",
     "abbr": "AMP",
-    "detail": 0,
-    "compact": 0,
+    "detail": 2,
+    "compact": 1,
     "sample": -8
   },
   "pedal032b": {
