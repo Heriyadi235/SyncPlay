@@ -135,7 +135,7 @@
       "key": 7,
       "name": "供电系统",
       "a": {
-        "top": { "kind": "SINGLE", "first": "batteryVoltage", "second": "", "text": "" },
+        "top": { "kind": "SINGLE", "first": "bcmVoltage", "second": "", "text": "" },
         "bottom": { "kind": "SINGLE", "first": "batteryCurrent", "second": "", "text": "" },
         "track": "VOLT",
         "button": "BATT",
