@@ -209,7 +209,7 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginBottom="10dp" android:text="车型选择与车辆能力探测" />
         <Button
-            android:id="@+id/btnVehicleViewer" style="@style/PillButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="车辆数据查看器" />
+            android:id="@+id/btnVehicleParameters" style="@style/PillButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="车辆参数与来源" />
         <Button
             android:id="@+id/btnKeyMap"
             style="@style/PillButton"

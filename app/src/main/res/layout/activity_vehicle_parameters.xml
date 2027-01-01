@@ -1,0 +1,24 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:fitsSystemWindows="true"
+    android:background="@color/settings_bg" android:paddingHorizontal="16dp">
+    <TextView android:id="@+id/parametersBack" android:layout_width="match_parent" android:layout_height="54dp"
+        android:gravity="center_vertical" android:text="‹  设置     车辆参数与来源"
+        android:textStyle="bold" android:textSize="19sp" android:textColor="@color/text_primary"
+        android:background="?android:attr/selectableItemBackground"/>
+    <TextView android:id="@+id/parametersStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textColor="@color/accent" android:textStyle="bold" android:textSize="15sp"/>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:layout_marginBottom="10dp"
+        android:text="按优先顺序列出配置路径。仅显示已有采样，不会主动读车。"
+        android:textColor="@color/text_secondary" android:textSize="13sp"/>
+    <EditText android:id="@+id/parameterSearch" android:layout_width="match_parent" android:layout_height="48dp"
+        android:background="@drawable/home_tile" android:paddingHorizontal="14dp" android:singleLine="true"
+        android:hint="搜索参数、字段 ID、ECU 或 DID" android:imeOptions="actionDone" android:inputType="text"
+        android:textColorHint="@color/text_tertiary" android:textColor="@color/text_primary" android:textSize="15sp"/>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="6dp" android:clipToPadding="false" android:paddingBottom="18dp">
+        <LinearLayout android:id="@+id/parameterRows" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical"/>
+    </ScrollView>
+</LinearLayout>

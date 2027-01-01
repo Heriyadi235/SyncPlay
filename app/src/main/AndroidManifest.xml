@@ -104,7 +104,7 @@
         <activity android:name=".activity.TelemetryActivity" android:theme="@style/Theme.SyncGlance.Glass" android:exported="false" />
         <activity android:name=".activity.CapabilityScanActivity" android:exported="false" />
         <activity
-            android:name=".activity.VehicleViewerActivity" android:exported="false" />
+            android:name=".activity.VehicleParametersActivity" android:exported="false" />
         <activity
             android:name=".activity.SettingsActivity"
             android:exported="false"

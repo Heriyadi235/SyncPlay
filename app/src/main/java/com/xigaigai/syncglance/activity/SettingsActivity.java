@@ -241,7 +241,7 @@ public class SettingsActivity extends AppCompatActivity {
         // ==================== 调试工具 ====================
 
         findViewById(R.id.btnCapabilityScan).setOnClickListener(v -> startActivity(new Intent(this, CapabilityScanActivity.class)));
-        findViewById(R.id.btnVehicleViewer).setOnClickListener(v -> startActivity(new Intent(this, VehicleViewerActivity.class)));
+        findViewById(R.id.btnVehicleParameters).setOnClickListener(v -> startActivity(new Intent(this, VehicleParametersActivity.class)));
         findViewById(R.id.btnKeyMap).setOnClickListener(v -> showKeyMapDialog());
 
         findViewById(R.id.btnRpcPerformance).setOnClickListener(v -> {
