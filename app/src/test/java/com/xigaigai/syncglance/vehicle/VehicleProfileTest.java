@@ -33,6 +33,23 @@ public class VehicleProfileTest {
         assertEquals(30000,focus.routes.get("tirePressure.fl").period);
     }
 
+    @Test public void offlineTelemetryMatchesModelAndNeverEnablesLiveRoutes() throws Exception {
+        VehicleProfile base = read("default",null);
+        VehicleProfile focus = read("ford-focus-c346a",base);
+        VehicleProfile probe = read("probes/focus",base);
+        Set<String> saved = new HashSet<>(Arrays.asList("bcmVoltage","maf","removedField"));
+        for (String manual : Arrays.asList("","focus")) {
+            Set<String> options = VehicleData.OfflineOptions.fields(manual,"focus",base,focus,probe,saved);
+            assertTrue(options.containsAll(Arrays.asList("bcmVoltage","maf","tirePressure.fl")));
+            assertFalse(options.contains("removedField"));
+            assertFalse(options.contains("lambdaB1"));
+        }
+        assertFalse(focus.routes.containsKey("bcmVoltage"));
+        assertEquals(base.routes.keySet(),VehicleData.OfflineOptions.fields("kuga","focus",base,focus,probe,saved));
+        assertEquals(base.routes.keySet(),VehicleData.OfflineOptions.fields("","unknown",base,base,null,saved));
+        assertEquals(focus.routes.keySet(),VehicleData.OfflineOptions.fields("","focus",base,focus,probe,Collections.emptySet()));
+    }
+
     static VehicleProfile read(String name, VehicleProfile base) throws Exception {
         try (Reader r = Files.newBufferedReader(Paths.get("src/main/assets/vehicles",name + ".json"))) {
             return new VehicleProfile(r, base);

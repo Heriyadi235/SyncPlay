@@ -102,12 +102,45 @@ public final class VehicleData {
     }
     public Set<String> applicable() { return applicable; }
 
-    private VehicleProfile baseProfile() {
-        if (manualModel.equals("focus")) {
+    // 离线列表只供遥测页编辑，绝不写入采集器的 profile。
+    private volatile Set<String> offlineFields = Collections.emptySet();
+
+    public Set<String> offlineTelemetryOptions() {
+        return offlineFields;
+    }
+
+    static final class OfflineOptions {
+        static Set<String> fields(String manual, String archived, VehicleProfile fallback,
+                                  VehicleProfile base, VehicleProfile probe, Set<String> saved) {
+            if (probe == null || (!manual.isEmpty() && !manual.equals(archived)))
+                return fallback.routes.keySet();
+            return (saved.isEmpty() ? base : base.apply(probe,saved)).routes.keySet();
+        }
+    }
+
+    private void refreshOfflineFields() {
+        String key = prefs.getString("telemetryVehicle",prefs.getString("lastVehicle",""));
+        String modelId = prefs.getString("telemetryModel",prefs.getString(key+".model",""));
+        VehicleProfile probe = databases.get(modelId);
+        VehicleProfile fallback = modelBase(manualModel);
+        if (!manualModel.isEmpty()) {
+            Set<String> manual = prefs.getStringSet("enabled."+manualModel+".manual",Collections.emptySet());
+            if (!manual.isEmpty() && databases.containsKey(manualModel)) fallback = fallback.apply(databases.get(manualModel),manual);
+        }
+        Set<String> saved = prefs.getStringSet("enabled."+modelId+"."+key,Collections.emptySet());
+        offlineFields = OfflineOptions.fields(manualModel,modelId,fallback,modelBase(modelId),probe,saved);
+    }
+
+    private VehicleProfile modelBase(String id) {
+        if (id.equals("focus")) {
             for (VehicleProfile item : profiles)
                 if (item.model.equalsIgnoreCase("C346A FOCUS CHINA")) return item;
         }
-        return manualModel.isEmpty() ? VehicleProfile.select(profiles,make,model,year) : profiles.get(0);
+        return profiles.get(0);
+    }
+
+    private VehicleProfile baseProfile() {
+        return manualModel.isEmpty() ? VehicleProfile.select(profiles,make,model,year) : modelBase(manualModel);
     }
 
     private String profileKey() {
@@ -126,6 +159,11 @@ public final class VehicleData {
         Set<String> saved = stream.session().vehicleKey != null || !manualModel.isEmpty()
                 ? prefs.getStringSet(key,Collections.emptySet()) : Collections.emptySet();
         profile = probe == null || saved.isEmpty() ? base : base.apply(probe,saved);
+        if (owner != null && stream.session().vehicleKey != null) {
+            String vehicle = stream.session().vehicleKey;
+            prefs.edit().putString("telemetryVehicle",vehicle).putString("telemetryModel",database).apply();
+        }
+        if (owner == null) refreshOfflineFields();
         appliedSession = key;
         applicable = Collections.emptySet();
         if (owner != null && owner.live()) reset();
@@ -417,6 +455,7 @@ public final class VehicleData {
         worker.execute(() -> {
             if (owner != session) return;
             Session old = stream.session();
+            refreshOfflineFields();
             stream.connect(new Session(old.sessionId,old.vehicleKey,"NONE",Connection.DISCONNECTED,
                     Reason.OFFLINE,old.anchorElapsedNanos,old.anchorUtcMillis),now);
             stopScan();

@@ -18,18 +18,31 @@ import com.xigaigai.syncglance.vehicle.api.Catalog;
 public final class TelemetryActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private TelemetryFields live;
-    private Set<String> selected;
+    private Set<String> selected = Collections.emptySet();
+    private boolean offline;
+    private AlertDialog picker;
+
+    private Set<String> liveFields() {
+        return offline ? Collections.emptySet() : selected;
+    }
     private Set<String> enabled = Collections.emptySet();
 
-    private void filterFields() {
-        Set<String> current = VehicleData.instance().supported();
-        if (enabled == current) return;
+    private void filterFields(Session session) {
+        VehicleData data = VehicleData.instance();
+        boolean disconnected = session.connection == Connection.DISCONNECTED;
+        Set<String> current = disconnected ? data.offlineTelemetryOptions() : data.supported();
+        if (offline == disconnected && enabled.equals(current)) return;
+        if (picker != null && picker.isShowing() && !enabled.equals(current)) {
+            picker.dismiss();
+            Toast.makeText(this, "车辆配置已变化，请重新选择参数", Toast.LENGTH_SHORT).show();
+        }
+        offline = disconnected;
         enabled = current;
         selected = TelemetryFields.supported(getSharedPreferences("telemetry", MODE_PRIVATE)
                 .getStringSet("fields", Collections.emptySet()),enabled);
         buildGrid();
-        if (live != null) live.update(selected);
-        if (!selected.isEmpty()) TelemetryRecorder.update(selected);
+        if (live != null) live.update(liveFields());
+        if (!offline && !selected.isEmpty()) TelemetryRecorder.update(selected);
     }
     private final Map<String, TextView> readings = new LinkedHashMap<>();
     private File dir;
@@ -40,7 +53,7 @@ public final class TelemetryActivity extends AppCompatActivity {
         setContentView(R.layout.activity_telemetry);
         dir = new File(getNoBackupFilesDir(), "telemetry");
         findViewById(R.id.telemetryBack).setOnClickListener(v -> finish());
-        filterFields();
+        filterFields(VehicleData.get().snapshot().session);
         findViewById(R.id.addFields).setOnClickListener(v -> chooseFields());
         toggle = findViewById(R.id.toggleRecording);
         toggle.setOnClickListener(v -> {
@@ -52,7 +65,7 @@ public final class TelemetryActivity extends AppCompatActivity {
 
     @Override protected void onStart() {
         super.onStart();
-        live = new TelemetryFields(selected, Mode.LATEST, new Listener() {
+        live = new TelemetryFields(liveFields(), Mode.LATEST, new Listener() {
             @Override public void onSnapshot(Snapshot initial) {}
             @Override public void onBatch(EventBatch events) {}
         });
@@ -67,8 +80,8 @@ public final class TelemetryActivity extends AppCompatActivity {
     }
 
     private void render() {
-        filterFields();
         Snapshot s = VehicleData.get().snapshot();
+        filterFields(s.session);
         boolean simulated = VehicleData.instance().simulated();
         String problem = VehicleStatus.problem(s.session, simulated);
         boolean ready = problem.isEmpty();
@@ -133,6 +146,7 @@ public final class TelemetryActivity extends AppCompatActivity {
     }
 
     private void chooseFields() {
+        filterFields(VehicleData.get().snapshot().session);
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -161,19 +175,25 @@ public final class TelemetryActivity extends AppCompatActivity {
             });
             list.addView(box, -1, -2);
         }
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("显示与记录参数")
+        AlertDialog dialog = picker = new AlertDialog.Builder(this).setTitle("显示与记录参数")
                 .setView(scroll).setNegativeButton("取消", null).setPositiveButton("确定", null).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            filterFields(VehicleData.get().snapshot().session);
+            if (!dialog.isShowing()) return;
             if (draft.isEmpty()) {
                 Toast.makeText(this, "请至少选择一项", Toast.LENGTH_SHORT).show();
                 return;
             }
             if (!selected.equals(draft)) {
                 selected = TelemetryFields.select(draft);
-                getSharedPreferences("telemetry", MODE_PRIVATE).edit().putStringSet("fields", selected).apply();
+                android.content.SharedPreferences prefs = getSharedPreferences("telemetry", MODE_PRIVATE);
+                Set<String> saved = new LinkedHashSet<>(prefs.getStringSet("fields", Collections.emptySet()));
+                saved.removeAll(enabled);
+                saved.addAll(selected);
+                prefs.edit().putStringSet("fields", saved).apply();
                 buildGrid();
-                if (live != null) live.update(selected);
-                TelemetryRecorder.update(selected);
+                if (live != null) live.update(liveFields());
+                if (!offline) TelemetryRecorder.update(selected);
             }
             dialog.dismiss();
         });
